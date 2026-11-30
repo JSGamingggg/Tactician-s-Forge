@@ -27,7 +27,7 @@
     <string name="overlay_opacity_slider_desc">Overlay transparency slider</string>
     <string name="overlay_opacity_reset_desc">Reset overlay opacity to default</string>
     <string name="made_by_credits">Made By JS96 + MK</string>
-    <string name="auto_sync_cadence_summary">Background Alerts: 15m Worker &amp; Alarm • Auto App Update on Open • Manual Comp Sync</string>
+    <string name="auto_sync_cadence_summary">Background Alerts: 15m Worker &amp; Alarm • Auto Comp &amp; App Update on Open</string>
     <string name="check_for_updates">Check for Updates</string>
     <string name="checking_for_updates">Checking for Updates…</string>
     <string name="check_for_comp_updates">Check for Comp Updates</string>

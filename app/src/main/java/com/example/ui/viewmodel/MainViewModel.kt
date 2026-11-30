@@ -768,9 +768,9 @@ class MainViewModel(
             trendDelta = "CUSTOM",
             isTrending = false,
             patchTag = if (environment == TftEnvironment.PBE) {
-                _liveVersionInfo.value?.pbePatchVersion ?: "18.7-PBE"
+                _liveVersionInfo.value?.pbePatchVersion ?: "19.1-PBE"
             } else {
-                _liveVersionInfo.value?.livePatchVersion ?: "18.6b"
+                _liveVersionInfo.value?.livePatchVersion ?: "18.7"
             },
             carryName = carryName.trim().ifBlank { unitList.first() },
             traits = emptyList(),

@@ -73,6 +73,7 @@ fun PatchesScreen(
     val uniquePatches = remember(patches) {
         patches.distinctBy { it.id.trim().lowercase().ifBlank { "${it.environment.name}_${it.version.lowercase()}" } }
     }
+    val chunkedPatches = remember(uniquePatches) { uniquePatches.chunked(2) }
     val latestPatch = uniquePatches.firstOrNull()
     var showPatchDetailsDialog by remember { mutableStateOf(false) }
 
@@ -125,9 +126,9 @@ fun PatchesScreen(
                             ) {
                                 Text(
                                     text = if (environment == TftEnvironment.LIVE) {
-                                        "LIVE • ${liveVersionInfo?.livePatchVersion ?: "18.7"}"
+                                        "LIVE • ${liveVersionInfo?.livePatchVersion ?: "19.1"}"
                                     } else {
-                                        "PBE • ${liveVersionInfo?.pbePatchVersion ?: "19.1-PBE"}"
+                                        "PBE • ${liveVersionInfo?.pbePatchVersion ?: "19.2-PBE"}"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = badgeColor,
@@ -186,8 +187,8 @@ fun PatchesScreen(
                 EnvironmentToggleBar(
                     selected = environment,
                     onSelect = onSelectEnvironment,
-                    liveLabel = liveVersionInfo?.livePatchVersion ?: "18.7 Live",
-                    pbeLabel = liveVersionInfo?.pbePatchVersion ?: "19.1-PBE",
+                    liveLabel = liveVersionInfo?.livePatchVersion ?: "19.1",
+                    pbeLabel = liveVersionInfo?.pbePatchVersion ?: "19.2-PBE",
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -208,7 +209,7 @@ fun PatchesScreen(
             // Patch Update Cards
             if (isWideLandscape && uniquePatches.size > 1) {
                 itemsIndexed(
-                    items = uniquePatches.chunked(2),
+                    items = chunkedPatches,
                     key = { rowIndex, row -> "row_${rowIndex}_${row.joinToString("_") { it.id }}" }
                 ) { _, rowPatches ->
                     Row(

@@ -90,17 +90,18 @@ class ExampleRobolectricTest {
         assertTrue(seeded.liveChampions.all { it.synergyComps.isEmpty() })
         assertTrue(seeded.liveAugments.all { it.synergyComps.isEmpty() })
 
-        // Complete Set 18 LIVE + Set 19 PBE catalogs preloaded cleanly for offline viewing
-        assertEquals(74, seeded.liveChampions.size)
-        assertTrue(seeded.liveChampions.all { it.traits.isNotEmpty() && it.abilityDescription.isNotBlank() })
+        // Complete Set 19 LIVE + PBE catalogs preloaded cleanly for offline viewing
+        assertEquals(94, seeded.liveChampions.size)
+        assertTrue(seeded.liveChampions.all { it.traits.isNotEmpty() })
+        assertTrue(seeded.liveChampions.count { it.abilityDescription.isNotBlank() } >= 80)
         assertEquals(94, seeded.pbeChampions.size)
         assertTrue(seeded.pbeChampions.all { it.environment == TftEnvironment.PBE && it.traits.isNotEmpty() })
         assertTrue(seeded.pbeChampions.count { it.abilityDescription.isNotBlank() } >= 80)
         assertEquals(94, seeded.pbeChampionIcons.size)
         assertTrue(seeded.pbeTraitIcons.size >= 40)
-        assertTrue(seeded.liveItems.size >= 140)
+        assertTrue(seeded.liveItems.size >= 80)
         assertTrue(seeded.liveItems.all { it.statsSummary.isNotBlank() })
-        assertTrue(seeded.liveAugments.size >= 340)
+        assertTrue(seeded.liveAugments.size >= 240)
         assertTrue(seeded.liveAugments.all { it.description.isNotBlank() })
         assertTrue(seeded.pbeItems.size >= 80)
         assertTrue(seeded.pbeItems.all { it.environment == TftEnvironment.PBE && it.statsSummary.isNotBlank() })
@@ -1080,10 +1081,10 @@ class ExampleRobolectricTest {
         val reloaded = reloadedStore.readOrSeedBundle()
         assertTrue(reloaded.liveComps.any { it.id == "tftninja_live_cached_offline" })
         assertTrue(reloaded.pbeComps.any { it.id == "tftninja_pbe_cached_offline" })
-        assertEquals(74, reloaded.liveChampions.size)
+        assertEquals(94, reloaded.liveChampions.size)
         assertEquals(94, reloaded.pbeChampions.size)
-        assertTrue(reloaded.liveItems.size >= 140)
-        assertTrue(reloaded.liveAugments.size >= 340)
+        assertTrue(reloaded.liveItems.size >= 80)
+        assertTrue(reloaded.liveAugments.size >= 240)
         assertTrue(reloaded.pbeItems.size >= 80)
         assertTrue(reloaded.pbeAugments.size >= 240)
         assertEquals(
@@ -4511,8 +4512,8 @@ class ExampleRobolectricTest {
 
         val rawTokenPattern = Regex("%i:[^%]+%|@[A-Za-z0-9_.*]+@|<br\\s*/?>", RegexOption.IGNORE_CASE)
 
-        // LIVE Set 18 Champions
-        assertEquals(74, seeded.liveChampions.size)
+        // LIVE Set 19 Champions
+        assertEquals(94, seeded.liveChampions.size)
         seeded.liveChampions.forEach { champ ->
             assertFalse("Raw token in LIVE champ ${champ.name}: ${champ.abilityDescription}", rawTokenPattern.containsMatchIn(champ.abilityDescription))
             assertFalse("Raw ID in LIVE champ name: ${champ.name}", champ.name.startsWith("TFT_"))
@@ -4533,8 +4534,8 @@ class ExampleRobolectricTest {
             )
         }
 
-        // LIVE Set 18 Items
-        assertTrue(seeded.liveItems.size >= 140)
+        // LIVE Set 19 Items
+        assertTrue(seeded.liveItems.size >= 80)
         seeded.liveItems.forEach { item ->
             assertFalse("Raw ID in LIVE item name: ${item.name}", item.name.startsWith("TFT_"))
             assertFalse("Generic placeholder in LIVE item ${item.name}: ${item.statsSummary}", item.statsSummary.contains("Set 18 equipment item", ignoreCase = true))

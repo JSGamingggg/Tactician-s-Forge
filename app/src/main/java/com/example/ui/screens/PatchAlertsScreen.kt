@@ -293,7 +293,7 @@ fun AboutScreen(
                             val patch = patches.firstOrNull()
                             val posted = TftNotificationHelper.postPatchOrBalanceNotification(
                                 context = context,
-                                title = "${environment.label} Patch ${patch?.version ?: "18.7"} Alert",
+                                title = "${environment.label} Patch ${patch?.version ?: "19.1"} Alert",
                                 shortBody = patch?.headline ?: "New balance updates live.",
                                 expandedBody = buildString {
                                     append(patch?.headline ?: "Balance updates ready.")

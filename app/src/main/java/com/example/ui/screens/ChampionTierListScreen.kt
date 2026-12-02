@@ -119,7 +119,7 @@ fun ChampionTierListScreen(
     modifier: Modifier = Modifier
 ) {
     var activeSubTab by rememberSaveable { mutableStateOf(TierCatalogTab.CHAMPIONS) }
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedTier by remember { mutableStateOf<TierRank?>(null) }
 
     // Champions filter state
@@ -326,6 +326,15 @@ fun ChampionTierListScreen(
             maxWidth >= 660.dp -> 2
             else -> 1
         }
+        val chunkedChampions = remember(filteredChampions, columns) {
+            if (columns > 1) filteredChampions.chunked(columns) else emptyList()
+        }
+        val chunkedItems = remember(filteredItems, columns) {
+            if (columns > 1) filteredItems.chunked(columns) else emptyList()
+        }
+        val chunkedAugments = remember(filteredAugments, columns) {
+            if (columns > 1) filteredAugments.chunked(columns) else emptyList()
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -351,8 +360,8 @@ fun ChampionTierListScreen(
             EnvironmentToggleBar(
                 selected = environment,
                 onSelect = onSelectEnvironment,
-                liveLabel = liveVersionInfo?.livePatchVersion ?: "18.7",
-                pbeLabel = liveVersionInfo?.pbePatchVersion ?: "19.1-PBE",
+                liveLabel = liveVersionInfo?.livePatchVersion ?: "19.1",
+                pbeLabel = liveVersionInfo?.pbePatchVersion ?: "19.2-PBE",
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -545,7 +554,7 @@ fun ChampionTierListScreen(
                     }
                 } else if (columns > 1) {
                     items(
-                        items = filteredChampions.chunked(columns),
+                        items = chunkedChampions,
                         key = { row -> "champ_row_${row.joinToString("_") { it.id }}" },
                         contentType = { "champion_tier_row" }
                     ) { rowChamps ->
@@ -613,7 +622,7 @@ fun ChampionTierListScreen(
                     }
                 } else if (columns > 1) {
                     items(
-                        items = filteredItems.chunked(columns),
+                        items = chunkedItems,
                         key = { row -> "item_row_${row.joinToString("_") { it.id }}" },
                         contentType = { "item_tier_row" }
                     ) { rowItems ->
@@ -683,7 +692,7 @@ fun ChampionTierListScreen(
                     }
                 } else if (columns > 1) {
                     items(
-                        items = filteredAugments.chunked(columns),
+                        items = chunkedAugments,
                         key = { row -> "aug_row_${row.joinToString("_") { it.id }}" },
                         contentType = { "augment_tier_row" }
                     ) { rowAugs ->

@@ -709,7 +709,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                 val liveSet = allCompsState.value
                     .firstOrNull { it.environment == TftEnvironment.LIVE }
                     ?.let { TftTeamPlannerCodeEncoder.extractTargetSetNumber(it) }
-                    ?: 18
+                    ?: 19
                 val pbeSet = allCompsState.value
                     .firstOrNull { it.environment == TftEnvironment.PBE }
                     ?.let { TftTeamPlannerCodeEncoder.extractTargetSetNumber(it) }

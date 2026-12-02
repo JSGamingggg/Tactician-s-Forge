@@ -126,10 +126,11 @@ class TftipsPatchScraper(
             val cardChunk = html.substring(match.range.first, nextStart)
 
             val slug = rawHref.substringAfterLast("/").trim()
+            val isExplicitLivePatchSlug = LIVE_PATCH_SLUG_REGEX.matches(slug)
             val isPbe = slug.equals("pbe", ignoreCase = true) ||
                 rawHref.contains("/pbe", ignoreCase = true) ||
                 anchorText.contains("pbe", ignoreCase = true) ||
-                SET_TRANSITION_REGEX.containsMatchIn(anchorText)
+                (!isExplicitLivePatchSlug && SET_TRANSITION_REGEX.containsMatchIn(anchorText))
 
             val env = if (isPbe) TftEnvironment.PBE else TftEnvironment.LIVE
 
@@ -145,7 +146,7 @@ class TftipsPatchScraper(
                             if (normalizedPbeVer.contains("PBE", ignoreCase = true)) normalizedPbeVer else "$normalizedPbeVer-PBE"
                         }
                         targetSet != null -> "$targetSet.1-PBE"
-                        else -> "19.1-PBE"
+                        else -> "19.2-PBE"
                     }
                 }
                 else -> {
@@ -799,6 +800,10 @@ class TftipsPatchScraper(
         )
         private val RSC_CHILDREN_TEXT_REGEX = Regex(
             """"children"\s*:\s*"([^"]+)""""
+        )
+        private val LIVE_PATCH_SLUG_REGEX = Regex(
+            """^(?:1[3-9]|2[0-9])\.\d+[a-z]?$""",
+            RegexOption.IGNORE_CASE
         )
         private val SET_TRANSITION_REGEX = Regex(
             """Set\s*(\d+)\s*(?:→|->)\s*Set\s*(\d+)""",

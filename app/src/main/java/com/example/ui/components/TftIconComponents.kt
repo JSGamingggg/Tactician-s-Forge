@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -92,11 +92,12 @@ import com.example.data.model.TftEnvironment
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ceil
 
-fun championCostColor(cost: Int): Color = when (cost) {
-    5 -> Color(0xFFF0B949)
-    4 -> Color(0xFFA855F7)
-    3 -> Color(0xFF38BDF8)
-    2 -> Color(0xFF2ECC71)
+fun championCostColor(cost: Int): Color = when {
+    cost >= 6 -> Color(0xFFFF6EC7)
+    cost == 5 -> Color(0xFFF0B949)
+    cost == 4 -> Color(0xFFA855F7)
+    cost == 3 -> Color(0xFF38BDF8)
+    cost == 2 -> Color(0xFF2ECC71)
     else -> Color(0xFF94A3B8)
 }
 
@@ -561,24 +562,32 @@ fun TftChampionAvatar(
                 )
             }
             if (useHexShape) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val w = this.size.width
-                    val h = this.size.height
-                    val path = Path().apply {
-                        moveTo(w * 0.5f, 0f)
-                        lineTo(w, h * 0.25f)
-                        lineTo(w, h * 0.75f)
-                        lineTo(w * 0.5f, h)
-                        lineTo(0f, h * 0.75f)
-                        lineTo(0f, h * 0.25f)
-                        close()
-                    }
-                    drawPath(
-                        path = path,
-                        color = borderColor,
-                        style = Stroke(width = if (isCarry) 4.2f else 2.8f)
-                    )
-                }
+                val strokeWidth = if (isCarry) 4.2f else 2.8f
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithCache {
+                            val w = this.size.width
+                            val h = this.size.height
+                            val path = Path().apply {
+                                moveTo(w * 0.5f, 0f)
+                                lineTo(w, h * 0.25f)
+                                lineTo(w, h * 0.75f)
+                                lineTo(w * 0.5f, h)
+                                lineTo(0f, h * 0.75f)
+                                lineTo(0f, h * 0.25f)
+                                close()
+                            }
+                            val stroke = Stroke(width = strokeWidth)
+                            onDrawBehind {
+                                drawPath(
+                                    path = path,
+                                    color = borderColor,
+                                    style = stroke
+                                )
+                            }
+                        }
+                )
             }
         }
 

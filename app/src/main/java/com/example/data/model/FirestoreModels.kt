@@ -58,7 +58,7 @@ data class FavoriteCompDoc(
         pickRate = 4.5,
         trendDelta = if (pinnedToOverlay) "PINNED" else "SAVED",
         isTrending = false,
-        patchTag = if (environment.equals("PBE", ignoreCase = true)) "19.1-PBE" else "18.7",
+        patchTag = if (environment.equals("PBE", ignoreCase = true)) "19.2-PBE" else "19.1",
         carryName = com.example.ui.components.formatChampionDisplayName(carryName).ifBlank { carryName },
         traits = emptyList(),
         coreUnits = coreUnits.map { com.example.ui.components.formatChampionDisplayName(it).ifBlank { it } },
@@ -88,8 +88,8 @@ data class UserPreferencesDoc(
     val pbeAlertsEnabled: Boolean = true,
     val balanceAlertsEnabled: Boolean = true,
     val trendingAlertsEnabled: Boolean = true,
-    val lastSeenLivePatch: String = "18.7",
-    val lastSeenPbePatch: String = "19.1-PBE",
+    val lastSeenLivePatch: String = "19.1",
+    val lastSeenPbePatch: String = "19.2-PBE",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

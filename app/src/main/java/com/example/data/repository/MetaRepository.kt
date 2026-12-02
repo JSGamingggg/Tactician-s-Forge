@@ -9,6 +9,7 @@ import com.example.data.model.MetaComp
 import com.example.data.model.MetaSyncResult
 import com.example.data.model.PatchUpdateRecord
 import com.example.data.model.TftEnvironment
+import com.example.data.network.CommunityDragonTftCatalogFetcher
 import com.example.data.network.DDragonApi
 import com.example.data.network.RiotApiClientFactory
 import com.example.data.network.TftAcademyCompsScraper
@@ -44,7 +45,8 @@ class MetaRepository(
     private val tftNinjaScraper: TftNinjaCompsScraper = TftNinjaCompsScraper(),
     private val ddragonApi: DDragonApi = RiotApiClientFactory.ddragonApi,
     private val publicClient: OkHttpClient = RiotApiClientFactory.publicOkHttp,
-    private val appContext: Context? = null
+    private val appContext: Context? = null,
+    private val cdragonFetcher: CommunityDragonTftCatalogFetcher = CommunityDragonTftCatalogFetcher(publicClient)
 ) {
     constructor(context: Context) : this(
         cacheStore = OfflineMetaCacheStore(context.applicationContext),
@@ -57,13 +59,33 @@ class MetaRepository(
 
     fun loadOfflineBundle(): OfflineMetaBundle = cacheStore.readOrSeedBundle()
 
-    fun getComps(environment: TftEnvironment, bundle: OfflineMetaBundle = loadOfflineBundle()): List<MetaComp> =
-        TftNinjaCompsScraper.sortCompsTierSDown(
-            when (environment) {
-                TftEnvironment.LIVE -> bundle.liveComps
-                TftEnvironment.PBE -> bundle.pbeComps
+    fun getComps(environment: TftEnvironment, bundle: OfflineMetaBundle = loadOfflineBundle()): List<MetaComp> {
+        val list = when (environment) {
+            TftEnvironment.LIVE -> bundle.liveComps
+            TftEnvironment.PBE -> bundle.pbeComps
+        }
+        return if (isSortedTierSDown(list)) list else TftNinjaCompsScraper.sortCompsTierSDown(list)
+    }
+
+    private fun isSortedTierSDown(comps: List<MetaComp>): Boolean {
+        if (comps.size <= 1) return true
+        for (i in 1 until comps.size) {
+            val prev = comps[i - 1]
+            val curr = comps[i]
+            val tierCmp = prev.tier.sortOrder.compareTo(curr.tier.sortOrder)
+            if (tierCmp > 0) return false
+            if (tierCmp == 0) {
+                val avgCmp = prev.avgPlacement.compareTo(curr.avgPlacement)
+                if (avgCmp > 0) return false
+                if (avgCmp == 0) {
+                    val top4Cmp = curr.top4Rate.compareTo(prev.top4Rate)
+                    if (top4Cmp > 0) return false
+                    if (top4Cmp == 0 && prev.title.compareTo(curr.title) > 0) return false
+                }
             }
-        )
+        }
+        return true
+    }
 
     fun getChampions(environment: TftEnvironment, bundle: OfflineMetaBundle = loadOfflineBundle()): List<ChampionTierEntry> =
         when (environment) {
@@ -105,17 +127,21 @@ class MetaRepository(
             val liveSetHint = Regex("""Set\s*(\d+)""", RegexOption.IGNORE_CASE)
                 .find(currentBundle.liveVersionInfo.liveSetName)
                 ?.groupValues?.getOrNull(1)?.toIntOrNull()
-                ?: 18
+                ?.coerceAtLeast(19)
+                ?: 19
             val pbeSetHint = Regex("""Set\s*(\d+)""", RegexOption.IGNORE_CASE)
                 .find(currentBundle.liveVersionInfo.pbeSetName)
                 ?.groupValues?.getOrNull(1)?.toIntOrNull()
                 ?.coerceAtLeast(19)
                 ?: 19
 
-            // Launch ALL independent scrapes concurrently immediately — never block tft.ninja on tftips/ddragon
+            // Launch ALL independent scrapes concurrently immediately — never block tft.ninja on tftips/ddragon/cdragon
             val tftNinjaLiveDeferred = async {
                 runCatching {
-                    tftNinjaScraper.fetchLiveTeamComps(livePatchVersion = prevLiveVer)
+                    tftNinjaScraper.fetchLiveTeamComps(
+                        livePatchVersion = prevLiveVer,
+                        defaultLiveSetNumber = liveSetHint
+                    )
                 }.getOrNull()
             }
             val tftNinjaPbeDeferred = async {
@@ -130,6 +156,12 @@ class MetaRepository(
             val ddragonDeferred = async {
                 runCatching { ddragonApi.getVersions() }.getOrNull()
             }
+            val cdragonLiveDeferred = async {
+                runCatching { cdragonFetcher.fetchSetCatalog(TftEnvironment.LIVE) }.getOrNull()
+            }
+            val cdragonPbeDeferred = async {
+                runCatching { cdragonFetcher.fetchSetCatalog(TftEnvironment.PBE) }.getOrNull()
+            }
             val tftAcademyCatalogDeferred = async {
                 runCatching {
                     tftAcademyScraper.fetchLiveItemsAndAugmentsTierlist(setNumber = liveSetHint)
@@ -143,7 +175,12 @@ class MetaRepository(
             val teamPlannerDeferred = appContext?.let { ctx ->
                 async {
                     runCatching {
-                        TftTeamPlannerCodeEncoder.refreshMappingsFromNetwork(ctx, publicClient)
+                        TftTeamPlannerCodeEncoder.refreshMappingsFromNetwork(
+                            context = ctx,
+                            client = publicClient,
+                            liveSetNumber = liveSetHint,
+                            pbeSetNumber = pbeSetHint
+                        )
                     }.getOrNull()
                 }
             }
@@ -186,18 +223,26 @@ class MetaRepository(
                 }
             )
 
-            val liveSetName = tftNinjaLiveResult?.detectedSet?.let { "Set $it" }
-                ?: currentBundle.liveVersionInfo.liveSetName
-            val pbeSetName = tftNinjaPbeResult?.detectedSet?.let { "Set $it (PBE)" }
-                ?: currentBundle.liveVersionInfo.pbeSetName
+            val phase1LiveSetNumber = tftNinjaLiveResult?.detectedSet ?: liveSetHint
+            val phase1PbeSetNumber = tftNinjaPbeResult?.detectedSet ?: pbeSetHint
+            val phase1LiveSetName = if (phase1LiveSetNumber == liveSetHint && currentBundle.liveVersionInfo.liveSetName.contains("Set $phase1LiveSetNumber", ignoreCase = true)) {
+                currentBundle.liveVersionInfo.liveSetName
+            } else {
+                "Set $phase1LiveSetNumber"
+            }
+            val phase1PbeSetName = if (phase1PbeSetNumber == pbeSetHint && currentBundle.liveVersionInfo.pbeSetName.contains("Set $phase1PbeSetNumber", ignoreCase = true)) {
+                currentBundle.liveVersionInfo.pbeSetName
+            } else {
+                "Set $phase1PbeSetNumber (PBE)"
+            }
 
             if (liveCompsArrived || pbeCompsArrived) {
                 val instantNow = System.currentTimeMillis()
                 val instantBundle = currentBundle.copy(
                     cachedAtMillis = instantNow,
                     liveVersionInfo = currentBundle.liveVersionInfo.copy(
-                        liveSetName = liveSetName,
-                        pbeSetName = pbeSetName,
+                        liveSetName = phase1LiveSetName,
+                        pbeSetName = phase1PbeSetName,
                         checkedAtMillis = instantNow
                     ),
                     liveComps = phase1LiveComps,
@@ -208,13 +253,75 @@ class MetaRepository(
                 MetaCacheUpdates.notifyUpdated()
             }
 
-            // Phase 2: Complete patch notes, Data Dragon icons, TFTAcademy catalog tiers, and Team Planner codes
+            // Phase 2: Complete patch notes, CommunityDragon live/PBE set catalogs, Data Dragon icons, TFTAcademy catalog tiers, and Team Planner codes
             val tftipsResult = tftipsDeferred.await()
+            val cdragonLive = cdragonLiveDeferred.await()
+            val cdragonPbe = cdragonPbeDeferred.await()
             val liveVersion = tftipsResult?.livePatchVersion ?: prevLiveVer
             val pbeVersion = tftipsResult?.pbePatchVersion ?: prevPbeVer
             var syncedFromNetwork = tftipsResult?.fetchedFromNetwork == true ||
                 tftNinjaLiveResult?.fetchedFromNetwork == true ||
-                tftNinjaPbeResult?.fetchedFromNetwork == true
+                tftNinjaPbeResult?.fetchedFromNetwork == true ||
+                cdragonLive?.fetchedFromNetwork == true ||
+                cdragonPbe?.fetchedFromNetwork == true
+
+            val detectedLiveSet = listOfNotNull(
+                cdragonLive?.setNumber,
+                tftNinjaLiveResult?.detectedSet
+            ).maxOrNull() ?: liveSetHint
+            val detectedPbeSet = listOfNotNull(
+                cdragonPbe?.setNumber,
+                tftNinjaPbeResult?.detectedSet
+            ).maxOrNull() ?: pbeSetHint
+
+            val liveSetName = when {
+                cdragonLive != null && cdragonLive.setNumber == detectedLiveSet && cdragonLive.setName.isNotBlank() ->
+                    cdragonLive.setName
+                detectedLiveSet == 19 -> TftEnvironment.LIVE.setName
+                else -> "Set $detectedLiveSet"
+            }
+            val pbeSetName = when {
+                cdragonPbe != null && cdragonPbe.setNumber == detectedPbeSet && cdragonPbe.setName.isNotBlank() -> {
+                    val base = cdragonPbe.setName
+                    if (base.contains("PBE", ignoreCase = true)) base else "$base (PBE)"
+                }
+                detectedPbeSet == 19 -> TftEnvironment.PBE.setName
+                else -> "Set $detectedPbeSet (PBE)"
+            }
+
+            if (cdragonLive != null && cdragonLive.fetchedFromNetwork && !cdragonLive.notModified) {
+                withContext(Dispatchers.Main.immediate) {
+                    TftAssetIconResolver.updateLiveSetCatalog(
+                        championIcons = currentBundle.liveChampionIcons + cdragonLive.championIcons,
+                        championCosts = currentBundle.liveChampionCosts + cdragonLive.championCosts,
+                        championTraits = currentBundle.liveChampionTraits + cdragonLive.championTraits,
+                        traitIcons = currentBundle.liveTraitIcons + cdragonLive.traitIcons,
+                        itemIcons = currentBundle.liveItemIcons + cdragonLive.itemIcons,
+                        augmentIcons = currentBundle.liveAugmentIcons + cdragonLive.augmentIcons,
+                        championAbilities = cdragonLive.championAbilities,
+                        itemDescriptions = cdragonLive.itemDescriptions,
+                        itemComponents = cdragonLive.itemComponents,
+                        augmentDescriptions = cdragonLive.augmentDescriptions,
+                        traitDescriptions = cdragonLive.traitDescriptions
+                    )
+                }
+            }
+            if (cdragonPbe != null && cdragonPbe.fetchedFromNetwork && !cdragonPbe.notModified) {
+                withContext(Dispatchers.Main.immediate) {
+                    TftAssetIconResolver.updatePbeSetCatalog(
+                        championIcons = currentBundle.pbeChampionIcons + cdragonPbe.championIcons,
+                        championCosts = currentBundle.pbeChampionCosts + cdragonPbe.championCosts,
+                        championTraits = currentBundle.pbeChampionTraits + cdragonPbe.championTraits,
+                        traitIcons = currentBundle.pbeTraitIcons + cdragonPbe.traitIcons,
+                        itemIcons = currentBundle.pbeItemIcons + cdragonPbe.itemIcons,
+                        augmentIcons = currentBundle.pbeAugmentIcons + cdragonPbe.augmentIcons,
+                        championAbilities = cdragonPbe.championAbilities,
+                        itemDescriptions = cdragonPbe.itemDescriptions,
+                        itemComponents = cdragonPbe.itemComponents,
+                        augmentDescriptions = cdragonPbe.augmentDescriptions
+                    )
+                }
+            }
 
             var ddragonVersion = currentBundle.ddragonVersion
             var ddragonChampJson = currentBundle.ddragonChampionJson
@@ -357,12 +464,14 @@ class MetaRepository(
                         existingItems = currentBundle.liveItems,
                         existingAugments = currentBundle.liveAugments,
                         liveComps = resolvedLiveComps,
-                        liveSetNumber = tftNinjaLiveResult?.detectedSet ?: liveSetHint,
+                        liveSetNumber = detectedLiveSet,
                         ddragonChampJson = ddragonChampJson,
                         ddragonItemJson = ddragonItemJson,
                         ddragonAugmentJson = ddragonAugmentJson,
                         academyTiers = tftAcademyCatalog,
-                        ninjaChampRecommendations = tftNinjaLiveResult?.championRecommendations.orEmpty()
+                        ninjaChampRecommendations = tftNinjaLiveResult?.championRecommendations.orEmpty(),
+                        previousSetNumber = liveSetHint,
+                        cdragonCatalog = cdragonLive
                     )
                 }
             } else null
@@ -374,7 +483,10 @@ class MetaRepository(
                         existingAugments = currentBundle.pbeAugments,
                         pbeComps = resolvedPbeComps,
                         academyTiers = tftAcademyPbeCatalog,
-                        ninjaChampRecommendations = tftNinjaPbeResult?.championRecommendations.orEmpty()
+                        ninjaChampRecommendations = tftNinjaPbeResult?.championRecommendations.orEmpty(),
+                        pbeSetNumber = detectedPbeSet,
+                        previousPbeSetNumber = pbeSetHint,
+                        cdragonCatalog = cdragonPbe
                     )
                 }
             } else null
@@ -383,11 +495,43 @@ class MetaRepository(
             val resolvedPbeChampions = resolvedPbeCatalog?.champions ?: currentBundle.pbeChampions
             val resolvedPbeItems = resolvedPbeCatalog?.items ?: currentBundle.pbeItems
             val resolvedPbeAugments = resolvedPbeCatalog?.augments ?: currentBundle.pbeAugments
-            val resolvedPbeChampIcons = currentBundle.pbeChampionIcons
-            val resolvedPbeTraitIcons = currentBundle.pbeTraitIcons
-            val resolvedPbeItemIcons = currentBundle.pbeItemIcons
-            val resolvedPbeChampCosts = currentBundle.pbeChampionCosts
-            val resolvedPbeChampTraits = currentBundle.pbeChampionTraits
+            val resolvedLiveChampIcons = if (cdragonLive != null && cdragonLive.championIcons.isNotEmpty()) {
+                if (detectedLiveSet != liveSetHint) cdragonLive.championIcons else currentBundle.liveChampionIcons + cdragonLive.championIcons
+            } else currentBundle.liveChampionIcons
+            val resolvedLiveTraitIcons = if (cdragonLive != null && cdragonLive.traitIcons.isNotEmpty()) {
+                if (detectedLiveSet != liveSetHint) cdragonLive.traitIcons else currentBundle.liveTraitIcons + cdragonLive.traitIcons
+            } else currentBundle.liveTraitIcons
+            val resolvedLiveItemIcons = if (cdragonLive != null && cdragonLive.itemIcons.isNotEmpty()) {
+                currentBundle.liveItemIcons + cdragonLive.itemIcons
+            } else currentBundle.liveItemIcons
+            val resolvedLiveAugmentIcons = if (cdragonLive != null && cdragonLive.augmentIcons.isNotEmpty()) {
+                currentBundle.liveAugmentIcons + cdragonLive.augmentIcons
+            } else currentBundle.liveAugmentIcons
+            val resolvedLiveChampCosts = if (cdragonLive != null && cdragonLive.championCosts.isNotEmpty()) {
+                if (detectedLiveSet != liveSetHint) cdragonLive.championCosts else currentBundle.liveChampionCosts + cdragonLive.championCosts
+            } else currentBundle.liveChampionCosts
+            val resolvedLiveChampTraits = if (cdragonLive != null && cdragonLive.championTraits.isNotEmpty()) {
+                if (detectedLiveSet != liveSetHint) cdragonLive.championTraits else currentBundle.liveChampionTraits + cdragonLive.championTraits
+            } else currentBundle.liveChampionTraits
+
+            val resolvedPbeChampIcons = if (cdragonPbe != null && cdragonPbe.championIcons.isNotEmpty()) {
+                if (detectedPbeSet != pbeSetHint) cdragonPbe.championIcons else currentBundle.pbeChampionIcons + cdragonPbe.championIcons
+            } else currentBundle.pbeChampionIcons
+            val resolvedPbeTraitIcons = if (cdragonPbe != null && cdragonPbe.traitIcons.isNotEmpty()) {
+                if (detectedPbeSet != pbeSetHint) cdragonPbe.traitIcons else currentBundle.pbeTraitIcons + cdragonPbe.traitIcons
+            } else currentBundle.pbeTraitIcons
+            val resolvedPbeItemIcons = if (cdragonPbe != null && cdragonPbe.itemIcons.isNotEmpty()) {
+                currentBundle.pbeItemIcons + cdragonPbe.itemIcons
+            } else currentBundle.pbeItemIcons
+            val resolvedPbeAugmentIcons = if (cdragonPbe != null && cdragonPbe.augmentIcons.isNotEmpty()) {
+                currentBundle.pbeAugmentIcons + cdragonPbe.augmentIcons
+            } else currentBundle.pbeAugmentIcons
+            val resolvedPbeChampCosts = if (cdragonPbe != null && cdragonPbe.championCosts.isNotEmpty()) {
+                if (detectedPbeSet != pbeSetHint) cdragonPbe.championCosts else currentBundle.pbeChampionCosts + cdragonPbe.championCosts
+            } else currentBundle.pbeChampionCosts
+            val resolvedPbeChampTraits = if (cdragonPbe != null && cdragonPbe.championTraits.isNotEmpty()) {
+                if (detectedPbeSet != pbeSetHint) cdragonPbe.championTraits else currentBundle.pbeChampionTraits + cdragonPbe.championTraits
+            } else currentBundle.pbeChampionTraits
 
             val newSignature = TftNinjaCompsScraper.computeCompsSignature(resolvedLiveComps, resolvedPbeComps)
             val compsUpdated = currentBundle.compsSignature.isNotBlank() &&
@@ -445,9 +589,16 @@ class MetaRepository(
                 ddragonItemJson = ddragonItemJson,
                 ddragonAugmentJson = ddragonAugmentJson,
                 ddragonTraitJson = ddragonTraitJson,
+                liveChampionIcons = resolvedLiveChampIcons,
+                liveTraitIcons = resolvedLiveTraitIcons,
+                liveItemIcons = resolvedLiveItemIcons,
+                liveAugmentIcons = resolvedLiveAugmentIcons,
+                liveChampionCosts = resolvedLiveChampCosts,
+                liveChampionTraits = resolvedLiveChampTraits,
                 pbeChampionIcons = resolvedPbeChampIcons,
                 pbeTraitIcons = resolvedPbeTraitIcons,
                 pbeItemIcons = resolvedPbeItemIcons,
+                pbeAugmentIcons = resolvedPbeAugmentIcons,
                 pbeChampionCosts = resolvedPbeChampCosts,
                 pbeChampionTraits = resolvedPbeChampTraits
             )
@@ -455,6 +606,8 @@ class MetaRepository(
             val dataChanged = compsUpdated ||
                 newLivePatchDetected ||
                 newPbePatchDetected ||
+                liveSetName != currentBundle.liveVersionInfo.liveSetName ||
+                pbeSetName != currentBundle.liveVersionInfo.pbeSetName ||
                 mergedLivePatches != currentBundle.livePatches ||
                 mergedPbePatches != currentBundle.pbePatches ||
                 ddragonVersion != currentBundle.ddragonVersion ||

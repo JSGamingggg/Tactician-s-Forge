@@ -28,7 +28,7 @@ class TftMessagingService : FirebaseMessagingService() {
         val type = data["type"] ?: "patch_update"
         val title = data["title"] ?: message.notification?.title ?: "TFT Meta & Patch Update"
         val body = data["body"] ?: message.notification?.body ?: "Tap to view the latest balance and composition updates."
-        val version = data["version"] ?: if (env == TftEnvironment.PBE) "19.1-PBE" else "18.7"
+        val version = data["version"] ?: if (env == TftEnvironment.PBE) "19.2-PBE" else "19.1"
 
         val metaRepo = MetaRepository(applicationContext)
         val prefs = kotlinx.coroutines.runBlocking {

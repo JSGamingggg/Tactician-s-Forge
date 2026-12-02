@@ -369,12 +369,14 @@ private fun AuthenticatedOrGuestWorkspace(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> mainViewModel.onAppResumed()
+                Lifecycle.Event.ON_PAUSE -> mainViewModel.onAppPaused()
                 Lifecycle.Event.ON_STOP -> PatchMonitorWorker.schedulePeriodicAndChainedBackgroundChecks(context)
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            mainViewModel.onAppPaused()
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }

@@ -65,13 +65,14 @@ class TftNinjaCompsScraper(
      * Fetches LIVE team compositions exclusively from https://tft.ninja/comps.
      */
     fun fetchLiveTeamComps(
-        livePatchVersion: String = "18.x"
+        livePatchVersion: String = "19.1",
+        defaultLiveSetNumber: Int = 19
     ): TftNinjaCompsFetchResult {
         return fetchCompsFromUrl(
             pageUrl = TFTNINJA_LIVE_COMPS_URL,
             targetEnv = TftEnvironment.LIVE,
             patchTag = livePatchVersion,
-            defaultSetNumber = 18
+            defaultSetNumber = defaultLiveSetNumber
         )
     }
 
@@ -79,7 +80,7 @@ class TftNinjaCompsScraper(
      * Fetches PBE team compositions exclusively from https://tft.ninja/comps?e=pbe.
      */
     fun fetchPbeTeamComps(
-        pbePatchVersion: String = "19.1-PBE",
+        pbePatchVersion: String = "19.2-PBE",
         defaultPbeSetNumber: Int = 19
     ): TftNinjaCompsFetchResult {
         return fetchCompsFromUrl(

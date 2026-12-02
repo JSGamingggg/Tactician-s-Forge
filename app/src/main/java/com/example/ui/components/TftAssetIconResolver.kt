@@ -14,7 +14,7 @@ import java.util.concurrent.ConcurrentHashMap
  * items, augments, and traits.
  */
 object TftAssetIconResolver {
-    const val DEFAULT_DDRAGON_VERSION = "16.22.1"
+    const val DEFAULT_DDRAGON_VERSION = "16.23.1"
 
     var ddragonVersion: String by mutableStateOf(DEFAULT_DDRAGON_VERSION)
         private set
@@ -42,6 +42,14 @@ object TftAssetIconResolver {
     private var championCostsCatalog: Map<String, Int> = emptyMap()
     private var traitDescriptionCatalog: Map<String, String> = emptyMap()
 
+    private var liveSetChampionImages: Map<String, String> = emptyMap()
+    private var liveSetTraitImages: Map<String, String> = emptyMap()
+    private var liveSetItemImages: Map<String, String> = emptyMap()
+    private var liveSetAugmentImages: Map<String, String> = emptyMap()
+    private var liveSetChampionCosts: Map<String, Int> = emptyMap()
+    private var liveSetChampionTraits: Map<String, List<String>> = emptyMap()
+    private var liveSetTraitDescriptions: Map<String, String> = emptyMap()
+
     private var pbeChampionImages: Map<String, String> = emptyMap()
     private var pbeTraitImages: Map<String, String> = emptyMap()
     private var pbeItemImages: Map<String, String> = emptyMap()
@@ -63,6 +71,9 @@ object TftAssetIconResolver {
 
     @Volatile
     private var preloadedCatalogLoaded: Boolean = false
+
+    @Volatile
+    private var liveSetCatalogLoaded: Boolean = false
 
     @Volatile
     private var pbeCatalogLoaded: Boolean = false
@@ -101,6 +112,8 @@ object TftAssetIconResolver {
 
     fun isPreloadedCatalogApplied(): Boolean = preloadedCatalogLoaded
 
+    fun isLiveSetCatalogApplied(): Boolean = liveSetCatalogLoaded
+
     fun isPbeCatalogApplied(): Boolean = pbeCatalogLoaded
 
     fun hasSameDynamicVersion(
@@ -126,6 +139,145 @@ object TftAssetIconResolver {
             lower.contains("missing_") ||
             lower.contains("placeholder") ||
             lower.endsWith("/empty.png")
+    }
+
+    fun updateLiveSetCatalog(
+        championIcons: Map<String, String>,
+        championCosts: Map<String, Int>,
+        championTraits: Map<String, List<String>>,
+        traitIcons: Map<String, String>,
+        itemIcons: Map<String, String> = emptyMap(),
+        augmentIcons: Map<String, String> = emptyMap(),
+        championAbilities: Map<String, Pair<String, String>> = emptyMap(),
+        itemDescriptions: Map<String, String> = emptyMap(),
+        itemComponents: Map<String, List<String>> = emptyMap(),
+        augmentDescriptions: Map<String, String> = emptyMap(),
+        traitDescriptions: Map<String, String> = emptyMap()
+    ) {
+        if (championIcons.isEmpty() && traitIcons.isEmpty() && itemIcons.isEmpty() && augmentIcons.isEmpty()) return
+        val normChamps = HashMap<String, String>(championIcons.size * 2)
+        championIcons.forEach { (k, v) ->
+            if (v.isNotBlank() && !isPlaceholderIconUrl(v)) normChamps[normalizeLookupKey(k)] = v
+        }
+        val normTraits = HashMap<String, String>(traitIcons.size * 2)
+        traitIcons.forEach { (k, v) ->
+            if (v.isNotBlank() && !isPlaceholderIconUrl(v)) normTraits[normalizeLookupKey(k)] = v
+        }
+        val normItems = HashMap<String, String>(itemIcons.size * 2)
+        itemIcons.forEach { (k, v) ->
+            if (v.isNotBlank() && !isPlaceholderIconUrl(v)) normItems[normalizeLookupKey(k)] = v
+        }
+        val normAugments = HashMap<String, String>(augmentIcons.size * 2)
+        augmentIcons.forEach { (k, v) ->
+            if (v.isNotBlank() && !isPlaceholderIconUrl(v)) normAugments[normalizeLookupKey(k)] = v
+        }
+        val normCosts = HashMap<String, Int>(championCosts.size * 2)
+        championCosts.forEach { (k, v) ->
+            if (v in 1..9) normCosts[normalizeLookupKey(k)] = v
+        }
+        val normChampTraits = HashMap<String, List<String>>(championTraits.size * 2)
+        championTraits.forEach { (k, v) ->
+            if (v.isNotEmpty()) normChampTraits[normalizeLookupKey(k)] = v
+        }
+        val normChampAbilities = HashMap<String, Pair<String, String>>(championAbilities.size * 2)
+        championAbilities.forEach { (k, v) ->
+            if (v.first.isNotBlank() || v.second.isNotBlank()) normChampAbilities[normalizeLookupKey(k)] = v
+        }
+        val normItemDescs = HashMap<String, String>(itemDescriptions.size * 2)
+        itemDescriptions.forEach { (k, v) ->
+            if (v.isNotBlank()) normItemDescs[normalizeLookupKey(k)] = v
+        }
+        val normItemComps = HashMap<String, List<String>>(itemComponents.size * 2)
+        itemComponents.forEach { (k, v) ->
+            if (v.isNotEmpty()) normItemComps[normalizeLookupKey(k)] = v
+        }
+        val normAugDescs = HashMap<String, String>(augmentDescriptions.size * 2)
+        augmentDescriptions.forEach { (k, v) ->
+            if (v.isNotBlank()) normAugDescs[normalizeLookupKey(k)] = v
+        }
+        val normTraitDescs = HashMap<String, String>(traitDescriptions.size * 2)
+        traitDescriptions.forEach { (k, v) ->
+            if (v.isNotBlank()) normTraitDescs[normalizeLookupKey(k)] = v
+        }
+        var changed = !liveSetCatalogLoaded
+        if (normChamps.isNotEmpty() && normChamps != liveSetChampionImages) {
+            liveSetChampionImages = normChamps
+            changed = true
+        }
+        if (normTraits.isNotEmpty() && normTraits != liveSetTraitImages) {
+            liveSetTraitImages = normTraits
+            changed = true
+        }
+        if (normItems.isNotEmpty() && normItems != liveSetItemImages) {
+            liveSetItemImages = normItems
+            changed = true
+        }
+        if (normAugments.isNotEmpty() && normAugments != liveSetAugmentImages) {
+            liveSetAugmentImages = normAugments
+            changed = true
+        }
+        if (normCosts.isNotEmpty() && normCosts != liveSetChampionCosts) {
+            liveSetChampionCosts = normCosts
+            changed = true
+        }
+        if (normChampTraits.isNotEmpty() && normChampTraits != liveSetChampionTraits) {
+            liveSetChampionTraits = normChampTraits
+            changed = true
+        }
+        if (normChampAbilities.isNotEmpty() && normChampAbilities != liveChampionAbilities) {
+            liveChampionAbilities = normChampAbilities
+            changed = true
+        }
+        if (normItemDescs.isNotEmpty() && normItemDescs != liveItemDescriptions) {
+            liveItemDescriptions = normItemDescs
+            changed = true
+        }
+        if (normItemComps.isNotEmpty() && normItemComps != liveItemComponents) {
+            liveItemComponents = normItemComps
+            changed = true
+        }
+        if (normAugDescs.isNotEmpty() && normAugDescs != liveAugmentDescriptions) {
+            liveAugmentDescriptions = normAugDescs
+            changed = true
+        }
+        if (normTraitDescs.isNotEmpty() && normTraitDescs != liveSetTraitDescriptions) {
+            liveSetTraitDescriptions = normTraitDescs
+            changed = true
+        }
+        val builtLiveCatalog = LinkedHashMap<String, CatalogChampionInfo>()
+        championCosts.forEach { (rawName, cost) ->
+            val clean = rawName.trim()
+            if (clean.length < 2 || cost !in 1..9) return@forEach
+            if (clean.contains('_') || clean.startsWith("TFT", ignoreCase = true) ||
+                clean.startsWith("DA_", ignoreCase = true) || clean.startsWith("DA18", ignoreCase = true) ||
+                clean.startsWith("DA19", ignoreCase = true)
+            ) {
+                return@forEach
+            }
+            val normKey = normalizeLookupKey(clean)
+            if (normKey.isEmpty() || builtLiveCatalog.containsKey(normKey)) return@forEach
+            val traits = championTraits[rawName]
+                ?: normChampTraits[normKey]
+                ?: emptyList()
+            if (traits.isNotEmpty()) {
+                builtLiveCatalog[normKey] = CatalogChampionInfo(
+                    name = clean,
+                    cost = cost,
+                    traits = traits
+                )
+            }
+        }
+        if (builtLiveCatalog.isNotEmpty()) {
+            val nextList = builtLiveCatalog.values.toList()
+            if (nextList != liveCatalogChampions) {
+                liveCatalogChampions = nextList
+                changed = true
+            }
+        }
+        liveSetCatalogLoaded = true
+        if (changed) {
+            catalogRevision += 1
+        }
     }
 
     fun updatePbeSetCatalog(
@@ -660,7 +812,9 @@ object TftAssetIconResolver {
         if (environment == TftEnvironment.PBE) {
             (pbeChampionTraits[norm] ?: pbeChampionTraits[cleanNorm])?.let { return it }
         }
-        return championTraitsCatalog[norm]
+        return liveSetChampionTraits[norm]
+            ?: liveSetChampionTraits[cleanNorm]
+            ?: championTraitsCatalog[norm]
             ?: championTraitsCatalog[cleanNorm]
             ?: pbeChampionTraits[norm]
             ?: pbeChampionTraits[cleanNorm]
@@ -673,7 +827,9 @@ object TftAssetIconResolver {
         if (environment == TftEnvironment.PBE) {
             (pbeChampionCosts[norm] ?: pbeChampionCosts[cleanNorm])?.let { return it }
         }
-        return championCostsCatalog[norm]
+        return liveSetChampionCosts[norm]
+            ?: liveSetChampionCosts[cleanNorm]
+            ?: championCostsCatalog[norm]
             ?: championCostsCatalog[cleanNorm]
             ?: pbeChampionCosts[norm]
             ?: pbeChampionCosts[cleanNorm]
@@ -706,7 +862,10 @@ object TftAssetIconResolver {
         }
         val keys = listOf(norm, cleanNorm, baseCleanNorm).filter { it.isNotEmpty() }
         return keys.any { k ->
-            championCostsCatalog.containsKey(k) ||
+            liveSetChampionCosts.containsKey(k) ||
+                liveSetChampionImages.containsKey(k) ||
+                liveSetChampionTraits.containsKey(k) ||
+                championCostsCatalog.containsKey(k) ||
                 pbeChampionCosts.containsKey(k) ||
                 preloadedChampionImages.containsKey(k) ||
                 dynamicChampionImages.containsKey(k) ||
@@ -771,11 +930,14 @@ object TftAssetIconResolver {
         val keys = listOf(norm, cleanNorm, strippedAugNorm).filter { it.isNotEmpty() }
         return keys.any { k ->
             AUGMENT_FILENAME_MAP.containsKey(k) ||
+                liveSetAugmentImages.containsKey(k) ||
                 preloadedAugmentImages.containsKey(k) ||
                 dynamicAugmentImages.containsKey(k) ||
+                liveSetTraitImages.containsKey(k) ||
                 preloadedTraitImages.containsKey(k) ||
                 dynamicTraitImages.containsKey(k) ||
                 pbeTraitImages.containsKey(k) ||
+                liveSetTraitDescriptions.containsKey(k) ||
                 traitDescriptionCatalog.containsKey(k)
         }
     }
@@ -783,7 +945,11 @@ object TftAssetIconResolver {
     fun resolveTraitDescription(traitNameOrId: String): String? {
         val clean = traitNameOrId.replace(REGEX_LEADING_COUNT, "").trim()
         val norm = normalizeLookupKey(clean)
-        val raw = traitDescriptionCatalog[norm] ?: traitDescriptionCatalog[normalizeLookupKey(traitNameOrId)]
+        val rawNorm = normalizeLookupKey(traitNameOrId)
+        val raw = liveSetTraitDescriptions[norm]
+            ?: liveSetTraitDescriptions[rawNorm]
+            ?: traitDescriptionCatalog[norm]
+            ?: traitDescriptionCatalog[rawNorm]
         return raw?.let { sanitizeTftDescription(it) }?.takeIf { it.isNotBlank() }
     }
 
@@ -886,8 +1052,13 @@ object TftAssetIconResolver {
             val pbeUrl = pbeTraitImages[norm] ?: pbeTraitImages[rawNorm]
             if (!pbeUrl.isNullOrBlank()) return pbeUrl
         }
+        val liveSetUrl = liveSetTraitImages[norm] ?: liveSetTraitImages[rawNorm]
+        if (!liveSetUrl.isNullOrBlank()) {
+            return liveSetUrl
+        }
         val dynamicPath = dynamicTraitImages[norm]
             ?: dynamicTraitImages[rawNorm]
+            ?: dynamicTraitImages["da19$norm"]
             ?: dynamicTraitImages["da18$norm"]
         if (!dynamicPath.isNullOrBlank()) {
             return toDdragonImgUrl(dynamicPath)
@@ -908,7 +1079,7 @@ object TftAssetIconResolver {
         val cleanName = formatChampionDisplayName(raw)
         val cleanNorm = normalizeLookupKey(cleanName)
 
-        // 0. For PBE comps/champions, prefer verified Set 19 portraits first
+        // 0. For PBE comps/champions, prefer verified active PBE portraits first
         if (environment == TftEnvironment.PBE) {
             val pbeUrl = pbeChampionImages[norm] ?: pbeChampionImages[cleanNorm]
             if (!pbeUrl.isNullOrBlank()) {
@@ -916,29 +1087,36 @@ object TftAssetIconResolver {
             }
         }
 
-        // 1. Check dynamically fetched Riot tft-champion.json map
+        // 1. Active LIVE Set catalog portraits (Set 19+ / live CommunityDragon)
+        val liveSetUrl = liveSetChampionImages[norm] ?: liveSetChampionImages[cleanNorm]
+        if (!liveSetUrl.isNullOrBlank()) {
+            return liveSetUrl
+        }
+
+        // 2. Check dynamically fetched Riot tft-champion.json map
         val dynamicPath = dynamicChampionImages[norm] ?: dynamicChampionImages[cleanNorm]
         if (!dynamicPath.isNullOrBlank()) {
             return toDdragonImgUrl(dynamicPath)
         }
 
-        // 2. Check preloaded Set 18 exact DDragon/TFTAcademy champion icon catalog
+        // 3. Check legacy preloaded DDragon/TFTAcademy champion icon catalog
         val preloaded = preloadedChampionImages[norm] ?: preloadedChampionImages[cleanNorm]
         if (!preloaded.isNullOrBlank()) {
             return preloaded
         }
 
-        // 3. Skip invalid League CDN URL guesses for TFT-exclusive creatures/NPCs
-        //    (and allow Set 19 PBE fallback for non-LoL units only when not strictly LIVE)
+        // 4. Skip invalid League CDN URL guesses for TFT-exclusive creatures/NPCs
         if (NON_LOL_CHAMPION_KEYS.contains(cleanNorm) || NON_LOL_CHAMPION_KEYS.contains(norm)) {
-            if (environment != TftEnvironment.LIVE) {
-                val pbeOnlyUrl = pbeChampionImages[norm] ?: pbeChampionImages[cleanNorm]
-                if (!pbeOnlyUrl.isNullOrBlank()) return pbeOnlyUrl
-            }
+            val fallbackSpecialUrl = liveSetChampionImages[norm]
+                ?: liveSetChampionImages[cleanNorm]
+                ?: if (environment != TftEnvironment.LIVE) {
+                    pbeChampionImages[norm] ?: pbeChampionImages[cleanNorm]
+                } else null
+            if (!fallbackSpecialUrl.isNullOrBlank()) return fallbackSpecialUrl
             return null
         }
 
-        // 4. Fall back to standard League Data Dragon champion portrait URL
+        // 5. Fall back to standard League Data Dragon champion portrait URL
         val key = SPECIAL_CHAMPION_KEYS[cleanNorm]
             ?: SPECIAL_CHAMPION_KEYS[norm]
             ?: toChampionKey(cleanName)
@@ -946,7 +1124,7 @@ object TftAssetIconResolver {
             return "https://ddragon.leagueoflegends.com/cdn/$ddragonVersion/img/champion/$key.png"
         }
 
-        // 5. Final PBE fallback when environment is unspecified
+        // 6. Final PBE fallback when environment is unspecified
         return if (environment != TftEnvironment.LIVE) {
             pbeChampionImages[norm] ?: pbeChampionImages[cleanNorm]
         } else null
@@ -977,6 +1155,13 @@ object TftAssetIconResolver {
             if (!pbeUrl.isNullOrBlank()) {
                 return pbeUrl
             }
+        }
+
+        val liveSetUrl = liveSetChampionImages[norm]
+            ?: liveSetChampionImages[cleanNorm]
+            ?: liveSetChampionImages[baseCleanNorm]
+        if (!liveSetUrl.isNullOrBlank()) {
+            return liveSetUrl
         }
 
         val set18Key = SET18_SQUARE_PORTRAIT_KEYS[cleanNorm]
@@ -1019,6 +1204,10 @@ object TftAssetIconResolver {
             addUrl(pbeChampionImages[norm])
             addUrl(pbeChampionImages[cleanNorm])
             addUrl(pbeChampionImages[baseCleanNorm])
+        } else {
+            addUrl(liveSetChampionImages[norm])
+            addUrl(liveSetChampionImages[cleanNorm])
+            addUrl(liveSetChampionImages[baseCleanNorm])
         }
         dynamicChampionImages[norm]?.let { addUrl(toDdragonImgUrl(it)) }
         dynamicChampionImages[cleanNorm]?.let { addUrl(toDdragonImgUrl(it)) }
@@ -1086,10 +1275,14 @@ object TftAssetIconResolver {
             }
         }
 
-        // 0. For PBE items, prefer TFTactics Set 19 SunderArmor item icons
+        // 0. Prefer active environment set item icons (Set 19+ / live CommunityDragon)
         if (environment == TftEnvironment.PBE) {
             for (k in candidateKeys) {
                 addUrl(pbeItemImages[k])
+            }
+        } else {
+            for (k in candidateKeys) {
+                addUrl(liveSetItemImages[k])
             }
         }
 
@@ -1098,7 +1291,7 @@ object TftAssetIconResolver {
             dynamicItemImages[k]?.takeIf { it.isNotBlank() }?.let { addUrl(toDdragonImgUrl(it)) }
         }
 
-        // 2. Preloaded Set 18 exact DDragon/TFTAcademy item icon catalog
+        // 2. Legacy preloaded DDragon/TFTAcademy item icon catalog
         for (k in candidateKeys) {
             addUrl(preloadedItemImages[k])
         }
@@ -1195,10 +1388,14 @@ object TftAssetIconResolver {
             }
         }
 
-        // 0. For PBE augments, check preloaded PBE Set 19 augment icon map first
+        // 0. Prefer active environment set augment icons (Set 19+ / live CommunityDragon)
         if (environment == TftEnvironment.PBE) {
             for (k in candidateKeys) {
                 addUrl(pbeAugmentImages[k])
+            }
+        } else {
+            for (k in candidateKeys) {
+                addUrl(liveSetAugmentImages[k])
             }
         }
 
@@ -1207,7 +1404,7 @@ object TftAssetIconResolver {
             dynamicAugmentImages[k]?.takeIf { it.isNotBlank() }?.let { addUrl(toDdragonImgUrl(it)) }
         }
 
-        // 2. Preloaded Set 18 exact DDragon/TFTAcademy 200-OK augment icon catalog
+        // 2. Legacy preloaded DDragon/TFTAcademy 200-OK augment icon catalog
         for (k in candidateKeys) {
             addUrl(preloadedAugmentImages[k])
         }

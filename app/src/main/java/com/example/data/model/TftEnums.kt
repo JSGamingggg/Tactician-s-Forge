@@ -1,7 +1,7 @@
 package com.example.data.model
 
 enum class TftEnvironment(val label: String, val setName: String) {
-    LIVE("LIVE", "Set 18: Enchanted Wilds"),
+    LIVE("LIVE", "Set 19: Prismatic Tour"),
     PBE("PBE", "Set 19: Prismatic Tour (PBE)");
 
     companion object {

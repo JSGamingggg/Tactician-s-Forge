@@ -248,7 +248,7 @@ private fun AuthHeroBanner(bannerHeight: Dp) {
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Set 18 LIVE & Set 19 PBE Tactical Companion",
+                text = "Set 19 LIVE & PBE Tactical Companion",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary
             )

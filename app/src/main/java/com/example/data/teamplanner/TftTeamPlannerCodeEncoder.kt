@@ -104,11 +104,11 @@ object TftTeamPlannerCodeEncoder {
     private const val BROWSER_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"
 
-    private const val LIVE_CACHE_FILE = "tft_teamplanner_live_v5.json"
+    private const val LIVE_CACHE_FILE = "tft_teamplanner_live_v6.json"
     private const val PBE_CACHE_FILE = "tft_teamplanner_pbe_v9.json"
     private const val PRELOAD_SET18_ASSET = "set18_catalog_preload.json"
     private const val PRELOAD_SET19_ASSET = "set19_pbe_catalog_preload.json"
-    private const val LIVE_CACHE_TTL_MS = 6L * 60L * 60L * 1000L // 6 hours
+    private const val LIVE_CACHE_TTL_MS = 15L * 60L * 1000L // 15 minutes (fast pickup for live set launches & B-patches)
     private const val PBE_CACHE_TTL_MS = 3L * 60L * 1000L // 3 minutes (PBE updates frequently)
 
     /** Recognized placeholder suffix used by Riot PBE builds when a set tag is unset (`None`). */
@@ -232,7 +232,7 @@ object TftTeamPlannerCodeEncoder {
         if (trimmed.isBlank()) return false
         val suffix = extractSetKeyFromCode(trimmed)
         if (suffix.equals(PBE_PLACEHOLDER_SUFFIX, ignoreCase = true)) {
-            if (expectedSetNumber != null && expectedSetNumber != 19) return false
+            if (expectedSetNumber != null && expectedSetNumber < 19) return false
             return VALID_V02_CODE_REGEX.matches(trimmed)
         }
         val codeSetNum = extractSetNumberFromKey(suffix)
@@ -384,7 +384,9 @@ object TftTeamPlannerCodeEncoder {
      */
     suspend fun refreshMappingsFromNetwork(
         context: Context,
-        client: OkHttpClient = RiotApiClientFactory.publicOkHttp
+        client: OkHttpClient = RiotApiClientFactory.publicOkHttp,
+        liveSetNumber: Int = 19,
+        pbeSetNumber: Int = 19
     ): Boolean = withContext(Dispatchers.IO) {
         directCompCodeCache.clear()
         val extraNames = loadPreloadApiToDisplayMap(context)
@@ -393,14 +395,14 @@ object TftTeamPlannerCodeEncoder {
             environment = TftEnvironment.LIVE,
             client = client,
             extraDisplayNames = extraNames,
-            requiredSetNumber = 18
+            requiredSetNumber = liveSetNumber
         ).catalog != null
         val pbeOk = fetchAndPersistForEnvironment(
             context = context,
             environment = TftEnvironment.PBE,
             client = client,
             extraDisplayNames = extraNames,
-            requiredSetNumber = 19
+            requiredSetNumber = pbeSetNumber
         ).catalog != null
         liveOk || pbeOk
     }
@@ -436,7 +438,7 @@ object TftTeamPlannerCodeEncoder {
         client: OkHttpClient = RiotApiClientFactory.publicOkHttp
     ): List<MetaComp> = withContext(Dispatchers.IO) {
         if (comps.isEmpty()) return@withContext comps
-        val defaultSetNum = if (environment == TftEnvironment.PBE) 19 else 18
+        val defaultSetNum = 19
         val requiredSetNum = comps.firstNotNullOfOrNull { extractTargetSetNumber(it) } ?: defaultSetNum
         val extraNames = loadPreloadApiToDisplayMap(context)
 
@@ -597,6 +599,8 @@ object TftTeamPlannerCodeEncoder {
         val now = System.currentTimeMillis()
         if (environment == TftEnvironment.PBE) {
             purgeLegacyPbeCacheFiles(context)
+        } else {
+            purgeLegacyLiveCacheFiles(context)
         }
 
         fun TeamPlannerCatalog.satisfiesRequirement(): Boolean {
@@ -792,7 +796,76 @@ object TftTeamPlannerCodeEncoder {
                 return@withContext academyResult
             }
         } else {
-            // LIVE: 1. Direct valid v02 teamPlannerCode passthrough (or cached code) matching targetSetNum
+            // LIVE: 1. Prioritize Riot's official CommunityDragon / MetaTFT verified v02 mapping FIRST
+            // so Set 19 LIVE (and future Set 20+) codes are always verified against Riot's active LIVE client IDs
+            // and stale third-party site codes (swapped or outdated slot IDs) are caught & regenerated.
+            var primaryOutcome = ensureMappingLoadedWithDiagnostics(
+                context = context,
+                environment = comp.environment,
+                client = client,
+                requiredSetNumber = targetSetNum,
+                unitCandidates = unitCandidates
+            )
+            diagnostics.addAll(primaryOutcome.diagnostics)
+
+            if (!primaryOutcome.cameFromNetwork && primaryOutcome.catalog != null) {
+                val cachedSet = selectStrictSetMapping(primaryOutcome.catalog!!, targetSetNum, unitCandidates)
+                val cachedEncoded = encodeCompWithCatalog(comp, primaryOutcome.catalog!!)
+                val shouldForceRefresh = cachedSet == null ||
+                    !cachedEncoded.isSuccess ||
+                    cachedEncoded.skippedUnits.isNotEmpty() ||
+                    (directCandidate != null && !doesCodeMatchCompUnits(directCandidate, unitCandidates, cachedSet))
+                if (shouldForceRefresh) {
+                    val refreshed = ensureMappingLoadedWithDiagnostics(
+                        context = context,
+                        environment = comp.environment,
+                        client = client,
+                        requiredSetNumber = targetSetNum,
+                        unitCandidates = unitCandidates,
+                        forceNetworkRefresh = true
+                    )
+                    if (refreshed.catalog != null) {
+                        primaryOutcome = refreshed
+                        diagnostics.addAll(refreshed.diagnostics)
+                    }
+                }
+            }
+
+            primaryOutcome.catalog?.let { primaryCatalog ->
+                val riotSet = selectStrictSetMapping(primaryCatalog, targetSetNum, unitCandidates)
+                if (riotSet != null) {
+                    val encoded = encodeCompWithCatalog(comp, primaryCatalog)
+                    if (encoded.isSuccess && encoded.skippedUnits.isEmpty()) {
+                        if (directCandidate != null && doesCodeMatchCompUnits(directCandidate, unitCandidates, riotSet)) {
+                            val synced = normalizeCodeForTarget(
+                                rawCode = directCandidate,
+                                environment = comp.environment,
+                                targetSetNum = targetSetNum,
+                                authoritativeSetKey = riotSet.setKey
+                            )
+                            directCompCodeCache[comp.id] = synced
+                            return@withContext TeamPlannerCodeResult(
+                                code = synced,
+                                setKey = extractSetKeyFromCode(synced) ?: riotSet.setKey,
+                                matchedChampions = encoded.matchedChampions,
+                                skippedUnits = emptyList(),
+                                isVerifiedRiotMapping = true
+                            )
+                        }
+                        directCompCodeCache[comp.id] = encoded.code
+                        return@withContext encoded
+                    }
+                    if (encoded.isSuccess) {
+                        directCompCodeCache[comp.id] = encoded.code
+                        return@withContext encoded
+                    }
+                    if (!encoded.errorMessage.isNullOrBlank()) {
+                        diagnostics.add(encoded.errorMessage)
+                    }
+                }
+            }
+
+            // LIVE: 2. Fallback to valid direct site code when offline or during CDN launch propagation
             if (directCandidate != null) {
                 val normalized = normalizeCodeForTarget(directCandidate, comp.environment, targetSetNum)
                 val codeSetKey = extractSetKeyFromCode(normalized)
@@ -804,27 +877,6 @@ object TftTeamPlannerCodeEncoder {
                     skippedUnits = emptyList(),
                     isVerifiedRiotMapping = true
                 )
-            }
-
-            // LIVE: 2. Prioritize Riot's official CommunityDragon / MetaTFT verified v02 mapping FIRST
-            // (fast, authoritative, works for every tft.ninja LIVE composition without slow TFTAcademy scrapes)
-            val primaryOutcome = ensureMappingLoadedWithDiagnostics(
-                context = context,
-                environment = comp.environment,
-                client = client,
-                requiredSetNumber = targetSetNum,
-                unitCandidates = unitCandidates
-            )
-            diagnostics.addAll(primaryOutcome.diagnostics)
-            primaryOutcome.catalog?.let { primaryCatalog ->
-                val encoded = encodeCompWithCatalog(comp, primaryCatalog)
-                if (encoded.isSuccess) {
-                    directCompCodeCache[comp.id] = encoded.code
-                    return@withContext encoded
-                }
-                if (!encoded.errorMessage.isNullOrBlank()) {
-                    diagnostics.add(encoded.errorMessage)
-                }
             }
 
             // LIVE: 3. Check comp's own tft.ninja sourceUrl if it is a dedicated comp detail page
@@ -1762,7 +1814,7 @@ object TftTeamPlannerCodeEncoder {
         requiredSetNumber: Int? = null,
         unitCandidates: List<String> = emptyList()
     ): FetchCatalogOutcome {
-        val targetSet = requiredSetNumber ?: if (environment == TftEnvironment.PBE) 19 else 18
+        val targetSet = requiredSetNumber ?: 19
         val requireV02 = targetSet >= MIN_V02_REQUIRED_SET
         val endpoints = if (environment == TftEnvironment.PBE) {
             listOf(
@@ -2197,6 +2249,16 @@ object TftTeamPlannerCodeEncoder {
         }
     }
 
+    private fun purgeLegacyLiveCacheFiles(context: Context) {
+        runCatching {
+            context.applicationContext.filesDir.listFiles()?.forEach { file ->
+                if (file.name.startsWith("tft_teamplanner_live_") && file.name != LIVE_CACHE_FILE) {
+                    file.delete()
+                }
+            }
+        }
+    }
+
     private fun loadPreloadApiToDisplayMap(context: Context): Map<String, String> {
         preloadApiToDisplayCache?.let { return it }
         val map = HashMap<String, String>()
@@ -2261,13 +2323,13 @@ object TftTeamPlannerCodeEncoder {
         return extractExplicitSetNumber(comp.setName)
             ?: extractExplicitSetNumber(comp.id)
             ?: extractExplicitSetNumber(comp.sourceUrl)
-            ?: if (comp.environment == TftEnvironment.PBE) 19 else 18
+            ?: 19
     }
 
     private fun stripRiotChampionPrefix(raw: String): String {
         val stripped = raw
             .replace(Regex("""^(?:TFTSet|TFT|DA|PT)[\s_]*\d*[\s_]*""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""(?:18|19)(?=(?:_|$))"""), "")
+            .replace(Regex("""(?:1[6-9]|2[0-9])(?=(?:_|$))"""), "")
         return normalizeKey(stripped)
     }
 

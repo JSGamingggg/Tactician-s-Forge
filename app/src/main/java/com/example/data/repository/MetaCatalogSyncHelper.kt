@@ -8,6 +8,7 @@ import com.example.data.model.ItemTierEntry
 import com.example.data.model.MetaComp
 import com.example.data.model.TftEnvironment
 import com.example.data.model.TierRank
+import com.example.data.network.CDragonSetCatalogSnapshot
 import com.example.data.network.TftAcademyCatalogTiers
 import com.example.data.network.TftNinjaChampionRecommendation
 import com.example.ui.components.TftAssetIconResolver
@@ -19,8 +20,8 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Keeps LIVE Set Champions, Items, and Augments synchronized with the latest
- * Riot Data Dragon catalogs, TFTAcademy live tierlists, and active compositions.
+ * Keeps LIVE & PBE Set Champions, Items, and Augments synchronized with the latest
+ * Riot CommunityDragon + Data Dragon catalogs, TFTAcademy live tierlists, and active compositions.
  */
 object MetaCatalogSyncHelper {
 
@@ -40,29 +41,40 @@ object MetaCatalogSyncHelper {
         ddragonItemJson: String?,
         ddragonAugmentJson: String?,
         academyTiers: TftAcademyCatalogTiers?,
-        ninjaChampRecommendations: Map<String, TftNinjaChampionRecommendation> = emptyMap()
+        ninjaChampRecommendations: Map<String, TftNinjaChampionRecommendation> = emptyMap(),
+        previousSetNumber: Int? = null,
+        cdragonCatalog: CDragonSetCatalogSnapshot? = null
     ): LiveCatalogRefreshResult {
+        val setRolledOver = previousSetNumber != null && previousSetNumber != liveSetNumber
         val updatedChampions = refreshLiveChampions(
             existing = existingChampions,
             liveComps = liveComps,
             liveSetNumber = liveSetNumber,
             ddragonChampJson = ddragonChampJson,
             targetEnv = TftEnvironment.LIVE,
-            ninjaChampRecommendations = ninjaChampRecommendations
+            ninjaChampRecommendations = ninjaChampRecommendations,
+            setRolledOver = setRolledOver,
+            cdragonCatalog = cdragonCatalog
         )
         val updatedItems = refreshLiveItems(
             existing = existingItems,
             liveComps = liveComps,
             liveSetNumber = liveSetNumber,
             ddragonItemJson = ddragonItemJson,
-            academyTiers = academyTiers
+            academyTiers = academyTiers,
+            targetEnv = TftEnvironment.LIVE,
+            setRolledOver = setRolledOver,
+            cdragonCatalog = cdragonCatalog
         )
         val updatedAugments = refreshLiveAugments(
             existing = existingAugments,
             liveComps = liveComps,
             liveSetNumber = liveSetNumber,
             ddragonAugmentJson = ddragonAugmentJson,
-            academyTiers = academyTiers
+            academyTiers = academyTiers,
+            targetEnv = TftEnvironment.LIVE,
+            setRolledOver = setRolledOver,
+            cdragonCatalog = cdragonCatalog
         )
         return LiveCatalogRefreshResult(
             champions = updatedChampions,
@@ -77,34 +89,44 @@ object MetaCatalogSyncHelper {
         existingAugments: List<AugmentTierEntry>,
         pbeComps: List<MetaComp>,
         academyTiers: TftAcademyCatalogTiers?,
-        ninjaChampRecommendations: Map<String, TftNinjaChampionRecommendation> = emptyMap()
+        ninjaChampRecommendations: Map<String, TftNinjaChampionRecommendation> = emptyMap(),
+        pbeSetNumber: Int = 19,
+        previousPbeSetNumber: Int? = null,
+        cdragonCatalog: CDragonSetCatalogSnapshot? = null
     ): LiveCatalogRefreshResult {
-        if (pbeComps.isEmpty() && academyTiers == null && ninjaChampRecommendations.isEmpty()) {
+        if (pbeComps.isEmpty() && academyTiers == null && ninjaChampRecommendations.isEmpty() && cdragonCatalog == null) {
             return LiveCatalogRefreshResult(existingChampions, existingItems, existingAugments)
         }
+        val setRolledOver = previousPbeSetNumber != null && previousPbeSetNumber != pbeSetNumber
         val updatedChampions = refreshLiveChampions(
             existing = existingChampions,
             liveComps = pbeComps,
-            liveSetNumber = 19,
+            liveSetNumber = pbeSetNumber,
             ddragonChampJson = null,
             targetEnv = TftEnvironment.PBE,
-            ninjaChampRecommendations = ninjaChampRecommendations
+            ninjaChampRecommendations = ninjaChampRecommendations,
+            setRolledOver = setRolledOver,
+            cdragonCatalog = cdragonCatalog
         )
         val updatedItems = refreshLiveItems(
             existing = existingItems,
             liveComps = pbeComps,
-            liveSetNumber = 19,
+            liveSetNumber = pbeSetNumber,
             ddragonItemJson = null,
             academyTiers = academyTiers,
-            targetEnv = TftEnvironment.PBE
+            targetEnv = TftEnvironment.PBE,
+            setRolledOver = setRolledOver,
+            cdragonCatalog = cdragonCatalog
         )
         val updatedAugments = refreshLiveAugments(
             existing = existingAugments,
             liveComps = pbeComps,
-            liveSetNumber = 19,
+            liveSetNumber = pbeSetNumber,
             ddragonAugmentJson = null,
             academyTiers = academyTiers,
-            targetEnv = TftEnvironment.PBE
+            targetEnv = TftEnvironment.PBE,
+            setRolledOver = setRolledOver,
+            cdragonCatalog = cdragonCatalog
         )
         return LiveCatalogRefreshResult(
             champions = updatedChampions,
@@ -119,7 +141,9 @@ object MetaCatalogSyncHelper {
         liveSetNumber: Int,
         ddragonChampJson: String?,
         targetEnv: TftEnvironment = TftEnvironment.LIVE,
-        ninjaChampRecommendations: Map<String, TftNinjaChampionRecommendation> = emptyMap()
+        ninjaChampRecommendations: Map<String, TftNinjaChampionRecommendation> = emptyMap(),
+        setRolledOver: Boolean = false,
+        cdragonCatalog: CDragonSetCatalogSnapshot? = null
     ): List<ChampionTierEntry> {
         val compsByUnit = LinkedHashMap<String, MutableList<MetaComp>>()
         val itemFreqByUnit = LinkedHashMap<String, MutableMap<String, Int>>()
@@ -150,7 +174,7 @@ object MetaCatalogSyncHelper {
                 val norm = normKey(cleanUnit)
                 if (norm.isNotBlank()) {
                     displayNameByUnit.putIfAbsent(norm, cleanUnit)
-                    if (p.cost in 1..5) costByUnit.putIfAbsent(norm, p.cost)
+                    if (p.cost in 1..7) costByUnit.putIfAbsent(norm, p.cost)
                     if (compsByUnit[norm]?.none { it.id == comp.id } != false) {
                         compsByUnit.getOrPut(norm) { mutableListOf() }.add(comp)
                     }
@@ -197,8 +221,25 @@ object MetaCatalogSyncHelper {
         }
 
         val byNormName = LinkedHashMap<String, ChampionTierEntry>()
+        val existingByNorm = existing.associateBy { normKey(it.name) }
+        val cdragonChamps = cdragonCatalog?.takeIf { it.setNumber == liveSetNumber }?.champions.orEmpty()
+        val hasAuthoritativeSetReplacement = cdragonChamps.size >= 30
+        val shouldPurgeRetiredChamps = setRolledOver || hasAuthoritativeSetReplacement
+        val activeSetNorms = if (shouldPurgeRetiredChamps) {
+            HashSet<String>().apply {
+                cdragonChamps.forEach { add(normKey(it.name)) }
+                displayNameByUnit.keys.forEach { add(it) }
+            }
+        } else {
+            emptySet()
+        }
+
+        // 1. Keep existing champions unless the active Set rolled over or an authoritative CDragon roster replaces them
         existing.forEach { champ ->
             val norm = normKey(champ.name)
+            if (shouldPurgeRetiredChamps && activeSetNorms.isNotEmpty() && !activeSetNorms.contains(norm)) {
+                return@forEach
+            }
             val matchedComps = compsByUnit[norm].orEmpty()
             val ninjaRec = normalizedNinjaRecs[norm]
             val carryCount = matchedComps.count { normKey(it.carryName) == norm }
@@ -275,11 +316,16 @@ object MetaCatalogSyncHelper {
             byNormName[norm] = ChampionTierEntry(
                 id = "${envPrefix}_$norm",
                 name = displayName,
-                cost = cost.coerceIn(1, 5),
+                cost = cost.coerceIn(1, 7),
                 tier = tier,
                 environment = targetEnv,
                 traits = traits,
-                role = if (isCarry) "Carry" else if (cost >= 4) "Flex Carry" else "Core Unit",
+                role = when {
+                    cost >= 7 -> "7-Cost Unlockable"
+                    isCarry -> "Carry"
+                    cost >= 4 -> "Flex Carry"
+                    else -> "Core Unit"
+                },
                 avgPlacement = avg,
                 top4Rate = top4,
                 bestItems = resolveNinjaItemsFor(norm, fallback = emptyList()),
@@ -289,7 +335,66 @@ object MetaCatalogSyncHelper {
             )
         }
 
-        // Merge any newly added live-set champions from Data Dragon
+        // Merge authoritative live/PBE Set champions from CommunityDragon (captures new sets, unlockables, hotfix abilities/traits)
+        cdragonChamps.forEach { rec ->
+            val name = formatChampionDisplayName(rec.name).ifBlank { rec.name }
+            val norm = normKey(name)
+            if (norm.isBlank()) return@forEach
+            val matchedComps = compsByUnit[norm].orEmpty()
+            val ninjaRec = normalizedNinjaRecs[norm]
+            val existingEntry = byNormName[norm] ?: existingByNorm[norm]
+            val cost = rec.cost.coerceIn(1, 7)
+            val traits = rec.traits.ifEmpty { existingEntry?.traits.orEmpty() }
+            val abilityName = rec.abilityName.ifBlank { existingEntry?.abilityName.orEmpty() }
+            val abilityDesc = rec.abilityDescription.ifBlank { existingEntry?.abilityDescription.orEmpty() }
+            if (existingEntry != null && byNormName.containsKey(norm)) {
+                byNormName[norm] = existingEntry.copy(
+                    cost = cost,
+                    traits = traits,
+                    abilityName = abilityName,
+                    abilityDescription = abilityDesc
+                )
+            } else {
+                val isCarry = matchedComps.any { normKey(it.carryName) == norm }
+                val tier = ninjaRec?.tier ?: existingEntry?.tier ?: when {
+                    isCarry -> TierRank.S
+                    matchedComps.isNotEmpty() -> matchedComps.minBy { it.tier.sortOrder }.tier
+                    cost >= 5 -> TierRank.A
+                    else -> TierRank.B
+                }
+                val avg = ninjaRec?.avgPlacement ?: existingEntry?.avgPlacement ?: when {
+                    matchedComps.isNotEmpty() -> (matchedComps.map { it.avgPlacement }.average().coerceIn(3.15, 4.75) * 100.0).roundToInt() / 100.0
+                    cost >= 7 -> 3.72
+                    cost >= 5 -> 3.92
+                    cost == 4 -> 4.08
+                    else -> 4.24
+                }
+                val top4 = ninjaRec?.top4Rate ?: avgToTop4(avg)
+                byNormName[norm] = ChampionTierEntry(
+                    id = "${envPrefix}_$norm",
+                    name = name,
+                    cost = cost,
+                    tier = tier,
+                    environment = targetEnv,
+                    traits = traits,
+                    role = when {
+                        cost >= 7 -> "7-Cost Unlockable"
+                        isCarry -> "Carry"
+                        cost >= 5 -> "5-Cost Flex"
+                        traits.isNotEmpty() -> "${traits.first()} Unit"
+                        else -> "Trait Unit"
+                    },
+                    avgPlacement = avg,
+                    top4Rate = top4,
+                    bestItems = resolveNinjaItemsFor(norm, fallback = existingEntry?.bestItems.orEmpty()),
+                    synergyComps = resolveNinjaCompTitlesFor(norm),
+                    abilityName = abilityName,
+                    abilityDescription = abilityDesc
+                )
+            }
+        }
+
+        // Merge any newly added active-set champions from Data Dragon
         if (!ddragonChampJson.isNullOrBlank()) {
             val setToken = "TFT${liveSetNumber}_"
             runCatching {
@@ -308,18 +413,18 @@ object MetaCatalogSyncHelper {
                     if (name.isBlank() || name.contains("null", ignoreCase = true)) continue
                     val norm = normKey(name)
                     if (byNormName.containsKey(norm)) continue
-                    val cost = obj.optInt("tier", obj.optInt("cost", 3)).coerceIn(1, 5)
-                    val traits = TftAssetIconResolver.getChampionTraits(name, TftEnvironment.LIVE).map { formatRiotAssetLabel(it) }
+                    val cost = obj.optInt("tier", obj.optInt("cost", 3)).coerceIn(1, 7)
+                    val traits = TftAssetIconResolver.getChampionTraits(name, targetEnv).map { formatRiotAssetLabel(it) }
                     val matchedComps = compsByUnit[norm].orEmpty()
-                    val resolvedAbility = TftAssetIconResolver.resolveChampionAbility(name, TftEnvironment.LIVE)
+                    val resolvedAbility = TftAssetIconResolver.resolveChampionAbility(name, targetEnv)
                     byNormName[norm] = ChampionTierEntry(
-                        id = "live_$norm",
+                        id = "${envPrefix}_$norm",
                         name = name,
                         cost = cost,
                         tier = if (matchedComps.isNotEmpty()) matchedComps.minBy { it.tier.sortOrder }.tier else if (cost >= 4) TierRank.A else TierRank.B,
-                        environment = TftEnvironment.LIVE,
+                        environment = targetEnv,
                         traits = traits,
-                        role = if (cost >= 4) "Carry" else "Trait Unit",
+                        role = if (cost >= 7) "7-Cost Unlockable" else if (cost >= 4) "Carry" else "Trait Unit",
                         avgPlacement = if (cost >= 4) 3.92 else 4.22,
                         top4Rate = if (cost >= 4) 56.4 else 51.0,
                         bestItems = resolveNinjaItemsFor(norm, fallback = emptyList()),
@@ -345,7 +450,9 @@ object MetaCatalogSyncHelper {
         liveSetNumber: Int,
         ddragonItemJson: String?,
         academyTiers: TftAcademyCatalogTiers?,
-        targetEnv: TftEnvironment = TftEnvironment.LIVE
+        targetEnv: TftEnvironment = TftEnvironment.LIVE,
+        setRolledOver: Boolean = false,
+        cdragonCatalog: CDragonSetCatalogSnapshot? = null
     ): List<ItemTierEntry> {
         val holdersByItem = LinkedHashMap<String, MutableList<String>>()
         liveComps.forEach { comp ->
@@ -359,10 +466,20 @@ object MetaCatalogSyncHelper {
             }
         }
 
+        val cdragonItems = cdragonCatalog?.takeIf { it.setNumber == liveSetNumber }?.items.orEmpty()
+        val cdragonItemNorms = cdragonItems.mapTo(HashSet()) { normKey(it.name) }
+
         val byNormName = LinkedHashMap<String, ItemTierEntry>()
         existing.forEach { item ->
             val cleanName = formatRiotAssetLabel(item.name).ifBlank { item.name }
             val norm = normKey(cleanName)
+            // On Set rollover, drop retired-set emblems that don't belong to the active set
+            if (setRolledOver && cleanName.contains("Emblem", ignoreCase = true) &&
+                cdragonItemNorms.isNotEmpty() && !cdragonItemNorms.contains(norm) &&
+                academyTiers?.itemTiersByKey?.containsKey(norm) != true
+            ) {
+                return@forEach
+            }
             val apiTier = academyTiers?.itemTiersByKey?.get(norm)
             val newTier = apiTier ?: item.tier
             val newAvg = if (apiTier != null) tierToAvg(apiTier) else item.avgPlacement
@@ -447,8 +564,46 @@ object MetaCatalogSyncHelper {
             }
         }
 
-        // Guarantee any item listed in TFTAcademy item tierlist is represented
+        // Merge any new active Set items from CommunityDragon (new emblems, set items, artifacts)
         val itemPrefix = if (targetEnv == TftEnvironment.PBE) "pbe_item" else "live_item"
+        cdragonItems.forEach { rec ->
+            val norm = normKey(rec.name)
+            if (norm.isBlank()) return@forEach
+            val existingItem = byNormName[norm]
+            if (existingItem != null) {
+                val upgradedDesc = rec.description.takeIf { it.isNotBlank() && !isGenericFallbackDescription(it) }
+                    ?.takeIf { isGenericFallbackDescription(existingItem.statsSummary) || existingItem.statsSummary.isBlank() }
+                    ?: existingItem.statsSummary
+                val upgradedComps = existingItem.components.ifEmpty { rec.components }
+                if (upgradedDesc != existingItem.statsSummary || upgradedComps != existingItem.components) {
+                    byNormName[norm] = existingItem.copy(statsSummary = upgradedDesc, components = upgradedComps)
+                }
+                return@forEach
+            }
+            if (!rec.isCurrentSetSpecific && academyTiers?.itemTiersByKey?.containsKey(norm) != true && rec.components.isEmpty()) {
+                return@forEach
+            }
+            val tier = academyTiers?.itemTiersByKey?.get(norm) ?: TierRank.B
+            val avg = tierToAvg(tier)
+            val category = classifyItemCategory(rec.name, rec.description)
+            val summary = rec.description.takeIf { it.isNotBlank() && !isGenericFallbackDescription(it) }
+                ?: TftAssetIconResolver.resolveItemDescription(rec.name, targetEnv)
+                ?: buildDescriptiveItemFallback(rec.name, category)
+            byNormName[norm] = ItemTierEntry(
+                id = "${itemPrefix}_$norm",
+                name = rec.name,
+                tier = tier,
+                environment = targetEnv,
+                category = category,
+                components = rec.components.ifEmpty { TftAssetIconResolver.resolveItemComponents(rec.name, targetEnv) },
+                statsSummary = summary,
+                avgPlacement = avg,
+                top4Rate = avgToTop4(avg),
+                bestHolders = holdersByItem[norm]?.distinct()?.take(4).orEmpty()
+            )
+        }
+
+        // Guarantee any item listed in TFTAcademy item tierlist is represented
         academyTiers?.itemTiersByKey?.forEach { (rawOrNorm, rank) ->
             val label = formatRiotAssetLabel(rawOrNorm)
             val norm = normKey(label)
@@ -484,7 +639,9 @@ object MetaCatalogSyncHelper {
         liveSetNumber: Int,
         ddragonAugmentJson: String?,
         academyTiers: TftAcademyCatalogTiers?,
-        targetEnv: TftEnvironment = TftEnvironment.LIVE
+        targetEnv: TftEnvironment = TftEnvironment.LIVE,
+        setRolledOver: Boolean = false,
+        cdragonCatalog: CDragonSetCatalogSnapshot? = null
     ): List<AugmentTierEntry> {
         val compsByAugment = LinkedHashMap<String, MutableList<String>>()
         liveComps.forEach { comp ->
@@ -494,10 +651,19 @@ object MetaCatalogSyncHelper {
             }
         }
 
+        val cdragonAugs = cdragonCatalog?.takeIf { it.setNumber == liveSetNumber }?.augments.orEmpty()
+        val cdragonAugNorms = cdragonAugs.mapTo(HashSet()) { normKey(it.name) }
+
         val byNormName = LinkedHashMap<String, AugmentTierEntry>()
         existing.forEach { aug ->
             val cleanName = formatRiotAssetLabel(aug.name).ifBlank { aug.name }
             val norm = normKey(cleanName)
+            if (setRolledOver && cdragonAugNorms.isNotEmpty() && !cdragonAugNorms.contains(norm) &&
+                academyTiers?.augmentTiersByKey?.containsKey(norm) != true &&
+                (cleanName.contains("Crest", ignoreCase = true) || cleanName.contains("Crown", ignoreCase = true) || cleanName.contains("Emblem", ignoreCase = true))
+            ) {
+                return@forEach
+            }
             val apiTier = academyTiers?.augmentTiersByKey?.get(norm)
             val apiRank = academyTiers?.augmentRanksByKey?.get(norm)
             val newTier = apiTier ?: aug.tier
@@ -582,8 +748,48 @@ object MetaCatalogSyncHelper {
             }
         }
 
-        // Guarantee any augment in TFTAcademy augment tierlist is represented
+        // Merge any newly added active Set augments from CommunityDragon
         val augPrefix = if (targetEnv == TftEnvironment.PBE) "pbe_aug" else "live_aug"
+        cdragonAugs.forEach { rec ->
+            val norm = normKey(rec.name)
+            if (norm.isBlank()) return@forEach
+            val existingAug = byNormName[norm]
+            if (existingAug != null) {
+                if (rec.description.isNotBlank() && !isGenericFallbackDescription(rec.description) &&
+                    (existingAug.description.isBlank() || isGenericFallbackDescription(existingAug.description))
+                ) {
+                    byNormName[norm] = existingAug.copy(description = rec.description)
+                }
+                return@forEach
+            }
+            if (!rec.isCurrentSetSpecific && academyTiers?.augmentTiersByKey?.containsKey(norm) != true) {
+                return@forEach
+            }
+            val tier = academyTiers?.augmentTiersByKey?.get(norm) ?: TierRank.B
+            val rank = academyTiers?.augmentRanksByKey?.get(norm) ?: rec.rarity
+            val avg = tierToAvg(tier)
+            val resolvedDesc = rec.description.takeIf { it.isNotBlank() && !isGenericFallbackDescription(it) }
+                ?: TftAssetIconResolver.resolveAugmentDescription(rec.name, targetEnv)
+                ?: buildDescriptiveAugmentFallback(rec.name)
+            byNormName[norm] = AugmentTierEntry(
+                id = "${augPrefix}_$norm",
+                name = rec.name,
+                tier = tier,
+                augmentTier = rank,
+                environment = targetEnv,
+                category = when {
+                    rec.name.contains("Emblem", true) || rec.name.contains("Crest", true) || rec.name.contains("Crown", true) -> "Trait / Emblem"
+                    resolvedDesc.contains("gold", true) || resolvedDesc.contains("XP", false) || resolvedDesc.contains("reroll", true) -> "Economy / XP"
+                    else -> "Combat / Items"
+                },
+                avgPlacement = avg,
+                top4Rate = avgToTop4(avg),
+                description = resolvedDesc,
+                synergyComps = compsByAugment[norm]?.distinct()?.take(3).orEmpty()
+            )
+        }
+
+        // Guarantee any augment in TFTAcademy augment tierlist is represented
         academyTiers?.augmentTiersByKey?.forEach { (rawOrNorm, rank) ->
             val label = formatRiotAssetLabel(rawOrNorm)
             val norm = normKey(label)

@@ -80,6 +80,7 @@ class MainViewModel(
     internal val autoCheckAppUpdateOnInitEnabled: Boolean = autoCheckAppUpdateOnInit
 
     private var activeSyncJob: Job? = null
+    private var foregroundLiveSyncJob: Job? = null
     private var envPersistJob: Job? = null
     private var hasUserExplicitlySelectedEnv = false
     private val prefetchedEnvsInSession = mutableSetOf<TftEnvironment>()
@@ -253,7 +254,6 @@ class MainViewModel(
         bundle: OfflineMetaBundle = _metaBundle.value,
         offlineFallback: Boolean = _isOfflineFallback.value
     ): EnvironmentSnapshot {
-        val prefetchStatus = PrefetchTelemetryStore.status.value
         return EnvironmentSnapshot(
             environment = env,
             comps = metaRepository.getComps(env, bundle),
@@ -261,16 +261,15 @@ class MainViewModel(
             items = metaRepository.getItems(env, bundle),
             augments = metaRepository.getAugments(env, bundle),
             patches = metaRepository.getPatches(env, bundle),
-            cacheStatus = bundle.toCacheStatus(isOfflineFallback = offlineFallback, environment = env).copy(
-                prefetchedAssetsCount = prefetchStatus.totalReadyCount,
-                totalPrefetchAssets = prefetchStatus.totalPlannedCount,
-                isPrefetchingAssets = prefetchStatus.isRunning
-            )
+            cacheStatus = bundle.toCacheStatus(isOfflineFallback = offlineFallback, environment = env)
         )
     }
 
     private fun refreshActiveEnvSnapshot() {
-        _activeEnvSnapshot.value = buildEnvironmentSnapshot()
+        val next = buildEnvironmentSnapshot()
+        if (_activeEnvSnapshot.value != next) {
+            _activeEnvSnapshot.value = next
+        }
     }
 
     private val _activeEnvSnapshot = MutableStateFlow(
@@ -284,20 +283,23 @@ class MainViewModel(
 
     init {
         viewModelScope.launch {
-            combine(_metaBundle, _isOfflineFallback, PrefetchTelemetryStore.status) { bundle, offlineFallback, _ ->
+            combine(_metaBundle, _isOfflineFallback) { bundle, offlineFallback ->
                 bundle to offlineFallback
             }.collect { (bundle, offlineFallback) ->
-                _activeEnvSnapshot.value = buildEnvironmentSnapshot(
+                val next = buildEnvironmentSnapshot(
                     env = _selectedEnvironment.value,
                     bundle = bundle,
                     offlineFallback = offlineFallback
                 )
+                if (_activeEnvSnapshot.value != next) {
+                    _activeEnvSnapshot.value = next
+                }
             }
         }
         observeBackgroundCacheUpdates()
         viewModelScope.launch {
             val loaded = metaRepository.loadOfflineBundleAsync()
-            if (_metaBundle.value === initialBundle) {
+            if (_metaBundle.value === initialBundle && loaded != initialBundle) {
                 _metaBundle.value = loaded
                 _liveVersionInfo.value = loaded.liveVersionInfo
                 refreshActiveEnvSnapshot()
@@ -328,9 +330,58 @@ class MainViewModel(
             }
         }
         // Auto-check for App Updates when opening/returning to the app (throttled in coordinator);
-        // Comp Updates auto-check on app load and can also be re-checked anytime via button press.
+        // Comp/Catalog Updates auto-check on launch, on resume after 90s, and continuously every 2m while open.
         if (autoCheckAppUpdateOnInit && ctx != null) {
             checkForAppUpdate(userInitiated = false, dispatchOsNotification = false)
+        }
+        if (autoSyncCompsOnInitEnabled) {
+            if (activeSyncJob?.isActive != true) {
+                val lastChecked = _liveVersionInfo.value?.checkedAtMillis ?: 0L
+                if (System.currentTimeMillis() - lastChecked >= RESUME_COMP_REFRESH_INTERVAL_MS) {
+                    refreshPatchVersions(
+                        notifyIfUpdated = true,
+                        onlyNotifyOnChanges = true,
+                        triggerPushAlerts = false,
+                        forceReplaceComps = true
+                    )
+                }
+            }
+            startForegroundLiveAutoSyncLoop()
+        }
+    }
+
+    fun onAppPaused() {
+        foregroundLiveSyncJob?.cancel()
+        foregroundLiveSyncJob = null
+    }
+
+    private fun startForegroundLiveAutoSyncLoop() {
+        if (foregroundLiveSyncJob?.isActive == true) return
+        foregroundLiveSyncJob = viewModelScope.launch {
+            var consecutiveOfflineCycles = 0
+            while (true) {
+                val delayMs = if (consecutiveOfflineCycles > 0) {
+                    (FOREGROUND_LIVE_SYNC_INTERVAL_MS * (consecutiveOfflineCycles + 1))
+                        .coerceAtMost(FOREGROUND_MAX_BACKOFF_MS)
+                } else {
+                    FOREGROUND_LIVE_SYNC_INTERVAL_MS
+                }
+                delay(delayMs)
+                if (activeSyncJob?.isActive != true) {
+                    refreshPatchVersions(
+                        notifyIfUpdated = true,
+                        onlyNotifyOnChanges = true,
+                        triggerPushAlerts = false,
+                        forceReplaceComps = true
+                    )
+                    activeSyncJob?.join()
+                    consecutiveOfflineCycles = if (_isOfflineFallback.value) {
+                        (consecutiveOfflineCycles + 1).coerceAtMost(4)
+                    } else {
+                        0
+                    }
+                }
+            }
         }
     }
 
@@ -768,9 +819,9 @@ class MainViewModel(
             trendDelta = "CUSTOM",
             isTrending = false,
             patchTag = if (environment == TftEnvironment.PBE) {
-                _liveVersionInfo.value?.pbePatchVersion ?: "19.1-PBE"
+                _liveVersionInfo.value?.pbePatchVersion ?: "19.2-PBE"
             } else {
-                _liveVersionInfo.value?.livePatchVersion ?: "18.7"
+                _liveVersionInfo.value?.livePatchVersion ?: "19.1"
             },
             carryName = carryName.trim().ifBlank { unitList.first() },
             traits = emptyList(),
@@ -877,5 +928,8 @@ class MainViewModel(
     private companion object {
         const val TAG = "MainViewModel"
         const val STOP_TIMEOUT_MILLIS = 5000L
+        const val RESUME_COMP_REFRESH_INTERVAL_MS = 90_000L
+        const val FOREGROUND_LIVE_SYNC_INTERVAL_MS = 120_000L
+        const val FOREGROUND_MAX_BACKOFF_MS = 10L * 60L * 1000L
     }
 }

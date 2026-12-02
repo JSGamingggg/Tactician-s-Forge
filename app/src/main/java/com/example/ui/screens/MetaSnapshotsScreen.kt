@@ -123,6 +123,18 @@ import com.example.ui.theme.LocalHextechColors
 import com.example.ui.viewmodel.UiState
 import java.util.Locale
 
+private val META_FILTER_OPTIONS = listOf(
+    "ALL" to "All Tiers",
+    "TRENDING" to "Trending",
+    "S" to "S-Tier",
+    "A" to "A-Tier",
+    "B" to "B-Tier",
+    "C" to "C-Tier",
+    "X" to "X-Tier",
+    "FAST8" to "Fast 8/9",
+    "REROLL" to "Reroll"
+)
+
 internal fun groupCompsByTier(comps: List<MetaComp>): List<Pair<TierRank, List<MetaComp>>> {
     if (comps.isEmpty()) return emptyList()
     return TierRank.entries
@@ -167,9 +179,9 @@ fun MetaSnapshotsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedFilter by remember { mutableStateOf("ALL") }
-    var showFavoritesOnly by remember { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedFilter by rememberSaveable { mutableStateOf("ALL") }
+    var showFavoritesOnly by rememberSaveable { mutableStateOf(false) }
     var inspectedComp by remember { mutableStateOf<MetaComp?>(null) }
     var inspectedChampion by remember { mutableStateOf<Pair<String, Int?>?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -219,6 +231,9 @@ fun MetaSnapshotsScreen(
         }
     }
 
+    val compsById = remember(comps) { comps.associateBy { it.id } }
+    val compsByLowerTitle = remember(comps) { comps.associateBy { it.title.lowercase(Locale.US) } }
+
     val compsByTier = remember(displayedComps) {
         groupCompsByTier(displayedComps)
     }
@@ -230,6 +245,13 @@ fun MetaSnapshotsScreen(
             maxWidth >= 1080.dp -> 3
             maxWidth >= 680.dp -> 2
             else -> 1
+        }
+        val chunkedCompsByTier = remember(compsByTier, cardColumns) {
+            if (cardColumns > 1) {
+                compsByTier.associate { (tier, tierComps) -> tier to tierComps.chunked(cardColumns) }
+            } else {
+                emptyMap()
+            }
         }
         val compactHeroHeight = if (maxWidth >= 600.dp && maxHeight < 540.dp) 108.dp else 148.dp
 
@@ -321,9 +343,9 @@ fun MetaSnapshotsScreen(
                                 ) {
                                     items(favorites, key = { it.compId.ifBlank { it.id } }) { fav ->
                                         val favLookupId = fav.compId.ifBlank { fav.id }
-                                        val resolvedFavComp = comps.firstOrNull {
-                                            it.id == favLookupId || it.title.equals(fav.title, ignoreCase = true)
-                                        } ?: fav.toMetaComp()
+                                        val resolvedFavComp = compsById[favLookupId]
+                                            ?: compsByLowerTitle[fav.title.lowercase(Locale.US)]
+                                            ?: fav.toMetaComp()
                                         Surface(
                                             onClick = { inspectedComp = resolvedFavComp },
                                             shape = RoundedCornerShape(10.dp),
@@ -382,8 +404,8 @@ fun MetaSnapshotsScreen(
                         EnvironmentToggleBar(
                             selected = environment,
                             onSelect = onSelectEnvironment,
-                            liveLabel = liveVersionInfo?.livePatchVersion ?: "18.7 Live",
-                            pbeLabel = liveVersionInfo?.pbePatchVersion ?: "19.1-PBE",
+                            liveLabel = liveVersionInfo?.livePatchVersion ?: "19.1",
+                            pbeLabel = liveVersionInfo?.pbePatchVersion ?: "19.2-PBE",
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -448,18 +470,7 @@ fun MetaSnapshotsScreen(
                                         }
                                     )
                                 }
-                                val filters = listOf(
-                                    "ALL" to "All Tiers",
-                                    "TRENDING" to "Trending",
-                                    "S" to "S-Tier",
-                                    "A" to "A-Tier",
-                                    "B" to "B-Tier",
-                                    "C" to "C-Tier",
-                                    "X" to "X-Tier",
-                                    "FAST8" to "Fast 8/9",
-                                    "REROLL" to "Reroll"
-                                )
-                                items(filters) { (key, label) ->
+                                items(META_FILTER_OPTIONS, key = { it.first }) { (key, label) ->
                                     val isSelected = selectedFilter == key
                                     FilterChip(
                                         selected = isSelected,
@@ -613,8 +624,9 @@ fun MetaSnapshotsScreen(
 
                             if (isTierExpanded) {
                                 if (cardColumns > 1) {
+                                    val chunkedRows = chunkedCompsByTier[tier].orEmpty()
                                     items(
-                                        items = tierComps.chunked(cardColumns),
+                                        items = chunkedRows,
                                         key = { row -> "${tier.name}_row_${row.joinToString("_") { it.id }}" },
                                         contentType = { "comp_card_row" }
                                     ) { rowComps ->
@@ -979,12 +991,16 @@ private fun MetaCompCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val sortedUnits = remember(comp.coreUnits, comp.hexPlacements, comp.environment) {
-                    sortCompUnitsByCostAscending(comp)
+                val sortedUnitSpecs = remember(comp.coreUnits, comp.hexPlacements, comp.environment, comp.carryName) {
+                    sortCompUnitsByCostAscending(comp).map { unit ->
+                        Triple(
+                            unit,
+                            resolveCompUnitCost(unit, comp),
+                            unit.equals(comp.carryName, ignoreCase = true)
+                        )
+                    }
                 }
-                sortedUnits.forEach { unit ->
-                    val isCarry = unit.equals(comp.carryName, ignoreCase = true)
-                    val cost = resolveCompUnitCost(unit, comp)
+                sortedUnitSpecs.forEach { (unit, cost, isCarry) ->
                     TftChampionTile(
                         name = unit,
                         cost = cost,

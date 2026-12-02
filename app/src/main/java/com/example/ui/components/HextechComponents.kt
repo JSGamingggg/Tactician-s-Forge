@@ -75,8 +75,8 @@ fun environmentSlideTransitionSpec(): AnimatedContentTransitionScope<TftEnvironm
 fun EnvironmentToggleBar(
     selected: TftEnvironment,
     onSelect: (TftEnvironment) -> Unit,
-    liveLabel: String = "18.7",
-    pbeLabel: String = "19.1-PBE",
+    liveLabel: String = "19.1",
+    pbeLabel: String = "19.2-PBE",
     modifier: Modifier = Modifier
 ) {
     val hextech = LocalHextechColors.current

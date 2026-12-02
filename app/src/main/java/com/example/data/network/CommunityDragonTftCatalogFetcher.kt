@@ -1,0 +1,605 @@
+package com.example.data.network
+
+import com.example.data.model.AugmentTier
+import com.example.data.model.TftEnvironment
+import com.example.ui.components.formatChampionDisplayName
+import com.example.ui.components.formatRiotAssetLabel
+import com.example.ui.components.sanitizeTftDescription
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+data class CDragonChampionRecord(
+    val apiName: String,
+    val name: String,
+    val cost: Int,
+    val traits: List<String>,
+    val abilityName: String,
+    val abilityDescription: String,
+    val iconUrl: String
+)
+
+data class CDragonItemRecord(
+    val apiName: String,
+    val name: String,
+    val description: String,
+    val components: List<String>,
+    val iconUrl: String,
+    val isCurrentSetSpecific: Boolean
+)
+
+data class CDragonAugmentRecord(
+    val apiName: String,
+    val name: String,
+    val description: String,
+    val rarity: AugmentTier,
+    val iconUrl: String,
+    val isCurrentSetSpecific: Boolean
+)
+
+data class CDragonSetCatalogSnapshot(
+    val environment: TftEnvironment,
+    val setNumber: Int,
+    val setName: String,
+    val champions: List<CDragonChampionRecord>,
+    val items: List<CDragonItemRecord>,
+    val augments: List<CDragonAugmentRecord>,
+    val championIcons: Map<String, String>,
+    val championCosts: Map<String, Int>,
+    val championTraits: Map<String, List<String>>,
+    val championAbilities: Map<String, Pair<String, String>>,
+    val traitIcons: Map<String, String>,
+    val traitDescriptions: Map<String, String>,
+    val itemIcons: Map<String, String>,
+    val itemDescriptions: Map<String, String>,
+    val itemComponents: Map<String, List<String>>,
+    val augmentIcons: Map<String, String>,
+    val augmentDescriptions: Map<String, String>,
+    val fetchedFromNetwork: Boolean,
+    val notModified: Boolean = false
+)
+
+/**
+ * Dynamically fetches the latest Riot CommunityDragon TFT catalog (`en_us.json`) for
+ * both LIVE (`latest`) and PBE (`pbe`) with HTTP ETag / Last-Modified caching.
+ *
+ * Automatically adapts to newly released sets (Set 19: Prismatic Tour, Set 20+, etc.),
+ * unlockable 7-cost champions, new traits, items, recipes, and augments as soon as Riot
+ * publishes them — with near-zero bandwidth on unchanged 304 responses.
+ */
+class CommunityDragonTftCatalogFetcher(
+    private val client: OkHttpClient = RiotApiClientFactory.publicOkHttp
+) {
+    private data class CachedHttpEntry(
+        val etag: String?,
+        val lastModified: String?,
+        val snapshot: CDragonSetCatalogSnapshot,
+        val fetchedAtMillis: Long
+    )
+
+    fun fetchSetCatalog(
+        environment: TftEnvironment,
+        forceNetworkCheck: Boolean = false
+    ): CDragonSetCatalogSnapshot? {
+        val branch = if (environment == TftEnvironment.PBE) "pbe" else "latest"
+        val url = "https://raw.communitydragon.org/$branch/cdragon/tft/en_us.json"
+        val now = System.currentTimeMillis()
+        val cached = cacheByEnv[environment]
+        if (!forceNetworkCheck && cached != null && (now - cached.fetchedAtMillis) < MIN_RECHECK_INTERVAL_MS) {
+            return cached.snapshot.copy(fetchedFromNetwork = false, notModified = true)
+        }
+
+        val httpClient = client.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .header("User-Agent", "TFTsHelper/1.0 (Android)")
+            .header("Accept", "application/json")
+        cached?.etag?.takeIf { it.isNotBlank() }?.let { reqBuilder.header("If-None-Match", it) }
+        cached?.lastModified?.takeIf { it.isNotBlank() }?.let { reqBuilder.header("If-Modified-Since", it) }
+
+        return runCatching {
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (resp.code == 304 && cached != null) {
+                    cacheByEnv[environment] = cached.copy(fetchedAtMillis = now)
+                    return@use cached.snapshot.copy(fetchedFromNetwork = true, notModified = true)
+                }
+                if (!resp.isSuccessful) {
+                    return@use cached?.snapshot?.copy(fetchedFromNetwork = false, notModified = false)
+                }
+                val body = resp.body?.string()?.takeIf { it.isNotBlank() }
+                    ?: return@use cached?.snapshot?.copy(fetchedFromNetwork = false, notModified = false)
+                val parsed = parseCDragonTftJson(body, environment, branch)
+                    ?: return@use cached?.snapshot?.copy(fetchedFromNetwork = false, notModified = false)
+                cacheByEnv[environment] = CachedHttpEntry(
+                    etag = resp.header("ETag"),
+                    lastModified = resp.header("Last-Modified"),
+                    snapshot = parsed,
+                    fetchedAtMillis = now
+                )
+                parsed
+            }
+        }.getOrElse {
+            cached?.snapshot?.copy(fetchedFromNetwork = false, notModified = false)
+        }
+    }
+
+    internal fun parseCDragonTftJson(
+        rawJson: String,
+        environment: TftEnvironment,
+        branch: String = if (environment == TftEnvironment.PBE) "pbe" else "latest"
+    ): CDragonSetCatalogSnapshot? {
+        return runCatching {
+            val root = JSONObject(rawJson)
+            val chosenSet = selectLatestStandardSet(root) ?: return@runCatching null
+            val setNumber = chosenSet.first
+            val setObj = chosenSet.second
+            val rawSetName = setObj.optString("name").trim()
+            val setName = when {
+                rawSetName.contains("Set", ignoreCase = true) -> rawSetName
+                rawSetName.isNotBlank() -> "Set $setNumber: $rawSetName"
+                else -> "Set $setNumber"
+            }
+
+            val champRecords = mutableListOf<CDragonChampionRecord>()
+            val champIcons = LinkedHashMap<String, String>()
+            val champCosts = LinkedHashMap<String, Int>()
+            val champTraits = LinkedHashMap<String, List<String>>()
+            val champAbilities = LinkedHashMap<String, Pair<String, String>>()
+            val seenChamps = HashSet<String>()
+
+            val champsArr = setObj.optJSONArray("champions")
+            if (champsArr != null) {
+                for (i in 0 until champsArr.length()) {
+                    val obj = champsArr.optJSONObject(i) ?: continue
+                    val apiName = obj.optString("apiName").trim()
+                    val rawName = obj.optString("name").trim()
+                    val cost = obj.optInt("cost", 0)
+                    val traitsArr = obj.optJSONArray("traits")
+                    val traits = if (traitsArr != null) {
+                        (0 until traitsArr.length()).mapNotNull { tIdx ->
+                            traitsArr.optString(tIdx).trim().takeIf { it.isNotBlank() }
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    if (cost !in 1..7 || traits.isEmpty()) continue
+                    if (isNonPlayableUnit(apiName, rawName)) continue
+
+                    val displayName = formatChampionDisplayName(rawName.ifBlank { apiName })
+                    if (displayName.isBlank()) continue
+                    val norm = normKey(displayName)
+                    if (norm.isBlank() || !seenChamps.add(norm)) continue
+
+                    val iconPath = obj.optString("squareIcon")
+                        .ifBlank { obj.optString("tileIcon") }
+                        .ifBlank { obj.optString("icon") }
+                    val iconUrl = toCDragonAssetUrl(iconPath, branch)
+
+                    val abilityObj = obj.optJSONObject("ability")
+                    val abilityName = abilityObj?.optString("name")?.trim().orEmpty()
+                    val abilityDesc = buildReadableAbilityDescription(abilityObj)
+
+                    val cleanTraits = traits.map { formatRiotAssetLabel(it).ifBlank { it } }.distinct()
+                    champRecords.add(
+                        CDragonChampionRecord(
+                            apiName = apiName,
+                            name = displayName,
+                            cost = cost,
+                            traits = cleanTraits,
+                            abilityName = abilityName,
+                            abilityDescription = abilityDesc,
+                            iconUrl = iconUrl
+                        )
+                    )
+                    if (iconUrl.isNotBlank()) {
+                        champIcons[displayName] = iconUrl
+                        if (apiName.isNotBlank()) champIcons[apiName] = iconUrl
+                    }
+                    champCosts[displayName] = cost
+                    if (apiName.isNotBlank()) champCosts[apiName] = cost
+                    champTraits[displayName] = cleanTraits
+                    if (apiName.isNotBlank()) champTraits[apiName] = cleanTraits
+                    if (abilityName.isNotBlank() || abilityDesc.isNotBlank()) {
+                        champAbilities[displayName] = abilityName to abilityDesc
+                        if (apiName.isNotBlank()) champAbilities[apiName] = abilityName to abilityDesc
+                    }
+                }
+            }
+
+            if (champRecords.isEmpty()) return@runCatching null
+
+            val traitIcons = LinkedHashMap<String, String>()
+            val traitDescs = LinkedHashMap<String, String>()
+            val traitsArr = setObj.optJSONArray("traits")
+            if (traitsArr != null) {
+                for (i in 0 until traitsArr.length()) {
+                    val obj = traitsArr.optJSONObject(i) ?: continue
+                    val apiName = obj.optString("apiName").trim()
+                    val name = obj.optString("name").trim()
+                    if (name.isBlank()) continue
+                    val iconUrl = toCDragonAssetUrl(obj.optString("icon"), branch)
+                    if (iconUrl.isNotBlank()) {
+                        traitIcons[name] = iconUrl
+                        if (apiName.isNotBlank()) traitIcons[apiName] = iconUrl
+                    }
+                    val desc = sanitizeTftDescription(obj.optString("desc").trim())
+                    if (desc.isNotBlank()) {
+                        traitDescs[name] = desc
+                        if (apiName.isNotBlank()) traitDescs[apiName] = desc
+                    }
+                }
+            }
+
+            // Build lookup for item apiName -> human name so recipes resolve cleanly
+            val allItemsArr = root.optJSONArray("items")
+            val itemNameByApi = HashMap<String, String>(512)
+            if (allItemsArr != null) {
+                for (i in 0 until allItemsArr.length()) {
+                    val obj = allItemsArr.optJSONObject(i) ?: continue
+                    val apiName = obj.optString("apiName").trim()
+                    val name = formatRiotAssetLabel(obj.optString("name").trim())
+                    if (apiName.isNotBlank() && name.isNotBlank()) {
+                        itemNameByApi[apiName] = name
+                    }
+                }
+            }
+
+            val itemRecords = mutableListOf<CDragonItemRecord>()
+            val augRecords = mutableListOf<CDragonAugmentRecord>()
+            val itemIcons = LinkedHashMap<String, String>()
+            val itemDescs = LinkedHashMap<String, String>()
+            val itemComps = LinkedHashMap<String, List<String>>()
+            val augIcons = LinkedHashMap<String, String>()
+            val augDescs = LinkedHashMap<String, String>()
+            val seenItems = HashSet<String>()
+            val seenAugs = HashSet<String>()
+
+            val currentSetPrefix = "TFT${setNumber}_"
+            val currentDaPrefix = "DA_${setNumber}_"
+
+            if (allItemsArr != null) {
+                for (i in 0 until allItemsArr.length()) {
+                    val obj = allItemsArr.optJSONObject(i) ?: continue
+                    val apiName = obj.optString("apiName").trim()
+                    val rawName = obj.optString("name").trim()
+                    val iconPath = obj.optString("icon").trim()
+                    if (apiName.isBlank() || rawName.isBlank()) continue
+                    if (isIgnoredItemOrAugment(apiName, rawName, iconPath)) continue
+
+                    val isAugment = apiName.contains("Augment", ignoreCase = true) ||
+                        iconPath.contains("/augments/", ignoreCase = true) ||
+                        apiName.startsWith("DA_${setNumber}_", ignoreCase = true)
+
+                    val setMatch = SET_PREFIX_NUMBER_REGEX.find(apiName)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    val isCurrentSet = apiName.startsWith(currentSetPrefix, ignoreCase = true) ||
+                        apiName.startsWith(currentDaPrefix, ignoreCase = true) ||
+                        setMatch == setNumber
+                    val isEvergreen = setMatch == null ||
+                        apiName.startsWith("TFT_Item_", ignoreCase = true) ||
+                        apiName.startsWith("TFT_Augment_", ignoreCase = true) ||
+                        apiName.startsWith("TFT5_Item_", ignoreCase = true) ||
+                        apiName.startsWith("TFT9_Item_", ignoreCase = true) ||
+                        apiName.startsWith("TFT4_Item_", ignoreCase = true)
+
+                    if (!isCurrentSet && !isEvergreen) continue
+
+                    val cleanName = formatRiotAssetLabel(rawName)
+                    if (cleanName.isBlank() || cleanName.contains("null", ignoreCase = true)) continue
+                    val norm = normKey(cleanName)
+                    if (norm.isBlank()) continue
+
+                    val iconUrl = toCDragonAssetUrl(iconPath, branch)
+                    val effectsObj = obj.optJSONObject("effects")
+                    val resolvedDesc = substituteTemplateVariables(obj.optString("desc"), effectsObj)
+
+                    if (isAugment) {
+                        if (!seenAugs.add(norm) && !isCurrentSet) continue
+                        val rarity = inferAugmentRarity(apiName, cleanName, iconPath)
+                        augRecords.add(
+                            CDragonAugmentRecord(
+                                apiName = apiName,
+                                name = cleanName,
+                                description = resolvedDesc,
+                                rarity = rarity,
+                                iconUrl = iconUrl,
+                                isCurrentSetSpecific = isCurrentSet
+                            )
+                        )
+                        if (iconUrl.isNotBlank()) {
+                            augIcons[cleanName] = iconUrl
+                            augIcons[apiName] = iconUrl
+                        }
+                        if (resolvedDesc.isNotBlank()) {
+                            augDescs[cleanName] = resolvedDesc
+                        }
+                    } else {
+                        // Skip retired-set emblems that don't belong to the current set
+                        if (cleanName.contains("Emblem", ignoreCase = true) && !isCurrentSet && setMatch != null) {
+                            continue
+                        }
+                        if (!seenItems.add(norm) && !isCurrentSet) continue
+                        val compArr = obj.optJSONArray("composition")
+                        val components = if (compArr != null) {
+                            (0 until compArr.length()).mapNotNull { cIdx ->
+                                val compId = compArr.optString(cIdx).trim()
+                                val resolved = itemNameByApi[compId] ?: formatRiotAssetLabel(compId)
+                                resolved.takeIf { it.isNotBlank() }
+                            }
+                        } else {
+                            emptyList()
+                        }
+                        itemRecords.add(
+                            CDragonItemRecord(
+                                apiName = apiName,
+                                name = cleanName,
+                                description = resolvedDesc,
+                                components = components,
+                                iconUrl = iconUrl,
+                                isCurrentSetSpecific = isCurrentSet
+                            )
+                        )
+                        if (iconUrl.isNotBlank()) {
+                            itemIcons[cleanName] = iconUrl
+                            itemIcons[apiName] = iconUrl
+                        }
+                        if (resolvedDesc.isNotBlank()) {
+                            itemDescs[cleanName] = resolvedDesc
+                        }
+                        if (components.isNotEmpty()) {
+                            itemComps[cleanName] = components
+                        }
+                    }
+                }
+            }
+
+            CDragonSetCatalogSnapshot(
+                environment = environment,
+                setNumber = setNumber,
+                setName = setName,
+                champions = champRecords,
+                items = itemRecords,
+                augments = augRecords,
+                championIcons = champIcons,
+                championCosts = champCosts,
+                championTraits = champTraits,
+                championAbilities = champAbilities,
+                traitIcons = traitIcons,
+                traitDescriptions = traitDescs,
+                itemIcons = itemIcons,
+                itemDescriptions = itemDescs,
+                itemComponents = itemComps,
+                augmentIcons = augIcons,
+                augmentDescriptions = augDescs,
+                fetchedFromNetwork = true,
+                notModified = false
+            )
+        }.getOrNull()
+    }
+
+    private fun selectLatestStandardSet(root: JSONObject): Pair<Int, JSONObject>? {
+        val candidates = mutableListOf<Triple<Int, Int, JSONObject>>() // (setNumber, priorityScore, obj)
+
+        // 1. `setData` array (authoritative in CommunityDragon en_us.json)
+        val setDataArr = root.optJSONArray("setData")
+        if (setDataArr != null) {
+            for (i in 0 until setDataArr.length()) {
+                val obj = setDataArr.optJSONObject(i) ?: continue
+                val num = obj.optInt("number", -1)
+                if (num !in 10..99) continue
+                val mutator = obj.optString("mutator").trim()
+                val champsCount = obj.optJSONArray("champions")?.length() ?: 0
+                if (champsCount < 20) continue
+                val isAux = isAuxiliaryMutator(mutator)
+                val exactMutator = mutator.equals("TFTSet$num", ignoreCase = true)
+                val score = (if (!isAux) 1000 else 0) + (if (exactMutator) 500 else 0) + champsCount
+                candidates.add(Triple(num, score, obj))
+            }
+        }
+
+        // 2. `sets` map keyed by set number ("19", "20", etc.)
+        val setsObj = root.optJSONObject("sets")
+        if (setsObj != null) {
+            val keys = setsObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val num = k.toIntOrNull() ?: continue
+                if (num !in 10..99) continue
+                val obj = setsObj.optJSONObject(k) ?: continue
+                val champsCount = obj.optJSONArray("champions")?.length() ?: 0
+                if (champsCount < 20) continue
+                candidates.add(Triple(num, 900 + champsCount, obj))
+            }
+        }
+
+        if (candidates.isEmpty()) return null
+        val maxSetNum = candidates.maxOf { it.first }
+        val bestForMax = candidates
+            .filter { it.first == maxSetNum }
+            .maxByOrNull { it.second }
+            ?: return null
+        return bestForMax.first to bestForMax.third
+    }
+
+    private fun isAuxiliaryMutator(mutator: String): Boolean {
+        if (mutator.isBlank()) return false
+        return mutator.contains("Event", ignoreCase = true) ||
+            mutator.contains("Revival", ignoreCase = true) ||
+            mutator.contains("Tutorial", ignoreCase = true) ||
+            mutator.contains("Choncc", ignoreCase = true) ||
+            mutator.contains("PVE", ignoreCase = true) ||
+            mutator.contains("Turbo", ignoreCase = true)
+    }
+
+    private fun isNonPlayableUnit(apiName: String, rawName: String): Boolean {
+        val combined = "$apiName $rawName"
+        return NON_PLAYABLE_REGEX.containsMatchIn(combined)
+    }
+
+    private fun isIgnoredItemOrAugment(apiName: String, rawName: String, iconPath: String): Boolean {
+        val combined = "$apiName $rawName $iconPath"
+        return combined.contains("Debug", ignoreCase = true) ||
+            combined.contains("Tutorial", ignoreCase = true) ||
+            combined.contains("Consumable", ignoreCase = true) ||
+            combined.contains("Corrupted", ignoreCase = true) ||
+            combined.contains("Missing-", ignoreCase = true) ||
+            combined.contains("Placeholder", ignoreCase = true) ||
+            rawName.startsWith("tft_", ignoreCase = true) ||
+            rawName.startsWith("TFTSet", ignoreCase = true)
+    }
+
+    private fun inferAugmentRarity(apiName: String, name: String, iconPath: String): AugmentTier {
+        val combined = "$apiName $name $iconPath"
+        return when {
+            combined.contains("Prismatic", ignoreCase = true) ||
+                combined.contains("Crown", ignoreCase = true) ||
+                iconPath.contains("_iii.", ignoreCase = true) ||
+                iconPath.contains("3.png", ignoreCase = true) ||
+                iconPath.contains("3.tex", ignoreCase = true) ||
+                name.endsWith(" III") -> AugmentTier.PRISMATIC
+            combined.contains("Silver", ignoreCase = true) ||
+                iconPath.contains("_i.", ignoreCase = true) ||
+                iconPath.contains("1.png", ignoreCase = true) ||
+                iconPath.contains("1.tex", ignoreCase = true) ||
+                name.endsWith(" I") -> AugmentTier.SILVER
+            else -> AugmentTier.GOLD
+        }
+    }
+
+    private fun buildReadableAbilityDescription(abilityObj: JSONObject?): String {
+        if (abilityObj == null) return ""
+        val rawDesc = abilityObj.optString("desc").trim()
+        if (rawDesc.isBlank()) return ""
+        val varsArr = abilityObj.optJSONArray("variables")
+        val valueMap = HashMap<String, String>()
+        if (varsArr != null) {
+            for (i in 0 until varsArr.length()) {
+                val vObj = varsArr.optJSONObject(i) ?: continue
+                val vName = vObj.optString("name").trim()
+                val arr = vObj.optJSONArray("value")
+                if (vName.isNotBlank() && arr != null) {
+                    val formatted = formatStarScalingArray(arr)
+                    if (formatted.isNotBlank()) {
+                        valueMap[vName.lowercase(Locale.US)] = formatted
+                    }
+                }
+            }
+        }
+        val replaced = TEMPLATE_TOKEN_REGEX.replace(rawDesc) { m ->
+            val token = m.groupValues[1].trim()
+            val baseKey = token.substringBefore('*').trim().lowercase(Locale.US)
+            val multiplier = token.substringAfter('*', "").toDoubleOrNull()
+            val direct = valueMap[baseKey] ?: valueMap[baseKey.removePrefix("modified")]
+            if (direct != null) {
+                if (multiplier != null && multiplier != 1.0) {
+                    scaleFormattedValues(direct, multiplier)
+                } else {
+                    direct
+                }
+            } else {
+                ""
+            }
+        }
+        return sanitizeTftDescription(replaced)
+    }
+
+    private fun substituteTemplateVariables(rawDesc: String, effectsObj: JSONObject?): String {
+        if (rawDesc.isBlank()) return ""
+        val effectMap = HashMap<String, Double>()
+        if (effectsObj != null) {
+            val keys = effectsObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = effectsObj.optDouble(k, Double.NaN)
+                if (!v.isNaN()) {
+                    effectMap[k.lowercase(Locale.US)] = v
+                }
+            }
+        }
+        val replaced = TEMPLATE_TOKEN_REGEX.replace(rawDesc) { m ->
+            val token = m.groupValues[1].trim()
+            val baseKey = token.substringBefore('*').trim().lowercase(Locale.US)
+            val multiplier = token.substringAfter('*', "").toDoubleOrNull() ?: 1.0
+            val num = effectMap[baseKey] ?: effectMap[baseKey.removePrefix("modified")]
+            if (num != null) {
+                formatCompactNumber(num * multiplier)
+            } else {
+                ""
+            }
+        }
+        return sanitizeTftDescription(replaced)
+    }
+
+    private fun formatStarScalingArray(arr: JSONArray): String {
+        // Riot stores star values at indices 1, 2, 3 (index 0 is 0-star)
+        val nums = mutableListOf<Double>()
+        val start = if (arr.length() >= 4) 1 else 0
+        val end = minOf(arr.length(), start + 3)
+        for (i in start until end) {
+            val v = arr.optDouble(i, Double.NaN)
+            if (!v.isNaN() && v != 0.0) nums.add(v)
+        }
+        if (nums.isEmpty()) return ""
+        if (nums.all { abs(it - nums.first()) < 0.001 }) {
+            return formatCompactNumber(nums.first())
+        }
+        return nums.joinToString("/") { formatCompactNumber(it) }
+    }
+
+    private fun scaleFormattedValues(formatted: String, multiplier: Double): String {
+        return formatted.split('/').joinToString("/") { part ->
+            val v = part.toDoubleOrNull()
+            if (v != null) formatCompactNumber(v * multiplier) else part
+        }
+    }
+
+    private fun formatCompactNumber(value: Double): String {
+        val rounded = value.roundToInt()
+        return if (abs(value - rounded) < 0.01) {
+            rounded.toString()
+        } else {
+            String.format(Locale.US, "%.1f", value)
+        }
+    }
+
+    internal fun toCDragonAssetUrl(rawPath: String?, branch: String): String {
+        val trimmed = rawPath?.trim().orEmpty()
+        if (trimmed.isBlank()) return ""
+        if (trimmed.startsWith("https://", ignoreCase = true)) return trimmed
+        val normalized = trimmed
+            .trimStart('/')
+            .lowercase(Locale.US)
+            .replace(REGEX_TEX_OR_DDS_EXT, ".png")
+        return "https://raw.communitydragon.org/$branch/game/$normalized"
+    }
+
+    private fun normKey(raw: String): String =
+        raw.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
+
+    companion object {
+        private const val MIN_RECHECK_INTERVAL_MS = 60_000L // 1 minute minimum before re-hitting CDragon
+        private val cacheByEnv = ConcurrentHashMap<TftEnvironment, CachedHttpEntry>()
+        private val REGEX_TEX_OR_DDS_EXT = Regex("""\.(?:tex|dds)$""", RegexOption.IGNORE_CASE)
+        private val TEMPLATE_TOKEN_REGEX = Regex("""@([^@]+)@""")
+        private val SET_PREFIX_NUMBER_REGEX = Regex("""^(?:TFT|DA_)(\d{1,2})_""", RegexOption.IGNORE_CASE)
+        private val NON_PLAYABLE_REGEX = Regex(
+            """(?:dummy|prop|minion|summon|training|chest|turret|herald|carousel|portal|crystal|lifeblossom|stonebark|targetdummy)""",
+            RegexOption.IGNORE_CASE
+        )
+
+        internal fun clearCacheForTests() {
+            cacheByEnv.clear()
+        }
+    }
+}

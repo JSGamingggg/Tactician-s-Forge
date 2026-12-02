@@ -237,7 +237,7 @@ class TftAcademyCompsScraper(
      * - https://tftacademy.com/api/tierlist/items?set=<setNumber>
      * - https://tftacademy.com/api/tierlist/augments?set=<setNumber>
      */
-    fun fetchLiveItemsAndAugmentsTierlist(setNumber: Int = 18): TftAcademyCatalogTiers {
+    fun fetchLiveItemsAndAugmentsTierlist(setNumber: Int = 19): TftAcademyCatalogTiers {
         val itemsFuture = CATALOG_IO_POOL.submit<String?> {
             runCatching { fetchUrl("$TFTACADEMY_ORIGIN/api/tierlist/items?set=$setNumber") }.getOrNull()
         }

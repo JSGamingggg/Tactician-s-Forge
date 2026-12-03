@@ -176,6 +176,7 @@ import com.example.notifications.TftNotificationHelper
 import com.example.ui.components.ChampionDetailSheetContent
 import com.example.ui.components.CompFullBoardRosterSection
 import com.example.ui.components.CompLevelTransitionGuideSection
+import com.example.ui.components.TftInteractiveHexBoard
 import com.example.ui.components.TftAugmentChip
 import com.example.ui.components.TftChampionAvatar
 import com.example.ui.components.TftChampionTile
@@ -2896,6 +2897,13 @@ private fun OverlayCompLeftDetailPane(
                 }
             }
 
+            TftInteractiveHexBoard(
+                comp = comp,
+                champions = champions,
+                onChampionClick = onChampionClick,
+                compact = true
+            )
+
             CompFullBoardRosterSection(
                 comp = comp,
                 champions = champions,
@@ -3101,6 +3109,12 @@ private fun OverlayCompCard(
                             modifier = Modifier.weight(1.05f),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            TftInteractiveHexBoard(
+                                comp = comp,
+                                champions = champions,
+                                onChampionClick = onChampionClick,
+                                compact = true
+                            )
                             CompFullBoardRosterSection(
                                 comp = comp,
                                 champions = champions,
@@ -3129,6 +3143,12 @@ private fun OverlayCompCard(
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TftInteractiveHexBoard(
+                            comp = comp,
+                            champions = champions,
+                            onChampionClick = onChampionClick,
+                            compact = true
+                        )
                         CompFullBoardRosterSection(
                             comp = comp,
                             champions = champions,

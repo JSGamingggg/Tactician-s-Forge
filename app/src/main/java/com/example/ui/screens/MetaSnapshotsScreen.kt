@@ -1254,6 +1254,13 @@ fun CompDetailSheetContent(
             }
         }
 
+        com.example.ui.components.TftInteractiveHexBoard(
+            comp = comp,
+            champions = champions,
+            onChampionClick = onChampionClick,
+            compact = false
+        )
+
         CompFullBoardRosterSection(
             comp = comp,
             champions = champions,

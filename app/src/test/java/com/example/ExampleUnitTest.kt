@@ -1058,6 +1058,60 @@ class ExampleUnitTest {
         assertEquals("MetaTFT + Mobalytics", hybridPbe.trendDelta)
         assertTrue(mergedPbe.none { it.sourceUrl.contains("tft.ninja") || it.sourceUrl.contains("tftacademy.com") })
     }
+
+    @Test
+    fun set19PlaceableInstrumentsAreFilteredAndHexBoardMoveSwapMirrorWork() {
+        // Beach Pop placeable instruments & non-champion board props must be excluded from champion rosters
+        assertTrue(TftAssetIconResolver.isKnownNonChampionAsset("Maracas", TftEnvironment.LIVE))
+        assertTrue(TftAssetIconResolver.isKnownNonChampionAsset("Ukulele", TftEnvironment.LIVE))
+        assertTrue(TftAssetIconResolver.isKnownNonChampionAsset("TFT19_Prop_Ukulele", TftEnvironment.PBE))
+        assertTrue(TftAssetIconResolver.isKnownNonChampionAsset("Target Dummy", TftEnvironment.LIVE))
+
+        val baseComp = MetaComp(
+            id = "metatft_live_beach_pop",
+            environment = TftEnvironment.LIVE,
+            title = "Beach Pop Renekton",
+            tier = TierRank.S,
+            playstyle = "Fast 8",
+            avgPlacement = 4.02,
+            top4Rate = 57.5,
+            winRate = 16.0,
+            pickRate = 2.4,
+            trendDelta = "MetaTFT + TFTAcademy",
+            isTrending = true,
+            patchTag = "19.1",
+            carryName = "Ashe",
+            traits = listOf("5 Beach Pop", "2 Vanguard"),
+            coreUnits = listOf("Renekton", "Ashe", "Maracas", "Ukulele"),
+            hexPlacements = listOf(
+                com.example.data.model.HexUnitPlacement("Renekton", row = 0, col = 2, cost = 4, isCarry = false),
+                com.example.data.model.HexUnitPlacement("Ashe", row = 3, col = 0, cost = 5, isCarry = true),
+                com.example.data.model.HexUnitPlacement("Ukulele", row = 3, col = 1, cost = 1, isCarry = false)
+            ),
+            augmentPriorities = emptyList(),
+            levelingGuide = "Fast 8",
+            notes = "",
+            sourceUrl = "https://www.metatft.com/comps"
+        )
+
+        val normalized = com.example.ui.components.normalizeBoardPlacements(baseComp)
+        assertEquals(listOf("Renekton", "Ashe"), normalized.map { it.unitName })
+
+        // Mirror flips col -> 6 - col
+        val mirrored = com.example.ui.components.mirrorHexPlacements(normalized)
+        assertEquals(4, mirrored.first { it.unitName == "Renekton" }.col)
+        assertEquals(6, mirrored.first { it.unitName == "Ashe" }.col)
+
+        // Move Ashe from (3,0) to empty hex (3,6)
+        val moved = com.example.ui.components.moveOrSwapHexUnit(normalized, fromCoord = 3 to 0, toCoord = 3 to 6)
+        assertEquals(3 to 6, moved.first { it.unitName == "Ashe" }.let { it.row to it.col })
+
+        // Swap Renekton (0,2) and Ashe (3,0)
+        val swapped = com.example.ui.components.moveOrSwapHexUnit(normalized, fromCoord = 0 to 2, toCoord = 3 to 0)
+        assertEquals(3 to 0, swapped.first { it.unitName == "Renekton" }.let { it.row to it.col })
+        assertEquals(0 to 2, swapped.first { it.unitName == "Ashe" }.let { it.row to it.col })
+    }
 }
+
 
 

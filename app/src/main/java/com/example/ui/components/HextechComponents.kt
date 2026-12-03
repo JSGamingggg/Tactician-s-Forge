@@ -532,11 +532,9 @@ fun resolveCompLevelGuideStages(
         val nonEmptySets = cleaned
             .map { stage -> stage.units.map(::normUnitKey).filter { it.isNotEmpty() }.toSet() }
             .filter { it.isNotEmpty() }
-        val hasGenuineProgression = when {
-            cleaned.size == 1 -> nonEmptySets.size == 1
-            nonEmptySets.size >= 2 -> nonEmptySets.distinct().size == nonEmptySets.size
-            else -> false
-        }
+        val hasGenuineProgression = cleaned.size >= 2 &&
+            nonEmptySets.size >= 2 &&
+            nonEmptySets.distinct().size == nonEmptySets.size
         if (hasGenuineProgression) {
             return cleaned
         }

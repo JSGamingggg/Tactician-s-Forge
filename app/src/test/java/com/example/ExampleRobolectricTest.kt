@@ -5227,12 +5227,23 @@ class ExampleRobolectricTest {
                   "cluster_details": {
                     "c1": {
                       "name": [{"name": "TFT19_Mixmaster", "type": "trait"}, {"name": "TFT19_Sona", "type": "unit"}],
-                      "units_string": "TFT19_Sona,TFT19_Garen,TFT19_Lux,TFT19_Ahri,TFT19_Vi",
+                      "units_string": "TFT19_Sona,TFT19_Garen,TFT19_Lux,TFT19_Ahri,TFT19_Vi,TFT19_Ukulele,TFT19_Maracas",
+                      "traits_string": "DA_BeachPop_5,DA_Vanguard_2",
                       "levelling": "Fast 8",
+                      "positioning": {"units": {"TFT19_Sona": {"cell": "cell_21"}, "TFT19_Garen": {"cell": "cell_3"}}},
+                      "early_options": {
+                        "4": [{"unit_list": "TFT19_Lux&TFT19_Vi&TFT19_Garen&TFT19_Ahri"}],
+                        "6": [{"unit_list": "TFT19_Lux&TFT19_Vi&TFT19_Garen&TFT19_Ahri&TFT19_Sona&TFT19_Zoe"}]
+                      },
                       "builds": [
-                        {"unit": "TFT19_Sona", "buildName": ["TFT_Item_GuinsoosRageblade", "TFT_Item_SpearOfShojin"]}
+                        {"unit": "TFT19_Sona", "buildName": ["TFT_Item_GuinsoosRageblade", "TFT_Item_SpearOfShojin", "TFT19_Maracas"]}
                       ],
                       "augments": ["TFT19_Augment_PrismaticTicket"]
+                    },
+                    "c_fluke": {
+                      "name": [{"name": "TFT19_BeachPop", "type": "trait"}, {"name": "TFT19_Renekton", "type": "unit"}],
+                      "units_string": "TFT19_Renekton,TFT19_Ashe,TFT19_Zoe,TFT19_Taric,TFT19_Graves",
+                      "traits_string": "DA_BeachPop_5"
                     }
                   }
                 }
@@ -5242,7 +5253,8 @@ class ExampleRobolectricTest {
         val metaTftStatsJson = """
             {
               "results": [
-                {"cluster": "c1", "places": [22, 18, 16, 14, 10, 8, 7, 5]}
+                {"cluster": "c1", "places": [22, 18, 16, 14, 10, 8, 7, 5]},
+                {"cluster": "c_fluke", "places": [0, 1, 0, 0, 0, 0, 0, 0]}
               ]
             }
         """.trimIndent()
@@ -5256,8 +5268,7 @@ class ExampleRobolectricTest {
         })
         val liveRes = metaTftScraper.fetchLiveComps(livePatchVersion = "19.1", defaultLiveSetNumber = 19)
         assertTrue(liveRes.fetchedFromNetwork)
-        assertEquals(1, liveRes.comps.size)
-        val liveComp = liveRes.comps.first()
+        val liveComp = liveRes.comps.first { it.coreUnits.contains("Sona") }
         assertEquals(TftEnvironment.LIVE, liveComp.environment)
         assertTrue(liveComp.sourceUrl.contains("metatft.com"))
         // Weighted avg of [22,18,16,14,10,8,7,5] = (22+36+48+56+50+48+49+40)/100 = 3.49
@@ -5265,6 +5276,21 @@ class ExampleRobolectricTest {
         assertEquals(70.0, liveComp.top4Rate, 0.1)
         assertEquals(22.0, liveComp.winRate, 0.1)
         assertTrue(liveComp.coreUnits.contains("Sona"))
+        // Maracas & Ukulele must never appear in coreUnits or item builds
+        assertFalse(liveComp.coreUnits.any { it.contains("Ukulele", true) || it.contains("Maracas", true) })
+        assertFalse(liveComp.hexPlacements.flatMap { it.items }.any { it.contains("Maracas", true) })
+        // Trait chips must NEVER show garbage 'DA'
+        assertFalse("Traits must never contain 'DA': ${liveComp.traits}", liveComp.traits.any { it.equals("DA", true) })
+        // Real positioning from MetaTFT cell_21 -> row 3, col 0
+        assertEquals(3 to 0, liveComp.hexPlacements.first { it.unitName == "Sona" }.let { it.row to it.col })
+        // Multi-stage early_options parsed into Level 4, Level 6, Final Board
+        assertTrue(liveComp.levelGuideStages.size >= 2)
+        // 1-game fluke cluster must be smoothed and NEVER show 2.00 Avg / 100.0% Top 4
+        val flukeComp = liveRes.comps.firstOrNull { it.coreUnits.contains("Renekton") }
+        if (flukeComp != null) {
+            assertTrue("1-game fluke avg must be smoothed above 3.5 (was ${flukeComp.avgPlacement})", flukeComp.avgPlacement > 3.5)
+            assertTrue("1-game fluke top4 must be smoothed below 80% (was ${flukeComp.top4Rate})", flukeComp.top4Rate < 80.0)
+        }
 
         val pbeRes = metaTftScraper.fetchPbeComps(pbePatchVersion = "19.2-PBE", defaultPbeSetNumber = 19)
         assertTrue(pbeRes.fetchedFromNetwork)

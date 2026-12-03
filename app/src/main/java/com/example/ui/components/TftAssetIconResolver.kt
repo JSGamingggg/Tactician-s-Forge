@@ -930,20 +930,28 @@ object TftAssetIconResolver {
             lower.contains("_augment_") || lower.contains("tft_augment") || lower.contains("tft-augment") ||
             lower.contains("/augment") ||
             lower.contains("_trait_") || lower.contains("tft_trait") || lower.contains("tft-trait") ||
-            lower.contains("/trait")
+            lower.contains("/trait") ||
+            lower.contains("_prop_") || lower.contains("instrument") || lower.contains("stageprop")
         ) {
+            return true
+        }
+        val normEarly = normalizeLookupKey(raw)
+        if (NON_CHAMPION_PROP_KEYS.any { prop -> normEarly == prop || normEarly.endsWith(prop) }) {
             return true
         }
         if (isKnownItem(raw, environment)) return true
         if (isKnownChampion(raw, environment)) return false
 
-        val norm = normalizeLookupKey(raw)
+        val norm = normEarly
         val cleanName = formatRiotAssetLabel(raw)
         val cleanNorm = normalizeLookupKey(cleanName)
         val strippedAugNorm = normalizeLookupKey(
             cleanName.replace("+", "").replace(REGEX_AUGMENT_TIER_SUFFIX, "")
         )
         val keys = listOf(norm, cleanNorm, strippedAugNorm).filter { it.isNotEmpty() }
+        if (keys.any { k -> NON_CHAMPION_PROP_KEYS.any { prop -> k == prop || k.endsWith(prop) } }) {
+            return true
+        }
         return keys.any { k ->
             AUGMENT_FILENAME_MAP.containsKey(k) ||
                 liveSetAugmentImages.containsKey(k) ||
@@ -958,6 +966,42 @@ object TftAssetIconResolver {
                 traitDescriptionCatalog.containsKey(k)
         }
     }
+
+    private val NON_CHAMPION_PROP_KEYS = setOf(
+        // Set 19 Beach Pop & music trait placeable board instruments/props
+        "maracas",
+        "maraca",
+        "ukulele",
+        "ukelele",
+        "bongos",
+        "bongo",
+        "panflute",
+        "steeldrum",
+        "steeldrums",
+        "tambourine",
+        "conga",
+        "congas",
+        "boombox",
+        "turntable",
+        "speaker",
+        "speakers",
+        "stageprop",
+        "beachpopinstrument",
+        // General non-champion summons & training props
+        "targetdummy",
+        "trainingdummy",
+        "traininggolem",
+        "sentinel",
+        "voidspawn",
+        "voidling",
+        "eldrichsummon",
+        "hextechdragon",
+        "mechpilot",
+        "turret",
+        "apex_turret",
+        "apexturret",
+        "daisy"
+    )
 
     fun resolveTraitDescription(traitNameOrId: String, environment: TftEnvironment? = null): String? {
         val clean = traitNameOrId.replace(REGEX_LEADING_COUNT, "").trim()

@@ -452,17 +452,7 @@ class MobalyticsPbeCompsScraper(
                 }
             }
         }
-        if (stages.isEmpty() && units.size >= 4) {
-            stages.add(
-                LevelTransitionStage(
-                    levelLabel = "PBE Final Board",
-                    stageTiming = playstyle,
-                    units = units.take(8),
-                    actionTip = "Mobalytics curated PBE positioning and itemization."
-                )
-            )
-        }
-        return stages
+        return if (stages.size >= 2) stages else emptyList()
     }
 
     private fun nextOpenHex(idx: Int, preferBack: Boolean, usedCoords: HashSet<Pair<Int, Int>>): Pair<Int, Int> {

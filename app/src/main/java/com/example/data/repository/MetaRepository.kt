@@ -291,9 +291,12 @@ class MetaRepository(
                 secondary = riotPatchesResult?.livePatchRecords.orEmpty()
             )
             val incomingPbePatchesCombined = tftipsResult?.pbePatchRecords.orEmpty()
-            val liveVersion = incomingLivePatchesCombined.firstOrNull()?.version
-                ?: tftipsResult?.livePatchVersion
-                ?: prevLiveVer
+            val liveVersion = (
+                incomingLivePatchesCombined.firstOrNull { !it.version.contains("PBE", ignoreCase = true) }?.version
+                    ?: tftipsResult?.livePatchVersion?.takeUnless { it.contains("PBE", ignoreCase = true) }
+                    ?: prevLiveVer.takeUnless { it.contains("PBE", ignoreCase = true) }
+                    ?: "19.1"
+                ).trim()
             val pbeVersion = incomingPbePatchesCombined.firstOrNull()?.version
                 ?: tftipsResult?.pbePatchVersion
                 ?: prevPbeVer
@@ -454,9 +457,12 @@ class MetaRepository(
                 existing = currentBundle.pbePatches
             )
 
-            // Refresh patchTag on newly scraped comps if tftips reported a newer live/PBE patch version
+            // Refresh patchTag on newly scraped comps so LIVE never shows a PBE patch tag
             val rawLiveComps = phase1LiveComps.map { comp ->
-                if (!comp.id.startsWith("custom_") && liveCompsArrived && comp.patchTag == prevLiveVer && liveVersion != prevLiveVer) {
+                if (!comp.id.startsWith("custom_") &&
+                    (comp.patchTag.contains("PBE", ignoreCase = true) ||
+                        (liveCompsArrived && comp.patchTag == prevLiveVer && liveVersion != prevLiveVer))
+                ) {
                     comp.copy(patchTag = liveVersion)
                 } else {
                     comp

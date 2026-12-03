@@ -142,7 +142,7 @@ class MetaTftCompsScraper(
             ?: return MetaTftCompsFetchResult(emptyList(), emptyMap(), detectedSet, fetchedFromNetwork = false)
 
         val clusterNode = locateClusterContainer(root)
-        val comps = mutableListOf<MetaComp>()
+        val rawCompsWithCounts = mutableListOf<Pair<MetaComp, Int>>()
 
         when (clusterNode) {
             is JSONObject -> {
@@ -150,15 +150,16 @@ class MetaTftCompsScraper(
                 while (keys.hasNext()) {
                     val clusterId = keys.next()
                     val obj = clusterNode.optJSONObject(clusterId) ?: continue
+                    val rawStats = statsByClusterId[clusterId] ?: extractInlineStats(obj)
                     val comp = buildCompFromClusterObject(
                         clusterId = clusterId,
                         obj = obj,
-                        stats = statsByClusterId[clusterId] ?: extractInlineStats(obj),
+                        stats = rawStats,
                         targetEnv = targetEnv,
                         patchTag = patchTag,
                         setLabel = setLabel
                     )
-                    if (comp != null) comps.add(comp)
+                    if (comp != null) rawCompsWithCounts.add(comp to (rawStats?.count ?: 0))
                 }
             }
             is JSONArray -> {
@@ -168,21 +169,27 @@ class MetaTftCompsScraper(
                         .ifBlank { obj.optString("id") }
                         .ifBlank { obj.optString("cluster") }
                         .ifBlank { i.toString() }
+                    val rawStats = statsByClusterId[clusterId] ?: extractInlineStats(obj)
                     val comp = buildCompFromClusterObject(
                         clusterId = clusterId,
                         obj = obj,
-                        stats = statsByClusterId[clusterId] ?: extractInlineStats(obj),
+                        stats = rawStats,
                         targetEnv = targetEnv,
                         patchTag = patchTag,
                         setLabel = setLabel
                     )
-                    if (comp != null) comps.add(comp)
+                    if (comp != null) rawCompsWithCounts.add(comp to (rawStats?.count ?: 0))
                 }
             }
         }
 
+        // Drop tiny-sample 1-game fluke clusters when enough real-sample clusters exist
+        val minCredibleGames = if (targetEnv == TftEnvironment.PBE) 5 else 15
+        val credible = rawCompsWithCounts.filter { it.second >= minCredibleGames }
+        val selectedComps = (if (credible.size >= 4) credible else rawCompsWithCounts).map { it.first }
+
         val sorted = TftNinjaCompsScraper.sortCompsTierSDown(
-            comps.distinctBy { normalizeCompKey(it.title, it.coreUnits) }
+            selectedComps.distinctBy { normalizeCompKey(it.title, it.coreUnits) }
         )
         val champRecs = extractChampionRecommendations(sorted)
         return MetaTftCompsFetchResult(
@@ -319,9 +326,16 @@ class MetaTftCompsScraper(
                 if (i < 4) top4Count += c
             }
             if (games > 0) {
-                val avg = ((weightedSum / games) * 100.0).roundToInt() / 100.0
-                val top4 = ((top4Count * 100.0 / games) * 10.0).roundToInt() / 10.0
-                val win = ((winCount * 100.0 / games) * 10.0).roundToInt() / 10.0
+                val rawAvg = weightedSum / games
+                val rawTop4 = top4Count * 100.0 / games
+                val rawWin = winCount * 100.0 / games
+                // Apply light Bayesian smoothing on tiny samples (< 15 games) so a 1-game 2nd place doesn't show Avg 2.00 / Top4 100%
+                val smoothAvg = if (games < 15) (rawAvg * games + 4.45 * 8.0) / (games + 8.0) else rawAvg
+                val smoothTop4 = if (games < 15) (rawTop4 * games + 50.0 * 8.0) / (games + 8.0) else rawTop4
+                val smoothWin = if (games < 15) (rawWin * games + 12.5 * 8.0) / (games + 8.0) else rawWin
+                val avg = (smoothAvg * 100.0).roundToInt() / 100.0
+                val top4 = (smoothTop4 * 10.0).roundToInt() / 10.0
+                val win = (smoothWin * 10.0).roundToInt() / 10.0
                 val pick = ((games * 100.0 / totalGames.coerceAtLeast(games)) * 100.0).roundToInt() / 100.0
                 return ClusterStats(avg, top4, win, pick, games)
             }
@@ -508,12 +522,14 @@ class MetaTftCompsScraper(
             val b = builds.optJSONObject(i) ?: continue
             val unitRaw = b.optString("unit").ifBlank { b.optString("character_id") }
             val unit = formatChampionDisplayName(unitRaw)
-            if (unit.isBlank()) continue
+            if (unit.isBlank() || isSetPropOrInstrument(unitRaw) || isSetPropOrInstrument(unit)) continue
             val itemsArr = b.optJSONArray("buildName") ?: b.optJSONArray("items") ?: continue
             val items = mutableListOf<String>()
             for (j in 0 until itemsArr.length()) {
-                val formatted = formatRiotAssetLabel(itemsArr.optString(j))
-                if (formatted.isNotBlank()) items.add(formatted)
+                val rawItem = itemsArr.optString(j)
+                if (isSetPropOrInstrument(rawItem)) continue
+                val formatted = formatRiotAssetLabel(rawItem)
+                if (formatted.isNotBlank() && !isSetPropOrInstrument(formatted)) items.add(formatted)
             }
             if (items.isNotEmpty() && !map.containsKey(unit.lowercase(Locale.US))) {
                 map[unit.lowercase(Locale.US)] = items.distinct().take(3)
@@ -522,13 +538,41 @@ class MetaTftCompsScraper(
         return map
     }
 
+    private fun extractMetaTftPositions(obj: JSONObject): Map<String, Int> {
+        val result = LinkedHashMap<String, Int>()
+        val posRoot = obj.optJSONObject("positioning") ?: return result
+        val unitsNode = posRoot.optJSONObject("units") ?: posRoot
+        val keys = unitsNode.keys()
+        while (keys.hasNext()) {
+            val rawKey = keys.next()
+            val formattedKey = formatChampionDisplayName(rawKey).lowercase(Locale.US)
+            val value = unitsNode.opt(rawKey)
+            val cell = parseMetaTftCell(value) ?: continue
+            if (formattedKey.isNotBlank()) result[formattedKey] = cell
+            result[rawKey.lowercase(Locale.US)] = cell
+        }
+        return result
+    }
+
+    private fun parseMetaTftCell(value: Any?): Int? {
+        return when (value) {
+            is Number -> value.toInt().takeIf { it in 0..27 }
+            is String -> Regex("""(\d+)""").find(value)?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 0..27 }
+            is JSONObject -> {
+                val direct = value.opt("cell") ?: value.opt("position") ?: value.opt("hex")
+                parseMetaTftCell(direct)
+            }
+            else -> null
+        }
+    }
+
     private fun buildHexPlacements(
         obj: JSONObject,
         cleanUnits: List<String>,
         buildsByUnit: Map<String, List<String>>,
         targetEnv: TftEnvironment
     ): List<HexUnitPlacement> {
-        val posObj = obj.optJSONObject("positioning")
+        val positionsByUnit = extractMetaTftPositions(obj)
         val starsMap = mutableMapOf<String, Int>()
         val starsArr = obj.optJSONArray("stars")
         if (starsArr != null) {
@@ -540,29 +584,57 @@ class MetaTftCompsScraper(
 
         val usedCoords = HashSet<Pair<Int, Int>>()
         val placements = mutableListOf<HexUnitPlacement>()
+        // Sort units so frontline tanks/bruisers fill row 0 and carries fill row 3 cleanly when no explicit cell exists
         cleanUnits.take(9).forEachIndexed { idx, unit ->
             val key = unit.lowercase(Locale.US)
             val cost = (TftAssetIconResolver.getChampionCost(unit, targetEnv) ?: 3).coerceIn(1, 7)
             val items = buildsByUnit[key].orEmpty()
-            val explicitCell = posObj?.optInt(unit, -1)
-                ?.takeIf { it in 0..27 }
-                ?: posObj?.optJSONObject(unit)?.optInt("cell", -1)?.takeIf { it in 0..27 }
+            val explicitCell = positionsByUnit[key]
 
             val (row, col) = if (explicitCell != null) {
-                (explicitCell / 7).coerceIn(0, 3) to (explicitCell % 7).coerceIn(0, 6)
-            } else {
-                // Place frontline tanks on row 0, ranged/itemized carries on row 3
-                val preferBack = items.isNotEmpty() && cost >= 3
-                val defaultRow = if (preferBack) 3 else if (idx < 4) 0 else 3
-                var r = defaultRow
-                var c = (idx * 2) % 7
+                var r = (explicitCell / 7).coerceIn(0, 3)
+                var c = (explicitCell % 7).coerceIn(0, 6)
                 while (!usedCoords.add(r to c)) {
                     c = (c + 1) % 7
                     if (c == 0) r = (r + 1) % 4
                 }
                 r to c
+            } else {
+                val traitsLower = TftAssetIconResolver.getChampionTraits(unit, targetEnv).joinToString(" ").lowercase(Locale.US)
+                val isFrontliner = traitsLower.contains("vanguard") || traitsLower.contains("bruiser") ||
+                    traitsLower.contains("bastion") || traitsLower.contains("juggernaut") ||
+                    traitsLower.contains("sentinel") || traitsLower.contains("tank") ||
+                    traitsLower.contains("brawler") || traitsLower.contains("defender") ||
+                    traitsLower.contains("warden")
+                val preferBack = !isFrontliner && (items.isNotEmpty() || idx >= 4)
+                val defaultRow = if (preferBack) 3 else 0
+                val preferredCols = if (preferBack) listOf(0, 6, 1, 5, 2, 4, 3) else listOf(3, 2, 4, 1, 5, 0, 6)
+                var chosen: Pair<Int, Int>? = null
+                for (c in preferredCols) {
+                    if (usedCoords.add(defaultRow to c)) {
+                        chosen = defaultRow to c
+                        break
+                    }
+                }
+                if (chosen == null) {
+                    val altRow = if (preferBack) 2 else 1
+                    for (c in preferredCols) {
+                        if (usedCoords.add(altRow to c)) {
+                            chosen = altRow to c
+                            break
+                        }
+                    }
+                }
+                chosen ?: run {
+                    var r = defaultRow
+                    var c = 0
+                    while (!usedCoords.add(r to c)) {
+                        c = (c + 1) % 7
+                        if (c == 0) r = (r + 1) % 4
+                    }
+                    r to c
+                }
             }
-            usedCoords.add(row to col)
             placements.add(
                 HexUnitPlacement(
                     unitName = unit,
@@ -579,22 +651,84 @@ class MetaTftCompsScraper(
     }
 
     private fun extractTraits(obj: JSONObject, cleanUnits: List<String>, targetEnv: TftEnvironment): List<String> {
-        val traitsStr = obj.optString("traits_string")
-        if (traitsStr.isNotBlank()) {
-            val parsed = traitsStr.split(",", "|")
-                .map { it.trim().substringBefore("_").ifBlank { it.trim() } }
-                .map { formatRiotAssetLabel(it) }
-                .filter { it.isNotBlank() }
-                .distinct()
-            if (parsed.isNotEmpty()) return parsed.take(5)
-        }
+        // 1. Prefer real active traits calculated directly from the composition's actual champions (with counts!)
         val counts = LinkedHashMap<String, Int>()
         cleanUnits.forEach { u ->
             TftAssetIconResolver.getChampionTraits(u, targetEnv).forEach { t ->
-                counts[t] = (counts[t] ?: 0) + 1
+                val clean = t.trim()
+                if (clean.length >= 3 && !isInvalidTraitToken(clean)) {
+                    counts[clean] = (counts[clean] ?: 0) + 1
+                }
             }
         }
-        return counts.entries.sortedByDescending { it.value }.map { it.key }.take(4)
+        val activeFromUnits = counts.entries
+            .filter { it.value >= 2 }
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { "${it.value} ${it.key}" }
+            .take(5)
+        if (activeFromUnits.size >= 2) {
+            return activeFromUnits
+        }
+
+        // 2. Fallback: properly parse MetaTFT traits_string (e.g. "TFT19_BeachPop_5,TFT19_Vanguard_2") without chopping at first '_'
+        val traitsStr = obj.optString("traits_string")
+        if (traitsStr.isNotBlank()) {
+            val parsed = traitsStr.split(",", "|", " ")
+                .mapNotNull { rawToken ->
+                    val token = rawToken.trim()
+                    if (token.isBlank()) return@mapNotNull null
+                    val countMatch = Regex("""_(\d+)$""").find(token)
+                    val tierCount = countMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    val withoutTrailing = token.replace(Regex("""_\d+$"""), "")
+                    val withoutPrefix = withoutTrailing
+                        .replace(Regex("""^(?:TFT\d+[a-z]?_|Set\d+_|DA_|Trait_)+""", RegexOption.IGNORE_CASE), "")
+                    val formatted = formatRiotAssetLabel(withoutPrefix).trim()
+                    if (formatted.length < 3 || isInvalidTraitToken(formatted)) {
+                        null
+                    } else if (tierCount != null && tierCount in 1..12) {
+                        "$tierCount $formatted"
+                    } else {
+                        formatted
+                    }
+                }
+                .distinct()
+            if (parsed.isNotEmpty()) return parsed.take(5)
+        }
+
+        return counts.entries
+            .sortedByDescending { it.value }
+            .map { if (it.value >= 2) "${it.value} ${it.key}" else it.key }
+            .take(4)
+    }
+
+    private fun isInvalidTraitToken(label: String): Boolean {
+        val clean = label.replace(Regex("""^\d+\s+"""), "").trim()
+        if (clean.length < 3) return true
+        val lower = clean.lowercase(Locale.US)
+        return lower == "da" ||
+            lower == "tft" ||
+            lower.matches(Regex("""^tft\d+[a-z]?$""")) ||
+            lower.matches(Regex("""^set\d+$""")) ||
+            lower == "null" ||
+            lower == "none"
+    }
+
+    private fun isSetPropOrInstrument(raw: String): Boolean {
+        val norm = raw.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
+        return norm.contains("maraca") ||
+            norm.contains("ukulele") ||
+            norm.contains("ukelele") ||
+            norm.contains("bongo") ||
+            norm.contains("panflute") ||
+            norm.contains("steeldrum") ||
+            norm.contains("tambourine") ||
+            norm.contains("conga") ||
+            norm.contains("boombox") ||
+            norm.contains("turntable") ||
+            norm.contains("stageprop") ||
+            norm.contains("instrument") ||
+            norm.contains("targetdummy") ||
+            norm.contains("trainingdummy")
     }
 
     private fun extractAugments(obj: JSONObject): List<String> {
@@ -643,34 +777,68 @@ class MetaTftCompsScraper(
         if (earlyObj != null) {
             listOf("4" to "Stage 2-1", "5" to "Stage 2-5", "6" to "Stage 3-2", "7" to "Stage 3-5").forEach { (lvl, timing) ->
                 val arr = earlyObj.optJSONArray(lvl) ?: return@forEach
-                val units = (0 until arr.length())
-                    .mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
-                    .map { formatChampionDisplayName(it) }
-                    .filter { it.isNotBlank() }
-                    .distinct()
-                if (units.isNotEmpty()) {
+                val units = mutableListOf<String>()
+                for (i in 0 until arr.length()) {
+                    when (val elem = arr.opt(i)) {
+                        is String -> {
+                            elem.split("&", ",", "|").forEach { part ->
+                                val name = formatChampionDisplayName(part.trim())
+                                if (name.isNotBlank() && !isSetPropOrInstrument(part) && !isSetPropOrInstrument(name)) {
+                                    units.add(name)
+                                }
+                            }
+                        }
+                        is JSONObject -> {
+                            // MetaTFT early_options entries are ranked objects with unit_list (e.g. "TFT19_Zoe&TFT19_Taric")
+                            if (units.isNotEmpty()) break
+                            val listStr = elem.optString("unit_list").ifBlank { elem.optString("units_string") }
+                            if (listStr.isNotBlank()) {
+                                listStr.split("&", ",", "|").forEach { part ->
+                                    val name = formatChampionDisplayName(part.trim())
+                                    if (name.isNotBlank() && !isSetPropOrInstrument(part) && !isSetPropOrInstrument(name)) {
+                                        units.add(name)
+                                    }
+                                }
+                            } else {
+                                val nested = elem.optJSONArray("units")
+                                if (nested != null) {
+                                    for (j in 0 until nested.length()) {
+                                        val raw = nested.optString(j)
+                                        val name = formatChampionDisplayName(raw)
+                                        if (name.isNotBlank() && !isSetPropOrInstrument(raw) && !isSetPropOrInstrument(name)) {
+                                            units.add(name)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                val distinctUnits = units.distinct().take(lvl.toIntOrNull() ?: 7)
+                if (distinctUnits.size >= 3) {
                     stages.add(
                         LevelTransitionStage(
                             levelLabel = "Level $lvl",
                             stageTiming = timing,
-                            units = units,
-                            actionTip = "MetaTFT highest-performing Level $lvl transition board."
+                            units = distinctUnits,
+                            actionTip = "Top-performing Level $lvl transition board into $playstyle."
                         )
                     )
                 }
             }
         }
-        if (stages.isEmpty() && cleanUnits.size >= 4) {
+        if (stages.isNotEmpty() && cleanUnits.size >= 5) {
             stages.add(
                 LevelTransitionStage(
                     levelLabel = "Final Board",
-                    stageTiming = playstyle,
-                    units = cleanUnits.take(8),
-                    actionTip = "Cap board around core carries with MetaTFT top-performing item builds."
+                    stageTiming = "Stage 4-2+ ($playstyle)",
+                    units = cleanUnits.take(9),
+                    actionTip = "Complete final transition and optimize carry positioning."
                 )
             )
         }
-        return stages
+        // Only return when >= 2 genuine stages exist; otherwise let HextechComponents build the full multi-stage Level Guide & Transitions
+        return if (stages.size >= 2) stages else emptyList()
     }
 
     private fun extractChampionRecommendations(comps: List<MetaComp>): Map<String, TftNinjaChampionRecommendation> {
@@ -747,8 +915,8 @@ class MetaTftCompsScraper(
             "https://api2.metatft.com/tft-comps-api/comps_data"
         )
         private val LIVE_STATS_URLS = listOf(
-            "https://api-hc.metatft.com/tft-comps-api/comps_stats?queue=1100&patch=current&days=2&rank=CHALLENGER,GRANDMASTER,MASTER,DIAMOND,EMERALD",
-            "https://api-hc.metatft.com/tft-comps-api/comps_stats"
+            "https://api-hc.metatft.com/tft-comps-api/comps_stats",
+            "https://api-hc.metatft.com/tft-comps-api/comps_stats?queue=1100&days=2"
         )
         private val LIVE_PAGE_URLS = listOf(METATFT_LIVE_COMPS_URL)
 

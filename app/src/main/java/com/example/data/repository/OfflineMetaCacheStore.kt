@@ -105,7 +105,7 @@ data class OfflineMetaBundle(
     }
 
     companion object {
-        const val CURRENT_CACHE_VERSION = 30
+        const val CURRENT_CACHE_VERSION = 31
     }
 }
 
@@ -625,7 +625,7 @@ class OfflineMetaCacheStore(context: Context) {
             } else {
                 stage.copy(levelLabel = cleanLevel, units = filteredUnits, actionTip = cleanTip)
             }
-        }
+        }.let { list -> if (list.size < 2) emptyList() else list }
         val cleanCarry = if (TftAssetIconResolver.isKnownNonChampionAsset(comp.carryName, comp.environment)) {
             cleanPlacements.firstOrNull { it.isCarry }?.unitName
                 ?: cleanCore.firstOrNull()
@@ -634,9 +634,37 @@ class OfflineMetaCacheStore(context: Context) {
             formatChampionDisplayName(comp.carryName).ifBlank { comp.carryName }
         }
         val cleanTitle = decodeHtmlEntities(comp.title)
-        val cleanTraits = comp.traits.map { decodeHtmlEntities(it) }
+        val filteredTraits = comp.traits
+            .map { decodeHtmlEntities(it).trim() }
+            .filter { t ->
+                val base = t.replace(Regex("""^\d+\s+"""), "").trim()
+                base.length >= 3 &&
+                    !base.equals("DA", ignoreCase = true) &&
+                    !base.matches(Regex("""^TFT\d+[a-z]?$""", RegexOption.IGNORE_CASE))
+            }
+            .distinct()
+        val cleanTraits = if (filteredTraits.isNotEmpty()) {
+            filteredTraits
+        } else {
+            val counts = LinkedHashMap<String, Int>()
+            cleanCore.forEach { u ->
+                TftAssetIconResolver.getChampionTraits(u, comp.environment).forEach { t ->
+                    if (t.length >= 3) counts[t] = (counts[t] ?: 0) + 1
+                }
+            }
+            counts.entries
+                .filter { it.value >= 2 }
+                .sortedByDescending { it.value }
+                .map { "${it.value} ${it.key}" }
+                .take(4)
+        }
         val cleanNotes = decodeHtmlEntities(comp.notes)
         val cleanLevelingGuide = decodeHtmlEntities(comp.levelingGuide)
+        val cleanPatchTag = if (comp.environment == TftEnvironment.LIVE && comp.patchTag.contains("PBE", ignoreCase = true)) {
+            comp.patchTag.replace(Regex("""[\s(\-/]*PBE\)?""", RegexOption.IGNORE_CASE), "").trim().ifBlank { "19.1" }
+        } else {
+            comp.patchTag
+        }
         val validAvg = if (comp.avgPlacement in 2.0..7.5) {
             comp.avgPlacement
         } else {
@@ -657,6 +685,7 @@ class OfflineMetaCacheStore(context: Context) {
             cleanTraits == comp.traits &&
             cleanNotes == comp.notes &&
             cleanLevelingGuide == comp.levelingGuide &&
+            cleanPatchTag == comp.patchTag &&
             validAvg == comp.avgPlacement
         ) {
             comp
@@ -666,6 +695,7 @@ class OfflineMetaCacheStore(context: Context) {
                 traits = cleanTraits,
                 notes = cleanNotes,
                 levelingGuide = cleanLevelingGuide,
+                patchTag = cleanPatchTag,
                 avgPlacement = validAvg,
                 coreUnits = cleanCore,
                 hexPlacements = cleanPlacements,

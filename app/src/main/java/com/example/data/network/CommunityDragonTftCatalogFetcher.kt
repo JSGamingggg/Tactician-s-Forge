@@ -2,6 +2,7 @@ package com.example.data.network
 
 import com.example.data.model.AugmentTier
 import com.example.data.model.TftEnvironment
+import com.example.ui.components.TftAssetIconResolver
 import com.example.ui.components.formatChampionDisplayName
 import com.example.ui.components.formatRiotAssetLabel
 import com.example.ui.components.sanitizeTftDescription
@@ -43,11 +44,20 @@ data class CDragonAugmentRecord(
     val isCurrentSetSpecific: Boolean
 )
 
+data class CDragonTraitRecord(
+    val apiName: String,
+    val name: String,
+    val description: String,
+    val breakpoints: List<Int>,
+    val iconUrl: String
+)
+
 data class CDragonSetCatalogSnapshot(
     val environment: TftEnvironment,
     val setNumber: Int,
     val setName: String,
     val champions: List<CDragonChampionRecord>,
+    val traits: List<CDragonTraitRecord> = emptyList(),
     val items: List<CDragonItemRecord>,
     val augments: List<CDragonAugmentRecord>,
     val championIcons: Map<String, String>,
@@ -220,25 +230,41 @@ class CommunityDragonTftCatalogFetcher(
 
             if (champRecords.isEmpty()) return@runCatching null
 
+            val traitRecords = mutableListOf<CDragonTraitRecord>()
             val traitIcons = LinkedHashMap<String, String>()
             val traitDescs = LinkedHashMap<String, String>()
+            val seenTraits = HashSet<String>()
             val traitsArr = setObj.optJSONArray("traits")
             if (traitsArr != null) {
                 for (i in 0 until traitsArr.length()) {
                     val obj = traitsArr.optJSONObject(i) ?: continue
                     val apiName = obj.optString("apiName").trim()
-                    val name = obj.optString("name").trim()
-                    if (name.isBlank()) continue
+                    val rawTraitName = obj.optString("name").trim()
+                    val name = formatRiotAssetLabel(rawTraitName).ifBlank { rawTraitName }
+                    if (name.isBlank() || name.length <= 2 || name.equals("DA", ignoreCase = true)) continue
+                    val norm = normKey(name)
+                    if (norm.isBlank() || !seenTraits.add(norm)) continue
                     val iconUrl = toCDragonAssetUrl(obj.optString("icon"), branch)
                     if (iconUrl.isNotBlank()) {
                         traitIcons[name] = iconUrl
                         if (apiName.isNotBlank()) traitIcons[apiName] = iconUrl
                     }
-                    val desc = sanitizeTftDescription(obj.optString("desc").trim())
+                    val effectsArr = obj.optJSONArray("effects")
+                    val breakpoints = extractTraitBreakpoints(effectsArr)
+                    val desc = buildReadableTraitDescription(obj.optString("desc").trim(), effectsArr, breakpoints)
                     if (desc.isNotBlank()) {
                         traitDescs[name] = desc
                         if (apiName.isNotBlank()) traitDescs[apiName] = desc
                     }
+                    traitRecords.add(
+                        CDragonTraitRecord(
+                            apiName = apiName,
+                            name = name,
+                            description = desc,
+                            breakpoints = breakpoints,
+                            iconUrl = iconUrl
+                        )
+                    )
                 }
             }
 
@@ -280,11 +306,13 @@ class CommunityDragonTftCatalogFetcher(
 
                     val isAugment = apiName.contains("Augment", ignoreCase = true) ||
                         iconPath.contains("/augments/", ignoreCase = true) ||
-                        apiName.startsWith("DA_${setNumber}_", ignoreCase = true)
+                        apiName.startsWith("DA_${setNumber}_", ignoreCase = true) ||
+                        (apiName.startsWith("DA_", ignoreCase = true) && !apiName.contains("_Item_", ignoreCase = true))
 
                     val setMatch = SET_PREFIX_NUMBER_REGEX.find(apiName)?.groupValues?.getOrNull(1)?.toIntOrNull()
                     val isCurrentSet = apiName.startsWith(currentSetPrefix, ignoreCase = true) ||
                         apiName.startsWith(currentDaPrefix, ignoreCase = true) ||
+                        (setNumber == 19 && apiName.startsWith("DA_", ignoreCase = true) && setMatch == null) ||
                         setMatch == setNumber
                     val isEvergreen = setMatch == null ||
                         apiName.startsWith("TFT_Item_", ignoreCase = true) ||
@@ -297,6 +325,9 @@ class CommunityDragonTftCatalogFetcher(
 
                     val cleanName = formatRiotAssetLabel(rawName)
                     if (cleanName.isBlank() || cleanName.contains("null", ignoreCase = true)) continue
+                    if (!isAugment && (TftAssetIconResolver.isBoardPropOrInstrument(cleanName) || TftAssetIconResolver.isBoardPropOrInstrument(apiName))) {
+                        continue
+                    }
                     val norm = normKey(cleanName)
                     if (norm.isBlank()) continue
 
@@ -369,6 +400,7 @@ class CommunityDragonTftCatalogFetcher(
                 setNumber = setNumber,
                 setName = setName,
                 champions = champRecords,
+                traits = traitRecords,
                 items = itemRecords,
                 augments = augRecords,
                 championIcons = champIcons,
@@ -512,6 +544,68 @@ class CommunityDragonTftCatalogFetcher(
             }
         }
         return sanitizeTftDescription(replaced)
+    }
+
+    private fun extractTraitBreakpoints(effectsArr: JSONArray?): List<Int> {
+        if (effectsArr == null || effectsArr.length() == 0) return emptyList()
+        val out = mutableListOf<Int>()
+        for (i in 0 until effectsArr.length()) {
+            val eObj = effectsArr.optJSONObject(i) ?: continue
+            val minUnits = eObj.optInt("minUnits", 0)
+            if (minUnits in 1..15) out.add(minUnits)
+        }
+        return out.distinct().sorted()
+    }
+
+    private fun buildReadableTraitDescription(
+        rawDesc: String,
+        effectsArr: JSONArray?,
+        breakpoints: List<Int>
+    ): String {
+        if (rawDesc.isBlank()) {
+            return if (breakpoints.isNotEmpty()) {
+                "Breakpoints: ${breakpoints.joinToString(" / ")}"
+            } else ""
+        }
+        // Aggregate variables across effect tiers so `@Var@` expands into `15/30/55`
+        val valuesByVar = LinkedHashMap<String, MutableList<Double>>()
+        if (effectsArr != null) {
+            for (i in 0 until effectsArr.length()) {
+                val eObj = effectsArr.optJSONObject(i) ?: continue
+                val varsObj = eObj.optJSONObject("variables") ?: continue
+                val keys = varsObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = varsObj.optDouble(k, Double.NaN)
+                    if (!v.isNaN()) {
+                        valuesByVar.getOrPut(k.lowercase(Locale.US)) { mutableListOf() }.add(v)
+                    }
+                }
+            }
+        }
+        val replaced = TEMPLATE_TOKEN_REGEX.replace(rawDesc) { m ->
+            val token = m.groupValues[1].trim()
+            val baseKey = token.substringBefore('*').trim().lowercase(Locale.US)
+            val multiplier = token.substringAfter('*', "").toDoubleOrNull() ?: 1.0
+            val list = valuesByVar[baseKey] ?: valuesByVar[baseKey.removePrefix("modified")]
+            if (!list.isNullOrEmpty()) {
+                val scaled = list.map { it * multiplier }
+                if (scaled.all { abs(it - scaled.first()) < 0.001 }) {
+                    formatCompactNumber(scaled.first())
+                } else {
+                    scaled.joinToString("/") { formatCompactNumber(it) }
+                }
+            } else {
+                ""
+            }
+        }
+        val cleaned = sanitizeTftDescription(replaced)
+            .replace(Regex("""\s*\(\s*\)"""), "")
+            .replace(Regex("""\s{2,}"""), " ")
+            .trim()
+        return cleaned.ifBlank {
+            if (breakpoints.isNotEmpty()) "Breakpoints: ${breakpoints.joinToString(" / ")}" else ""
+        }
     }
 
     private fun substituteTemplateVariables(rawDesc: String, effectsObj: JSONObject?): String {

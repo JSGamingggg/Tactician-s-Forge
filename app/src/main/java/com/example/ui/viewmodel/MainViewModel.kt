@@ -23,6 +23,7 @@ import com.example.data.model.PatchUpdateRecord
 import com.example.data.model.TftEnvironment
 import com.example.data.model.ThemeMode
 import com.example.data.model.TierRank
+import com.example.data.model.TraitTierEntry
 import com.example.data.model.UserPreferencesDoc
 import com.example.data.repository.FirestoreUserRepository
 import com.example.data.repository.LocalPreferencesStore
@@ -69,6 +70,7 @@ data class EnvironmentSnapshot(
     val environment: TftEnvironment,
     val comps: List<MetaComp>,
     val champions: List<ChampionTierEntry>,
+    val traits: List<TraitTierEntry> = emptyList(),
     val items: List<ItemTierEntry>,
     val augments: List<AugmentTierEntry>,
     val patches: List<PatchUpdateRecord>,
@@ -266,6 +268,14 @@ class MainViewModel(
         initialValue = metaRepository.getChampions(TftEnvironment.LIVE, initialBundle)
     )
 
+    val traitTiers: StateFlow<List<TraitTierEntry>> = combine(_selectedEnvironment, _metaBundle) { env, bundle ->
+        metaRepository.getTraits(env, bundle)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = metaRepository.getTraits(TftEnvironment.LIVE, initialBundle)
+    )
+
     val itemTiers: StateFlow<List<ItemTierEntry>> = combine(_selectedEnvironment, _metaBundle) { env, bundle ->
         metaRepository.getItems(env, bundle)
     }.stateIn(
@@ -299,6 +309,7 @@ class MainViewModel(
             environment = env,
             comps = metaRepository.getComps(env, bundle),
             champions = metaRepository.getChampions(env, bundle),
+            traits = metaRepository.getTraits(env, bundle),
             items = metaRepository.getItems(env, bundle),
             augments = metaRepository.getAugments(env, bundle),
             patches = metaRepository.getPatches(env, bundle),

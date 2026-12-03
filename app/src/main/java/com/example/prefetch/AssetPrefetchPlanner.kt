@@ -227,10 +227,10 @@ object AssetPrefetchPlanner {
             )
         }
 
-        fun enqueueAugment(augmentName: String): Boolean {
+        fun enqueueAugment(augmentName: String, env: TftEnvironment): Boolean {
             if (augmentName.isBlank()) return planned.size < maxAssets
             return enqueueUrl(
-                TftAssetIconResolver.resolveAugmentIconUrl(augmentName),
+                TftAssetIconResolver.resolveAugmentIconUrl(augmentName, env),
                 AUGMENT_TARGET_PX,
                 PrefetchAssetCategory.AUGMENT_ICON
             )
@@ -253,7 +253,7 @@ object AssetPrefetchPlanner {
                     if (!enqueueTrait(trait, env)) return false
                 }
                 for (augment in comp.augmentPriorities) {
-                    if (!enqueueAugment(augment)) return false
+                    if (!enqueueAugment(augment, env)) return false
                 }
             }
             return planned.size < maxAssets
@@ -303,12 +303,21 @@ object AssetPrefetchPlanner {
             }
         }
 
-        // Phase 4: Augment Tier List icons
+        // Phase 4: Trait Tier List icons
+        for (env in environments) {
+            val traits = (if (env == TftEnvironment.PBE) bundle.pbeTraits else bundle.liveTraits)
+                .sortedWith(compareBy({ it.tier.sortOrder }, { it.avgPlacement }))
+            for (trait in traits) {
+                if (!enqueueTrait(trait.name, env)) return planned.values.toList()
+            }
+        }
+
+        // Phase 5: Augment Tier List icons
         for (env in environments) {
             val augments = (if (env == TftEnvironment.PBE) bundle.pbeAugments else bundle.liveAugments)
                 .sortedWith(compareBy({ it.tier.sortOrder }, { it.avgPlacement }))
             for (augment in augments) {
-                if (!enqueueAugment(augment.name)) return planned.values.toList()
+                if (!enqueueAugment(augment.name, env)) return planned.values.toList()
             }
         }
 

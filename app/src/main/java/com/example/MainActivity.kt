@@ -362,6 +362,7 @@ private fun AuthenticatedOrGuestWorkspace(
     val environment = activeEnvSnapshot.environment
     val metaComps = activeEnvSnapshot.comps
     val championTiers = activeEnvSnapshot.champions
+    val traitTiers = activeEnvSnapshot.traits
     val itemTiers = activeEnvSnapshot.items
     val augmentTiers = activeEnvSnapshot.augments
     val patchFeed = activeEnvSnapshot.patches
@@ -666,6 +667,7 @@ private fun AuthenticatedOrGuestWorkspace(
                                             environment = environment,
                                             onSelectEnvironment = mainViewModel::setEnvironment,
                                             champions = championTiers,
+                                            traits = traitTiers,
                                             items = itemTiers,
                                             augments = augmentTiers,
                                             liveVersionInfo = liveVersionInfo,

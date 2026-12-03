@@ -5328,7 +5328,187 @@ class ExampleRobolectricTest {
         assertTrue(mobaComp.sourceUrl.contains("mobalytics.gg"))
         assertTrue(mobaComp.coreUnits.contains("Sona"))
     }
+
+    @Test
+    fun automaticAugmentsItemsAndTraitsSyncUpdatesStatsDescriptionsBreakpointsAndPatchDeltas() {
+        val itemsJson = """
+            {
+              "results": [
+                {"item": "TFT_Item_GuinsoosRageblade", "places": [220, 200, 190, 180, 110, 90, 60, 40]},
+                {"item": "TFT_Item_WarmogsArmor", "places": [90, 110, 120, 130, 140, 140, 130, 120]}
+              ]
+            }
+        """.trimIndent()
+        val augmentsJson = """
+            {
+              "results": [
+                {"augment": "TFT19_Augment_BeachParty", "places": [260, 220, 190, 160, 90, 70, 50, 30]},
+                {"augment": "TFT_Augment_PrismaticTicket", "places": [140, 150, 150, 140, 120, 110, 100, 90]}
+              ]
+            }
+        """.trimIndent()
+        val traitsJson = """
+            {
+              "results": [
+                {"trait": "DA_BeachPop_3", "places": [180, 170, 160, 150, 110, 90, 70, 50]},
+                {"trait": "DA_BeachPop_5", "places": [260, 220, 180, 150, 80, 60, 40, 20]},
+                {"trait": "TFT19_Vanguard_2", "places": [90, 100, 120, 130, 140, 140, 130, 120]}
+              ]
+            }
+        """.trimIndent()
+
+        val statsFetcher = com.example.data.network.MetaTftCatalogStatsFetcher(
+            urlFetcher = { url ->
+                when {
+                    url.contains("/items") -> itemsJson
+                    url.contains("/augments") -> augmentsJson
+                    url.contains("/traits") -> traitsJson
+                    else -> null
+                }
+            }
+        )
+        val metaStats = statsFetcher.fetchCatalogStats(TftEnvironment.LIVE)
+        assertTrue(metaStats.fetchedFromNetwork)
+        val beachPopStat = metaStats.traitsByNormKey["beachpop"]
+        assertNotNull("DA_BeachPop trait stat must be parsed without DA prefix", beachPopStat)
+        assertEquals(TierRank.S, beachPopStat!!.tier)
+        assertTrue(beachPopStat.avgPlacement < 4.0)
+        assertTrue(metaStats.itemsByNormKey.containsKey("guinsoosrageblade"))
+        assertTrue(metaStats.augmentsByNormKey.containsKey("beachparty"))
+
+        // Build a synthetic CommunityDragon payload with 22 champions, trait breakpoints + variables, DA_ augment, and Maracas prop
+        val champEntries = (1..22).joinToString(",") { idx ->
+            val name = if (idx == 1) "Ashe" else if (idx == 2) "Renekton" else "Unit$idx"
+            """{"apiName":"TFT19_$name","name":"$name","cost":${((idx - 1) % 5) + 1},"traits":["Beach Pop","Vanguard"],"squareIcon":"assets/champs/$name.tex"}"""
+        }
+        val cdragonJson = """
+            {
+              "setData": [
+                {
+                  "number": 19,
+                  "name": "Prismatic Tour",
+                  "mutator": "TFTSet19",
+                  "champions": [$champEntries],
+                  "traits": [
+                    {
+                      "apiName": "TFT19_BeachPop",
+                      "name": "Beach Pop",
+                      "desc": "Beach Pop allies gain @BonusAS@% Attack Speed and spawn instruments.",
+                      "icon": "assets/traits/beachpop.tex",
+                      "effects": [
+                        {"minUnits": 3, "variables": {"BonusAS": 15}},
+                        {"minUnits": 5, "variables": {"BonusAS": 30}},
+                        {"minUnits": 7, "variables": {"BonusAS": 55}}
+                      ]
+                    },
+                    {
+                      "apiName": "TFT19_Vanguard",
+                      "name": "Vanguard",
+                      "desc": "Vanguards gain @Shield@ Shield at combat start.",
+                      "icon": "assets/traits/vanguard.tex",
+                      "effects": [
+                        {"minUnits": 2, "variables": {"Shield": 200}},
+                        {"minUnits": 4, "variables": {"Shield": 450}}
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "items": [
+                {
+                  "apiName": "TFT_Item_GuinsoosRageblade",
+                  "name": "Guinsoo's Rageblade",
+                  "desc": "Attacks grant @ASPerStack@% stacking Attack Speed.",
+                  "effects": {"ASPerStack": 7},
+                  "composition": ["TFT_Item_RecurveBow", "TFT_Item_NeedlesslyLargeRod"],
+                  "icon": "assets/items/rageblade.tex"
+                },
+                {
+                  "apiName": "TFT19_Prop_Maracas",
+                  "name": "Maracas",
+                  "desc": "Placeable Beach Pop instrument.",
+                  "icon": "assets/items/maracas.tex"
+                },
+                {
+                  "apiName": "DA_BeachParty",
+                  "name": "Beach Party",
+                  "desc": "Gain a Beach Pop Emblem and @Gold@ gold.",
+                  "effects": {"Gold": 6},
+                  "icon": "assets/augments/beachparty3.tex"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val cdragonFetcher = com.example.data.network.CommunityDragonTftCatalogFetcher()
+        val cdragonSnap = cdragonFetcher.parseCDragonTftJson(cdragonJson, TftEnvironment.LIVE, "latest")
+        assertNotNull(cdragonSnap)
+        assertEquals(listOf(3, 5, 7), cdragonSnap!!.traits.first { it.name == "Beach Pop" }.breakpoints)
+        assertTrue(
+            "Trait variable substitution must expand @BonusAS@ to 15/30/55",
+            cdragonSnap.traits.first { it.name == "Beach Pop" }.description.contains("15/30/55")
+        )
+        assertTrue("Maracas prop must be filtered out of CDragon items", cdragonSnap.items.none { it.name.equals("Maracas", ignoreCase = true) })
+        assertTrue("DA_BeachParty must be parsed as an augment", cdragonSnap.augments.any { it.name == "Beach Party" })
+
+        val patch = com.example.data.model.PatchUpdateRecord(
+            id = "riot_live_192",
+            environment = TftEnvironment.LIVE,
+            version = "19.2",
+            title = "Patch 19.2",
+            releaseDate = "2026-12-03",
+            isMajorPatch = true,
+            headline = "Trait, item & augment tuning",
+            highlights = listOf("Beach Pop buffed"),
+            balanceChanges = listOf(
+                com.example.data.model.BalanceChangeEntry("t1", "Beach Pop", "Trait", com.example.data.model.DeltaType.BUFF, "AS scaling increased", "15/25/45%", "15/30/55%"),
+                com.example.data.model.BalanceChangeEntry("i1", "Guinsoo's Rageblade", "Item", com.example.data.model.DeltaType.BUFF, "Stack AS increased", "6%", "7%"),
+                com.example.data.model.BalanceChangeEntry("a1", "Beach Party", "Augment", com.example.data.model.DeltaType.ADJUST, "Gold adjusted", "4g", "6g")
+            ),
+            trendingCompIds = emptyList()
+        )
+
+        val refreshed = com.example.data.repository.MetaCatalogSyncHelper.refreshLiveCatalog(
+            existingChampions = emptyList(),
+            existingItems = listOf(
+                com.example.data.model.ItemTierEntry("old_maracas", "Maracas", TierRank.B, TftEnvironment.LIVE, com.example.data.model.ItemCategory.FIGHTER, emptyList(), "Prop", 4.4, 50.0, emptyList())
+            ),
+            existingAugments = emptyList(),
+            liveComps = emptyList(),
+            liveSetNumber = 19,
+            ddragonChampJson = null,
+            ddragonItemJson = null,
+            ddragonAugmentJson = null,
+            academyTiers = null,
+            cdragonCatalog = cdragonSnap,
+            latestPatch = patch,
+            existingTraits = emptyList(),
+            metaTftCatalogStats = metaStats
+        )
+
+        // Traits auto-updated with breakpoints, substituted description, MetaTFT stats, champions, and patch delta
+        val beachPopTrait = refreshed.traits.first { it.name == "Beach Pop" }
+        assertEquals(listOf(3, 5, 7), beachPopTrait.breakpoints)
+        assertTrue(beachPopTrait.description.contains("15/30/55"))
+        assertEquals(TierRank.S, beachPopTrait.tier)
+        assertEquals(com.example.data.model.DeltaType.BUFF, beachPopTrait.patchDelta)
+        assertTrue(beachPopTrait.champions.contains("Ashe"))
+
+        // Items auto-updated with CDragon description + MetaTFT stats + patch delta, and Maracas stripped
+        assertTrue(refreshed.items.none { it.name.equals("Maracas", ignoreCase = true) })
+        val rageblade = refreshed.items.first { it.name == "Guinsoo's Rageblade" }
+        assertTrue(rageblade.statsSummary.contains("7"))
+        assertEquals(com.example.data.model.DeltaType.BUFF, rageblade.patchDelta)
+        assertTrue(rageblade.avgPlacement < 4.0)
+
+        // Augments auto-updated with CDragon description + MetaTFT stats + patch delta
+        val beachPartyAug = refreshed.augments.first { it.name == "Beach Party" }
+        assertTrue(beachPartyAug.description.contains("6"))
+        assertEquals(com.example.data.model.DeltaType.ADJUST, beachPartyAug.patchDelta)
+        assertTrue(beachPartyAug.avgPlacement < 4.0)
+    }
 }
+
 
 
 

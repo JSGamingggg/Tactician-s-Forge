@@ -921,6 +921,25 @@ object TftAssetIconResolver {
         return KNOWN_ITEM_NAME_KEYWORDS.any { kw -> cleanLower.contains(kw) }
     }
 
+    /**
+     * Returns true ONLY for Set-specific placeable board props/instruments/dummies
+     * (e.g., Set 19 Beach Pop Maracas, Ukulele, Bongos, Target Dummy) that are neither
+     * draftable champions nor craftable items.
+     */
+    fun isBoardPropOrInstrument(nameOrId: String): Boolean {
+        val raw = nameOrId.trim()
+        if (raw.isEmpty()) return false
+        val lower = raw.lowercase()
+        if (lower.contains("_prop_") || lower.contains("instrument") || lower.contains("stageprop")) {
+            return true
+        }
+        val norm = normalizeLookupKey(raw)
+        val cleanNorm = normalizeLookupKey(formatRiotAssetLabel(raw))
+        return listOf(norm, cleanNorm).filter { it.isNotEmpty() }.any { k ->
+            NON_CHAMPION_PROP_KEYS.any { prop -> k == prop || k.endsWith(prop) }
+        }
+    }
+
     fun isKnownNonChampionAsset(nameOrId: String, environment: TftEnvironment? = null): Boolean {
         val raw = nameOrId.trim()
         if (raw.isEmpty()) return true
@@ -930,19 +949,15 @@ object TftAssetIconResolver {
             lower.contains("_augment_") || lower.contains("tft_augment") || lower.contains("tft-augment") ||
             lower.contains("/augment") ||
             lower.contains("_trait_") || lower.contains("tft_trait") || lower.contains("tft-trait") ||
-            lower.contains("/trait") ||
-            lower.contains("_prop_") || lower.contains("instrument") || lower.contains("stageprop")
+            lower.contains("/trait")
         ) {
             return true
         }
-        val normEarly = normalizeLookupKey(raw)
-        if (NON_CHAMPION_PROP_KEYS.any { prop -> normEarly == prop || normEarly.endsWith(prop) }) {
-            return true
-        }
+        if (isBoardPropOrInstrument(raw)) return true
         if (isKnownItem(raw, environment)) return true
         if (isKnownChampion(raw, environment)) return false
 
-        val norm = normEarly
+        val norm = normalizeLookupKey(raw)
         val cleanName = formatRiotAssetLabel(raw)
         val cleanNorm = normalizeLookupKey(cleanName)
         val strippedAugNorm = normalizeLookupKey(

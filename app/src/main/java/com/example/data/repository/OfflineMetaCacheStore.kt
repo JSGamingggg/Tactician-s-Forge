@@ -12,6 +12,7 @@ import com.example.data.model.OfflineCacheStatus
 import com.example.data.model.PatchUpdateRecord
 import com.example.data.model.TftEnvironment
 import com.example.data.model.TierRank
+import com.example.data.model.TraitTierEntry
 import com.example.data.network.TftNinjaCompsScraper
 import com.example.ui.components.TftAssetIconResolver
 import com.example.ui.components.decodeHtmlEntities
@@ -43,6 +44,8 @@ data class OfflineMetaBundle(
     val compsSignature: String = "",
     val liveChampions: List<ChampionTierEntry> = MetaCatalogData.liveChampions,
     val pbeChampions: List<ChampionTierEntry> = MetaCatalogData.pbeChampions,
+    val liveTraits: List<TraitTierEntry> = emptyList(),
+    val pbeTraits: List<TraitTierEntry> = emptyList(),
     val liveItems: List<ItemTierEntry> = MetaCatalogData.liveItems,
     val pbeItems: List<ItemTierEntry> = MetaCatalogData.pbeItems,
     val liveAugments: List<AugmentTierEntry> = MetaCatalogData.liveAugments,
@@ -80,6 +83,7 @@ data class OfflineMetaBundle(
                 cachedAtMillis = cachedAtMillis,
                 compsCount = liveComps.size,
                 championsCount = liveChampions.size,
+                traitsCount = liveTraits.size,
                 itemsCount = liveItems.size,
                 augmentsCount = liveAugments.size
             )
@@ -89,6 +93,7 @@ data class OfflineMetaBundle(
                 cachedAtMillis = cachedAtMillis,
                 compsCount = pbeComps.size,
                 championsCount = pbeChampions.size,
+                traitsCount = pbeTraits.size,
                 itemsCount = pbeItems.size,
                 augmentsCount = pbeAugments.size
             )
@@ -98,6 +103,7 @@ data class OfflineMetaBundle(
                 cachedAtMillis = cachedAtMillis,
                 compsCount = liveComps.size + pbeComps.size,
                 championsCount = liveChampions.size,
+                traitsCount = liveTraits.size,
                 itemsCount = liveItems.size,
                 augmentsCount = liveAugments.size
             )
@@ -105,7 +111,7 @@ data class OfflineMetaBundle(
     }
 
     companion object {
-        const val CURRENT_CACHE_VERSION = 31
+        const val CURRENT_CACHE_VERSION = 32
     }
 }
 
@@ -223,14 +229,38 @@ class OfflineMetaCacheStore(context: Context) {
                         .filter { it.id.startsWith("tftips_") || it.sourceUrl.contains("tftips.app", ignoreCase = true) }
                         .distinctBy { it.id.trim().lowercase().ifBlank { "${it.environment.name}_${it.version.lowercase()}" } }
                         .ifEmpty { MetaCatalogData.pbePatches }
+                    val cleanLiveItems = parsed.liveItems.filterNot { TftAssetIconResolver.isBoardPropOrInstrument(it.name) }
+                    val cleanPbeItems = parsed.pbeItems.filterNot { TftAssetIconResolver.isBoardPropOrInstrument(it.name) }
+                    val resolvedLiveTraits = parsed.liveTraits.ifEmpty {
+                        MetaCatalogSyncHelper.buildSeededTraitsFromChampions(
+                            champions = parsed.liveChampions,
+                            environment = TftEnvironment.LIVE,
+                            traitDescriptions = parsed.liveTraitDescriptions
+                        )
+                    }
+                    val resolvedPbeTraits = parsed.pbeTraits.ifEmpty {
+                        MetaCatalogSyncHelper.buildSeededTraitsFromChampions(
+                            champions = parsed.pbeChampions,
+                            environment = TftEnvironment.PBE,
+                            traitDescriptions = parsed.pbeTraitDescriptions
+                        )
+                    }
                     val sanitized = if (cleanLive != parsed.liveComps ||
                         cleanPbe != parsed.pbeComps ||
                         cleanLivePatches.size != parsed.livePatches.size ||
-                        cleanPbePatches.size != parsed.pbePatches.size
+                        cleanPbePatches.size != parsed.pbePatches.size ||
+                        cleanLiveItems.size != parsed.liveItems.size ||
+                        cleanPbeItems.size != parsed.pbeItems.size ||
+                        resolvedLiveTraits != parsed.liveTraits ||
+                        resolvedPbeTraits != parsed.pbeTraits
                     ) {
                         parsed.copy(
                             liveComps = cleanLive,
                             pbeComps = cleanPbe,
+                            liveTraits = resolvedLiveTraits,
+                            pbeTraits = resolvedPbeTraits,
+                            liveItems = cleanLiveItems,
+                            pbeItems = cleanPbeItems,
                             livePatches = cleanLivePatches,
                             pbePatches = cleanPbePatches,
                             compsSignature = TftNinjaCompsScraper.computeCompsSignature(cleanLive, cleanPbe)
@@ -316,6 +346,18 @@ class OfflineMetaCacheStore(context: Context) {
             if (cleanDesc == aug.description) aug else aug.copy(description = cleanDesc)
         }
 
+        val seededPbeChamps = preloadedPbeChamps.ifEmpty {
+            baseSeed.pbeChampions.map { it.copy(synergyComps = emptyList()) }
+        }
+        val seededLiveTraits = MetaCatalogSyncHelper.buildSeededTraitsFromChampions(
+            champions = enrichedLiveChamps,
+            environment = TftEnvironment.LIVE
+        )
+        val seededPbeTraits = MetaCatalogSyncHelper.buildSeededTraitsFromChampions(
+            champions = seededPbeChamps,
+            environment = TftEnvironment.PBE
+        )
+
         val seeded = baseSeed.copy(
             liveVersionInfo = baseSeed.liveVersionInfo.copy(
                 liveSetName = TftEnvironment.LIVE.setName,
@@ -326,11 +368,11 @@ class OfflineMetaCacheStore(context: Context) {
             pbeComps = preloadedPbeComps,
             compsSignature = TftNinjaCompsScraper.computeCompsSignature(preloadedLive, preloadedPbeComps),
             liveChampions = enrichedLiveChamps,
-            pbeChampions = preloadedPbeChamps.ifEmpty {
-                baseSeed.pbeChampions.map { it.copy(synergyComps = emptyList()) }
-            },
-            liveItems = enrichedLiveItems,
-            pbeItems = preloadedPbeItems.ifEmpty { baseSeed.pbeItems },
+            pbeChampions = seededPbeChamps,
+            liveTraits = seededLiveTraits,
+            pbeTraits = seededPbeTraits,
+            liveItems = enrichedLiveItems.filterNot { TftAssetIconResolver.isBoardPropOrInstrument(it.name) },
+            pbeItems = (preloadedPbeItems.ifEmpty { baseSeed.pbeItems }).filterNot { TftAssetIconResolver.isBoardPropOrInstrument(it.name) },
             liveAugments = enrichedLiveAugments,
             pbeAugments = preloadedPbeAugments.ifEmpty {
                 baseSeed.pbeAugments.map { it.copy(synergyComps = emptyList()) }

@@ -47,6 +47,7 @@ import com.example.data.model.ItemCategory
 import com.example.data.model.ItemTierEntry
 import com.example.data.model.TftEnvironment
 import com.example.data.model.TierRank
+import com.example.data.model.TraitTierEntry
 import com.example.ui.components.HextechPanelCard
 import com.example.ui.components.TftItemIcon
 import com.example.ui.components.TftTraitIcon
@@ -1092,3 +1093,114 @@ private fun AugmentCategoryFilterChip(
         modifier = Modifier.testTag("augment_filter_category_${filterTestTagSlug(option.name)}")
     )
 }
+
+internal fun filterTraitTiers(
+    traits: List<TraitTierEntry>,
+    searchQuery: String,
+    selectedTier: TierRank?
+): List<TraitTierEntry> {
+    val query = searchQuery.trim()
+    return traits
+        .filter { trait ->
+            val matchesSearch = query.isEmpty() ||
+                trait.name.contains(query, ignoreCase = true) ||
+                trait.description.contains(query, ignoreCase = true) ||
+                trait.champions.any { it.contains(query, ignoreCase = true) } ||
+                trait.synergyComps.any { it.contains(query, ignoreCase = true) }
+            val matchesTier = selectedTier == null || trait.tier == selectedTier
+            matchesSearch && matchesTier
+        }
+        .sortedWith(
+            compareBy<TraitTierEntry> { it.tier.sortOrder }
+                .thenBy { it.avgPlacement }
+                .thenByDescending { it.champions.size }
+                .thenBy { it.name.lowercase(Locale.US) }
+        )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TraitFilterPanel(
+    totalTraits: Int,
+    filteredCount: Int,
+    selectedTier: TierRank?,
+    onSelectTier: (TierRank?) -> Unit,
+    hasActiveFilters: Boolean,
+    onClearAllFilters: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    HextechPanelCard(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FilterList,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Showing $filteredCount of $totalTraits traits",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (hasActiveFilters) {
+                    TextButton(
+                        onClick = onClearAllFilters,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("trait_filter_clear_all")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Clear all trait filters",
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Clear")
+                    }
+                }
+            }
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("trait_filter_tier_row")
+            ) {
+                item {
+                    FilterChip(
+                        selected = selectedTier == null,
+                        onClick = { onSelectTier(null) },
+                        label = { Text("All Tiers") },
+                        modifier = Modifier.testTag("trait_filter_tier_all")
+                    )
+                }
+                items(listOf(TierRank.S, TierRank.A, TierRank.B, TierRank.C), key = { it.name }) { rank ->
+                    val isSelected = selectedTier == rank
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onSelectTier(if (isSelected) null else rank) },
+                        label = { Text("${rank.label}-Tier") },
+                        modifier = Modifier.testTag("trait_filter_tier_${rank.label.lowercase(Locale.US)}")
+                    )
+                }
+            }
+        }
+    }
+}
+

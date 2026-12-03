@@ -149,12 +149,28 @@ data class AugmentTierEntry(
     val patchNote: String = ""
 )
 
+data class TraitTierEntry(
+    val id: String,
+    val name: String,
+    val tier: TierRank,
+    val environment: TftEnvironment,
+    val breakpoints: List<Int> = emptyList(),
+    val description: String = "",
+    val champions: List<String> = emptyList(),
+    val synergyComps: List<String> = emptyList(),
+    val avgPlacement: Double = 4.25,
+    val top4Rate: Double = 51.0,
+    val patchDelta: DeltaType? = null,
+    val patchNote: String = ""
+)
+
 data class OfflineCacheStatus(
     val isReady: Boolean = false,
     val isOfflineFallback: Boolean = false,
     val cachedAtMillis: Long = 0L,
     val compsCount: Int = 0,
     val championsCount: Int = 0,
+    val traitsCount: Int = 0,
     val itemsCount: Int = 0,
     val augmentsCount: Int = 0,
     val prefetchedAssetsCount: Int = 0,

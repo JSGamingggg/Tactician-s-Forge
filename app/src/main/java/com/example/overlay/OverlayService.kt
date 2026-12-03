@@ -20,6 +20,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -196,6 +197,7 @@ import com.example.ui.theme.ArcaneCyan
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.BrushedGold
 import com.example.ui.theme.DeepSlate
+import com.example.ui.theme.NerfCrimson
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.PbePurple
 import com.example.ui.theme.SlateElevated
@@ -529,7 +531,10 @@ internal class OverlayBaubleGestureController(
     private val onPressedChanged: (Boolean) -> Unit,
     private val onDraggingChanged: (Boolean) -> Unit,
     private val onPositionUpdated: (Int, Int) -> Unit,
-    private val onTap: () -> Unit
+    private val onTap: () -> Unit,
+    private val isOverCloseZoneProvider: (Int, Int, Int, Int, OverlayWindowBounds) -> Boolean = { _, _, _, _, _ -> false },
+    private val onCloseZoneHoverChanged: (Boolean) -> Unit = {},
+    private val onDropInCloseZone: () -> Unit = {}
 ) {
     private var startX = 0
     private var startY = 0
@@ -537,6 +542,7 @@ internal class OverlayBaubleGestureController(
     private var initialRawY = 0f
     private var moved = false
     private var tracking = false
+    private var overCloseZone = false
 
     fun onTouchEvent(actionMasked: Int, rawX: Float, rawY: Float): Boolean {
         val (viewW, viewH) = viewSizeProvider()
@@ -551,8 +557,10 @@ internal class OverlayBaubleGestureController(
                 initialRawY = rawY
                 moved = false
                 tracking = true
+                overCloseZone = false
                 onPressedChanged(true)
                 onDraggingChanged(false)
+                onCloseZoneHoverChanged(false)
                 true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -571,14 +579,27 @@ internal class OverlayBaubleGestureController(
                         marginPx = marginPx
                     )
                     onPositionUpdated(clampedX, clampedY)
+                    val nowOverCloseZone = isOverCloseZoneProvider(clampedX, clampedY, viewW, viewH, bounds)
+                    if (nowOverCloseZone != overCloseZone) {
+                        overCloseZone = nowOverCloseZone
+                        onCloseZoneHoverChanged(nowOverCloseZone)
+                    }
                 }
                 true
             }
             MotionEvent.ACTION_UP -> {
                 if (!tracking) return false
                 tracking = false
+                val droppedInCloseZone = moved && overCloseZone
+                overCloseZone = false
+                onCloseZoneHoverChanged(false)
                 onPressedChanged(false)
                 onDraggingChanged(false)
+                if (droppedInCloseZone) {
+                    moved = false
+                    onDropInCloseZone()
+                    return true
+                }
                 if (moved) {
                     val (curX, curY) = currentOriginProvider()
                     val (clampedX, clampedY) = clampBubbleWindowPosition(
@@ -599,6 +620,8 @@ internal class OverlayBaubleGestureController(
             MotionEvent.ACTION_CANCEL -> {
                 if (!tracking) return false
                 tracking = false
+                overCloseZone = false
+                onCloseZoneHoverChanged(false)
                 onPressedChanged(false)
                 onDraggingChanged(false)
                 if (moved) {
@@ -632,6 +655,8 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
 
     private var drawerView: ComposeView? = null
     private lateinit var drawerLayoutParams: WindowManager.LayoutParams
+    private var closeTargetView: ComposeView? = null
+    private lateinit var closeTargetLayoutParams: WindowManager.LayoutParams
     private var bubbleView: View? = null
     private var bubbleComposeContentView: ComposeView? = null
     private lateinit var bubbleLayoutParams: WindowManager.LayoutParams
@@ -643,6 +668,8 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     private val displayState = mutableStateOf(OverlayDisplayState.BUBBLE)
     private val dockEdgeState = mutableStateOf(OverlayDockEdge.LEFT)
     private val isDraggingState = mutableStateOf(false)
+    private val isOverCloseZoneState = mutableStateOf(false)
+    private val closeTargetBottomInsetDpState = mutableStateOf(0.dp)
     private val isBaublePressedState = mutableStateOf(false)
     private val overlayOpacityState = mutableFloatStateOf(DEFAULT_OVERLAY_OPACITY)
     private val customWidthDpState = mutableStateOf<Float?>(null)
@@ -661,6 +688,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     private val copyBannerIsErrorState = mutableStateOf(false)
     private var isSearchInputFocused = false
     private var copyFeedbackClearJob: Job? = null
+    private var closeTargetHideJob: Job? = null
     private var favoritesObserverJob: Job? = null
     private var activeOverlaySyncJob: Job? = null
 
@@ -944,7 +972,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         val notification = NotificationCompat.Builder(this, TftNotificationHelper.CHANNEL_OVERLAY)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("Live Match Overlay Active")
-            .setContentText("Tap floating bauble to open or close overlay; drag to move it anywhere.")
+            .setContentText("Tap floating bauble to open overlay; drag to move or drag to bottom to close.")
             .setOngoing(true)
             .setContentIntent(openAppIntent)
             .addAction(0, getString(R.string.overlay_action_stop), stopIntent)
@@ -1149,6 +1177,55 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                 }
             }
         }
+
+        syncCloseTargetWindowBounds(bounds)
+    }
+
+    private fun syncCloseTargetWindowBounds(bounds: OverlayWindowBounds = currentWindowBounds()) {
+        val density = bounds.density.coerceAtLeast(1f)
+        closeTargetBottomInsetDpState.value = (bounds.safeBottomPx / density).dp
+        if (!::closeTargetLayoutParams.isInitialized) return
+        val stripHeightPx = ((OVERLAY_CLOSE_STRIP_HEIGHT_DP * density).roundToInt() + bounds.safeBottomPx)
+            .coerceAtMost(bounds.heightPx.coerceAtLeast(1))
+            .coerceAtLeast(1)
+        closeTargetLayoutParams.gravity = Gravity.TOP or Gravity.START
+        closeTargetLayoutParams.x = bounds.safeLeftPx
+        closeTargetLayoutParams.y = (bounds.heightPx - stripHeightPx).coerceAtLeast(0)
+        closeTargetLayoutParams.width = bounds.usableWidthPx.coerceAtLeast(1)
+        closeTargetLayoutParams.height = stripHeightPx
+        closeTargetLayoutParams.screenOrientation = resolveOverlayWindowScreenOrientation(OverlayDisplayState.BUBBLE)
+        DisplayRefreshRateHelper.applyToLayoutParams(this, closeTargetLayoutParams)
+        closeTargetView?.let { view ->
+            if (view.isAttachedToWindow) {
+                runCatching {
+                    windowManager.updateViewLayout(view, closeTargetLayoutParams)
+                    view.requestLayout()
+                }
+            }
+        }
+    }
+
+    private fun updateCloseTargetVisibility(dragging: Boolean) {
+        if (dragging) {
+            if (!isDraggingState.value || closeTargetView?.visibility != View.VISIBLE) {
+                closeTargetHideJob?.cancel()
+                syncCloseTargetWindowBounds()
+                closeTargetView?.visibility = View.VISIBLE
+                isDraggingState.value = true
+            }
+        } else {
+            val wasDragging = isDraggingState.value
+            isDraggingState.value = false
+            if (wasDragging || closeTargetView?.visibility == View.VISIBLE) {
+                closeTargetHideJob?.cancel()
+                closeTargetHideJob = serviceScope.launch {
+                    delay(180L)
+                    if (!isDraggingState.value) {
+                        closeTargetView?.visibility = View.GONE
+                    }
+                }
+            }
+        }
     }
 
     private fun syncDrawerWindowState(isOpen: Boolean) {
@@ -1348,8 +1425,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                             syncOverlayMetaFromNetwork(forceReplaceComps = true)
                         },
                         onToggleFavorite = ::toggleFavoriteInOverlay,
-                        onCopyCompCode = ::copyCompTeamCode,
-                        onStopOverlay = { stopSelf() }
+                        onCopyCompCode = ::copyCompTeamCode
                     )
                 }
             }
@@ -1383,6 +1459,43 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
             }
         }
 
+        val closeStripHeightPx = ((OVERLAY_CLOSE_STRIP_HEIGHT_DP * initialBounds.density.coerceAtLeast(1f)).roundToInt() + initialBounds.safeBottomPx)
+            .coerceAtMost(initialBounds.heightPx.coerceAtLeast(1))
+            .coerceAtLeast(1)
+        closeTargetBottomInsetDpState.value = (initialBounds.safeBottomPx / initialBounds.density.coerceAtLeast(1f)).dp
+        closeTargetLayoutParams = WindowManager.LayoutParams(
+            initialBounds.usableWidthPx.coerceAtLeast(1),
+            closeStripHeightPx,
+            windowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = initialBounds.safeLeftPx
+            y = (initialBounds.heightPx - closeStripHeightPx).coerceAtLeast(0)
+            screenOrientation = resolveOverlayWindowScreenOrientation(OverlayDisplayState.BUBBLE)
+            DisplayRefreshRateHelper.applyToLayoutParams(this@OverlayService, this)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+
+        val closeTargetComposeView = ComposeView(this).apply {
+            visibility = View.GONE
+            setViewTreeLifecycleOwner(this@OverlayService)
+            setViewTreeViewModelStoreOwner(this@OverlayService)
+            setViewTreeSavedStateRegistryOwner(this@OverlayService)
+            setContent {
+                TacticiansForgeTheme {
+                    OverlayCloseDropZone(
+                        isVisible = isDraggingState.value,
+                        isHovering = isOverCloseZoneState.value,
+                        bottomInsetDp = closeTargetBottomInsetDpState.value
+                    )
+                }
+            }
+        }
+
         val bubbleComposeView = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@OverlayService)
             setViewTreeViewModelStoreOwner(this@OverlayService)
@@ -1392,6 +1505,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                     OverlayFloatingBauble(
                         isDrawerOpen = displayState.value == OverlayDisplayState.EXPANDED,
                         isDragging = isDraggingState.value,
+                        isOverCloseZone = isOverCloseZoneState.value,
                         isPressed = isBaublePressedState.value,
                         overlayOpacity = overlayOpacityState.floatValue,
                         onToggleDrawer = ::toggleDrawerExpanded
@@ -1412,7 +1526,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                 },
                 boundsProvider = ::currentWindowBounds,
                 onPressedChanged = { pressed -> isBaublePressedState.value = pressed },
-                onDraggingChanged = { dragging -> isDraggingState.value = dragging },
+                onDraggingChanged = { dragging -> updateCloseTargetVisibility(dragging) },
                 onPositionUpdated = { clampedX, clampedY ->
                     bubbleLayoutParams.gravity = Gravity.TOP or Gravity.START
                     bubbleLayoutParams.x = clampedX
@@ -1422,7 +1536,26 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                         runCatching { windowManager.updateViewLayout(this, bubbleLayoutParams) }
                     }
                 },
-                onTap = { performClick() }
+                onTap = { performClick() },
+                isOverCloseZoneProvider = { bubbleLeft, bubbleTop, bubbleW, bubbleH, bounds ->
+                    isBaubleInCloseZone(
+                        bubbleLeftPx = bubbleLeft,
+                        bubbleTopPx = bubbleTop,
+                        bubbleWidthPx = bubbleW,
+                        bubbleHeightPx = bubbleH,
+                        bounds = bounds
+                    )
+                },
+                onCloseZoneHoverChanged = { hovering ->
+                    if (hovering && !isOverCloseZoneState.value) {
+                        runCatching { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                    }
+                    isOverCloseZoneState.value = hovering
+                },
+                onDropInCloseZone = {
+                    runCatching { performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+                    stopSelf()
+                }
             )
 
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -1450,9 +1583,11 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
             )
         }
 
-        // Attach drawer first, then bubble second so the bauble always remains visible above the drawer
+        // Attach drawer first, close target second, then bubble last so the bauble stays on top of both
         drawerView = drawerComposeView
         windowManager.addView(drawerComposeView, drawerLayoutParams)
+        closeTargetView = closeTargetComposeView
+        windowManager.addView(closeTargetComposeView, closeTargetLayoutParams)
         bubbleComposeContentView = bubbleComposeView
         bubbleView = bubbleContainer
         windowManager.addView(bubbleContainer, bubbleLayoutParams)
@@ -1463,8 +1598,11 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         displayManager?.unregisterDisplayListener(displayListener)
         displayManager = null
         copyFeedbackClearJob?.cancel()
+        closeTargetHideJob?.cancel()
         copiedCompIdState.value = null
         copyBannerMessageState.value = null
+        isDraggingState.value = false
+        isOverCloseZoneState.value = false
         // Clear remembered filters and composition only when overlay is fully closed off
         sessionState.reset()
         serviceScope.cancel()
@@ -1479,6 +1617,13 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
             }
         }
         bubbleView = null
+        closeTargetView?.let { view ->
+            runCatching { view.disposeComposition() }
+            if (view.isAttachedToWindow) {
+                runCatching { windowManager.removeView(view) }
+            }
+        }
+        closeTargetView = null
         drawerView?.let { view ->
             runCatching { view.disposeComposition() }
             if (view.isAttachedToWindow) {
@@ -1503,12 +1648,14 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
 private fun OverlayFloatingBauble(
     isDrawerOpen: Boolean,
     isDragging: Boolean,
+    isOverCloseZone: Boolean,
     isPressed: Boolean,
     overlayOpacity: Float,
     onToggleDrawer: () -> Unit
 ) {
     val dragScale by animateFloatAsState(
         targetValue = when {
+            isOverCloseZone -> 1.04f
             isDragging -> 1.12f
             isPressed -> 0.94f
             else -> 1f
@@ -1526,15 +1673,16 @@ private fun OverlayFloatingBauble(
     )
     val borderBrush = Brush.linearGradient(
         when {
+            isOverCloseZone -> listOf(NerfCrimson, Color(0xFFFF9A9E))
             isDragging -> listOf(ArcaneCyan, BrightGold)
             isDrawerOpen -> listOf(ArcaneCyan, BrightGold, ArcaneCyan)
             else -> listOf(BrightGold, ArcaneCyan)
         }
     )
     val actionLabel = if (isDrawerOpen) {
-        "Close TFT's Helper Live Match Overlay or drag anywhere to move"
+        "Collapse TFT's Helper Live Match Overlay or drag to bottom to close"
     } else {
-        "Open TFT's Helper Live Match Overlay or drag anywhere to move"
+        "Open TFT's Helper Live Match Overlay or drag to bottom to close"
     }
 
     Box(
@@ -1621,8 +1769,7 @@ private fun OverlayDrawerContent(
     onCloseDrawer: () -> Unit,
     onRefresh: () -> Unit,
     onToggleFavorite: (MetaComp) -> Unit,
-    onCopyCompCode: (MetaComp) -> Unit,
-    onStopOverlay: () -> Unit
+    onCopyCompCode: (MetaComp) -> Unit
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -1984,14 +2131,6 @@ private fun OverlayDrawerContent(
                                 .testTag("overlay_minimize_bubble_button")
                         ) {
                             Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close overlay drawer (keep bauble visible)", tint = Color.White, modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(
-                            onClick = onStopOverlay,
-                            modifier = Modifier
-                                .size(32.dp)
-                                .testTag("overlay_close_button")
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = "Stop overlay", tint = Color(0xFFE74C3C), modifier = Modifier.size(16.dp))
                         }
                     }
                 }

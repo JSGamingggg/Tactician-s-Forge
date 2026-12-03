@@ -2758,6 +2758,160 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `overlay bauble drag to bottom close target detects hover and closes on drop across orientations`() {
+        val portraitBounds = com.example.overlay.OverlayWindowBounds(
+            widthPx = 1080,
+            heightPx = 2400,
+            safeLeftPx = 0,
+            safeTopPx = 80,
+            safeRightPx = 0,
+            safeBottomPx = 60,
+            density = 3f
+        )
+        val landscapeBounds = com.example.overlay.OverlayWindowBounds(
+            widthPx = 2400,
+            heightPx = 1080,
+            safeLeftPx = 90,
+            safeTopPx = 0,
+            safeRightPx = 48,
+            safeBottomPx = 48,
+            density = 3f
+        )
+        val bubblePx = (com.example.overlay.OVERLAY_BAUBLE_TOUCH_TARGET_DP * 3f).toInt() // 174px
+
+        // Portrait hit-testing: bottom-center hits, corners and middle miss
+        val portraitTarget = com.example.overlay.computeOverlayCloseTargetGeometry(portraitBounds)
+        assertTrue(
+            com.example.overlay.isBaubleInCloseZone(
+                bubbleLeftPx = (portraitTarget.centerXPx - bubblePx / 2f).toInt(),
+                bubbleTopPx = (portraitTarget.centerYPx - bubblePx / 2f).toInt(),
+                bubbleWidthPx = bubblePx,
+                bubbleHeightPx = bubblePx,
+                bounds = portraitBounds
+            )
+        )
+        org.junit.Assert.assertFalse(
+            com.example.overlay.isBaubleInCloseZone(
+                bubbleLeftPx = 18,
+                bubbleTopPx = 2140,
+                bubbleWidthPx = bubblePx,
+                bubbleHeightPx = bubblePx,
+                bounds = portraitBounds
+            )
+        )
+        org.junit.Assert.assertFalse(
+            com.example.overlay.isBaubleInCloseZone(
+                bubbleLeftPx = (portraitTarget.centerXPx - bubblePx / 2f).toInt(),
+                bubbleTopPx = 1000,
+                bubbleWidthPx = bubblePx,
+                bubbleHeightPx = bubblePx,
+                bounds = portraitBounds
+            )
+        )
+
+        // Landscape hit-testing respects safeLeftPx / safeRightPx cutouts
+        val landscapeTarget = com.example.overlay.computeOverlayCloseTargetGeometry(landscapeBounds)
+        assertTrue(
+            com.example.overlay.isBaubleInCloseZone(
+                bubbleLeftPx = (landscapeTarget.centerXPx - bubblePx / 2f).toInt(),
+                bubbleTopPx = (landscapeTarget.centerYPx - bubblePx / 2f).toInt(),
+                bubbleWidthPx = bubblePx,
+                bubbleHeightPx = bubblePx,
+                bounds = landscapeBounds
+            )
+        )
+
+        // Gesture controller: enter close zone -> leave -> release (does NOT close); cancel inside (does NOT close); drop inside (CLOSES)
+        var posX = 40
+        var posY = 120
+        var dragging = false
+        var hoveringClose = false
+        var dropCloseCount = 0
+        var tapCount = 0
+
+        val controller = com.example.overlay.OverlayBaubleGestureController(
+            touchSlopPx = 12,
+            marginPx = 18,
+            currentOriginProvider = { posX to posY },
+            viewSizeProvider = { bubblePx to bubblePx },
+            boundsProvider = { portraitBounds },
+            onPressedChanged = {},
+            onDraggingChanged = { dragging = it },
+            onPositionUpdated = { x, y ->
+                posX = x
+                posY = y
+            },
+            onTap = { tapCount += 1 },
+            isOverCloseZoneProvider = { left, top, w, h, b ->
+                com.example.overlay.isBaubleInCloseZone(left, top, w, h, b)
+            },
+            onCloseZoneHoverChanged = { hoveringClose = it },
+            onDropInCloseZone = { dropCloseCount += 1 }
+        )
+
+        val targetLeft = (portraitTarget.centerXPx - bubblePx / 2f).toInt()
+        val targetTop = (portraitTarget.centerYPx - bubblePx / 2f).toInt()
+
+        // 1. Drag into close zone, then pull back up and release -> should NOT close
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 100f, 200f))
+        assertTrue(
+            controller.onTouchEvent(
+                android.view.MotionEvent.ACTION_MOVE,
+                100f + (targetLeft - posX),
+                200f + (targetTop - posY)
+            )
+        )
+        assertTrue(dragging)
+        assertTrue(hoveringClose)
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_MOVE, 100f + 200f, 200f + 300f))
+        org.junit.Assert.assertFalse(hoveringClose)
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_UP, 100f + 200f, 200f + 300f))
+        assertEquals(0, dropCloseCount)
+        assertEquals(0, tapCount)
+
+        // 2. Drag into close zone and cancel -> should NOT close
+        val cancelStartX = posX
+        val cancelStartY = posY
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 100f, 200f))
+        assertTrue(
+            controller.onTouchEvent(
+                android.view.MotionEvent.ACTION_MOVE,
+                100f + (targetLeft - cancelStartX),
+                200f + (targetTop - cancelStartY)
+            )
+        )
+        assertTrue(hoveringClose)
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_CANCEL, 100f, 200f))
+        org.junit.Assert.assertFalse(hoveringClose)
+        org.junit.Assert.assertFalse(dragging)
+        assertEquals(0, dropCloseCount)
+
+        // 3. Drag into close zone and release -> closes off the bauble without toggling drawer
+        posX = 40
+        posY = 120
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 100f, 200f))
+        assertTrue(
+            controller.onTouchEvent(
+                android.view.MotionEvent.ACTION_MOVE,
+                100f + (targetLeft - 40),
+                200f + (targetTop - 120)
+            )
+        )
+        assertTrue(hoveringClose)
+        assertTrue(
+            controller.onTouchEvent(
+                android.view.MotionEvent.ACTION_UP,
+                100f + (targetLeft - 40),
+                200f + (targetTop - 120)
+            )
+        )
+        org.junit.Assert.assertFalse(hoveringClose)
+        org.junit.Assert.assertFalse(dragging)
+        assertEquals(1, dropCloseCount)
+        assertEquals(0, tapCount)
+    }
+
+    @Test
     fun `pbe set 19 team planner resolves codename keys object maps top level arrays endpoint fallbacks and indie seraphine alias`() {
         val hyperpopComp = MetaComp(
             id = "tftacademy_pbe_hyperpop_reroll",

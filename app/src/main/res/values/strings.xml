@@ -21,6 +21,9 @@
     <string name="channel_app_updates_name">App Releases &amp; Updates</string>
     <string name="channel_app_updates_desc">Notifications when a new version of TFT\'s Helper is available to update.</string>
     <string name="overlay_action_stop">Close Overlay</string>
+    <string name="overlay_drag_to_close">Drag here to close</string>
+    <string name="overlay_release_to_close">Release to close</string>
+    <string name="overlay_close_target_desc">Drop floating bauble here to close overlay</string>
     <string name="overlay_empty_pins">Star a composition and tap the pin icon to display it here during live matches.</string>
     <string name="overlay_opacity_label">Opacity</string>
     <string name="overlay_opacity_toggle_desc">Adjust overlay transparency</string>

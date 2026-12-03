@@ -2700,6 +2700,112 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `overlay army finder filters and sorts by trait cleanly`() {
+        val beachPopVertical = MetaComp(
+            id = "comp_beach_5",
+            environment = TftEnvironment.LIVE,
+            title = "5 Beach Pop Ashe",
+            tier = TierRank.A,
+            playstyle = "Fast 8",
+            avgPlacement = 3.9,
+            top4Rate = 58.0,
+            winRate = 14.0,
+            pickRate = 5.0,
+            trendDelta = "+0.2%",
+            isTrending = true,
+            patchTag = "19.2",
+            carryName = "Ashe",
+            traits = listOf("5 Beach Pop", "2 Vanguard"),
+            coreUnits = listOf("Ashe", "Renekton", "Taric"),
+            hexPlacements = emptyList(),
+            augmentPriorities = emptyList(),
+            levelingGuide = "",
+            notes = ""
+        )
+        val beachPopSplash = beachPopVertical.copy(
+            id = "comp_beach_3",
+            title = "3 Beach Pop Vanguard",
+            tier = TierRank.S,
+            avgPlacement = 3.5,
+            traits = listOf("4 Vanguard", "3 Beach Pop")
+        )
+        val kdaComp = beachPopVertical.copy(
+            id = "comp_kda_6",
+            title = "K/DA Ahri",
+            tier = TierRank.S,
+            avgPlacement = 3.6,
+            carryName = "Ahri",
+            traits = listOf("6 K/DA", "2 Spellweaver")
+        )
+        val noTraitComp = beachPopVertical.copy(
+            id = "comp_flex",
+            title = "5-Cost Soup",
+            tier = TierRank.B,
+            avgPlacement = 4.3,
+            traits = emptyList()
+        )
+        val comps = listOf(kdaComp, noTraitComp, beachPopSplash, beachPopVertical)
+
+        // 1. Trait extraction strips leading numeric breakpoints and counts comps accurately
+        val traitChoices = com.example.overlay.OverlayArmySearchEngine.extractTraitChoices(comps)
+        val beachChoice = traitChoices.firstOrNull { it.name == "Beach Pop" }
+        assertNotNull(beachChoice)
+        assertEquals(2, beachChoice?.compCount)
+        assertEquals(5, beachChoice?.maxBreakpoint)
+
+        // 2. Filtering by Trait matches all comps with that trait, ordering higher trait breakpoint first
+        val index = com.example.overlay.OverlayArmySearchEngine.buildSearchIndex(comps, emptyList())
+        val beachMatches = com.example.overlay.OverlayArmySearchEngine.filterIndexedArmies(
+            index = index,
+            tierFilter = null,
+            selectedChampions = emptySet(),
+            selectedItems = emptySet(),
+            query = "",
+            selectedTraits = setOf("Beach Pop")
+        )
+        assertEquals(listOf("comp_beach_5", "comp_beach_3"), beachMatches.map { it.id })
+
+        // 3. Sort by Trait orders armies alphabetically by primary trait with "Other" last
+        val sortedByTrait = com.example.overlay.OverlayArmySearchEngine.filterIndexedArmies(
+            index = index,
+            tierFilter = null,
+            selectedChampions = emptySet(),
+            selectedItems = emptySet(),
+            query = "",
+            sortByTrait = true
+        )
+        assertEquals(
+            listOf("comp_beach_5", "comp_kda_6", "comp_beach_3", "comp_flex"),
+            sortedByTrait.map { it.id }
+        )
+
+        val groupedByTrait = com.example.overlay.OverlayArmySearchEngine.groupCompsByPrimaryTrait(sortedByTrait)
+        assertEquals(listOf("Beach Pop", "K/DA", "Vanguard", "Other"), groupedByTrait.map { it.first })
+
+        // 4. OverlaySessionState persists trait selection & Sort-by-Trait mode and clears cleanly on env switch/reset
+        val session = com.example.overlay.OverlaySessionState()
+        session.selectFinderTab(com.example.overlay.OverlayFinderTab.TRAITS)
+        assertEquals(com.example.overlay.OverlayFinderTab.TRAITS, session.finderTab)
+        session.toggleSelectedTrait("Beach Pop")
+        assertTrue(session.hasActiveArmyFilters)
+        assertEquals(1, session.activeArmyFilterCount)
+        session.toggleSortByTrait()
+        assertTrue(session.isSortedByTrait)
+        session.toggleTraitExpanded("beachpop")
+        assertTrue(session.collapsedTraits.contains("beachpop"))
+
+        // Switching LIVE -> PBE clears set-specific selectedTraits
+        session.selectEnvironment(TftEnvironment.PBE)
+        assertTrue(session.selectedTraits.isEmpty())
+
+        // Clearing filters resets sort mode back to Tier
+        session.toggleSelectedTrait("K/DA")
+        session.clearArmyFilters()
+        assertTrue(session.selectedTraits.isEmpty())
+        org.junit.Assert.assertFalse(session.isSortedByTrait)
+    }
+
+    @Test
     fun `overlay bauble gesture controller drags smoothly from center or any point and taps to toggle`() {
         val bounds = com.example.overlay.OverlayWindowBounds(
             widthPx = 1080,

@@ -184,6 +184,7 @@ import com.example.ui.components.TftChampionTile
 import com.example.ui.components.TftItemChip
 import com.example.ui.components.TftItemIcon
 import com.example.ui.components.TftTraitChip
+import com.example.ui.components.TftTraitIcon
 import com.example.ui.components.TierBadge
 import com.example.ui.components.championCostColor
 import com.example.ui.components.formatRiotAssetLabel
@@ -191,12 +192,14 @@ import com.example.ui.components.resolveChampionDetailProfile
 import com.example.ui.components.resolveCompUnitCost
 import com.example.ui.components.sanitizeExternalSourceMentions
 import com.example.ui.components.sortCompUnitsByCostAscending
+import com.example.ui.components.traitAccentColor
 import com.example.ui.util.DisplayRefreshRateHelper
 import com.example.ui.screens.groupCompsByTier
 import com.example.ui.theme.ArcaneCyan
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.BrushedGold
 import com.example.ui.theme.DeepSlate
+import com.example.ui.theme.MythicViolet
 import com.example.ui.theme.NerfCrimson
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.PbePurple
@@ -1870,18 +1873,25 @@ private fun OverlayDrawerContent(
     val itemChoices = remember(envAllComps, envCatalogItems, envFilter) {
         OverlayArmySearchEngine.extractItemChoices(envAllComps, envCatalogItems, envFilter)
     }
+    val traitChoices = remember(envAllComps) {
+        OverlayArmySearchEngine.extractTraitChoices(envAllComps)
+    }
 
     val envScopedCompsCount = envAllComps.size
     val envScopedFavoritesCount = envFavoriteComps.size
 
     val selectedChampions = sessionState.selectedChampions
     val selectedItems = sessionState.selectedItems
+    val selectedTraits = sessionState.selectedTraits
+    val isSortedByTrait = sessionState.isSortedByTrait
+    val collapsedOverlayTraits = sessionState.collapsedTraits
     val finderQuery = sessionState.finderQuery
     val hasActiveArmyFilters = sessionState.hasActiveArmyFilters
 
     val isDefaultAllCompsView = browseMode == OverlayBrowseMode.ALL_COMPS &&
         tierFilter == null &&
-        !hasActiveArmyFilters
+        !hasActiveArmyFilters &&
+        !isSortedByTrait
 
     val displayed = remember(
         isDefaultAllCompsView,
@@ -1892,6 +1902,8 @@ private fun OverlayDrawerContent(
         tierFilter,
         selectedChampions,
         selectedItems,
+        selectedTraits,
+        isSortedByTrait,
         finderQuery
     ) {
         if (isDefaultAllCompsView) {
@@ -1907,7 +1919,9 @@ private fun OverlayDrawerContent(
                 tierFilter = tierFilter,
                 selectedChampions = selectedChampions,
                 selectedItems = selectedItems,
-                query = finderQuery
+                query = finderQuery,
+                selectedTraits = selectedTraits,
+                sortByTrait = isSortedByTrait
             )
         }
     }
@@ -1917,6 +1931,9 @@ private fun OverlayDrawerContent(
         } else {
             groupCompsByTier(displayed)
         }
+    }
+    val displayedByTrait = remember(isSortedByTrait, displayed) {
+        if (isSortedByTrait) OverlayArmySearchEngine.groupCompsByPrimaryTrait(displayed) else emptyList()
     }
     val selectedComp = remember(displayed, mergedAllComps, selectedCompId) {
         if (selectedCompId == null) null
@@ -2182,11 +2199,20 @@ private fun OverlayDrawerContent(
                                     sessionState.selectEnvironment(TftEnvironment.PBE)
                                 }
                                 val activeFinderCount = sessionState.activeArmyFilterCount
+                                val finderActive = sessionState.isArmyFinderOpen || activeFinderCount > 0 || isSortedByTrait
                                 OverlayEnvChip(
-                                    label = if (activeFinderCount > 0) "Find ($activeFinderCount)" else "Find",
-                                    selected = sessionState.isArmyFinderOpen || activeFinderCount > 0,
+                                    label = when {
+                                        activeFinderCount > 0 -> "Find ($activeFinderCount)"
+                                        isSortedByTrait -> "Find • Trait"
+                                        else -> "Find"
+                                    },
+                                    selected = finderActive,
                                     icon = Icons.Default.Search,
-                                    accentColor = if (activeFinderCount > 0) BrightGold else ArcaneCyan
+                                    accentColor = when {
+                                        activeFinderCount > 0 -> BrightGold
+                                        isSortedByTrait -> MythicViolet
+                                        else -> ArcaneCyan
+                                    }
                                 ) {
                                     if (sessionState.isArmyFinderOpen) {
                                         onSearchFocusChanged(false)
@@ -2210,7 +2236,19 @@ private fun OverlayDrawerContent(
                                         sessionState.toggleTierFilter(t)
                                     }
                                 }
-                                if (displayedByTier.isNotEmpty() && !sessionState.hasActiveArmyFilters) {
+                                if (isSortedByTrait && displayedByTrait.isNotEmpty()) {
+                                    val allTraitKeys = displayedByTrait.map { OverlayArmySearchEngine.normalize(it.first) }.toSet()
+                                    val anyOpen = allTraitKeys.any { !collapsedOverlayTraits.contains(it) }
+                                    OverlayEnvChip(
+                                        label = if (anyOpen) "Close All" else "Open All",
+                                        selected = anyOpen,
+                                        accentColor = MythicViolet
+                                    ) {
+                                        sessionState.setCollapsedTraits(
+                                            if (anyOpen) allTraitKeys else emptySet()
+                                        )
+                                    }
+                                } else if (displayedByTier.isNotEmpty() && !sessionState.hasActiveArmyFilters) {
                                     val anyOpen = displayedByTier.any { expandedOverlayTiers.contains(it.first) }
                                     OverlayEnvChip(
                                         label = if (anyOpen) "Close All" else "Open All",
@@ -2224,15 +2262,19 @@ private fun OverlayDrawerContent(
                                     }
                                 }
                             }
-                            if (sessionState.hasActiveArmyFilters) {
+                            if (sessionState.hasActiveArmyFilters || isSortedByTrait) {
                                 OverlayActiveArmyFiltersBar(
                                     selectedChampions = selectedChampions,
                                     selectedItems = selectedItems,
+                                    selectedTraits = selectedTraits,
+                                    sortByTrait = isSortedByTrait,
                                     finderQuery = finderQuery,
                                     matchedCount = displayed.size,
                                     environment = envFilter,
                                     onRemoveChampion = { sessionState.toggleSelectedChampion(it) },
                                     onRemoveItem = { sessionState.toggleSelectedItem(it) },
+                                    onRemoveTrait = { sessionState.toggleSelectedTrait(it) },
+                                    onClearSortByTrait = { sessionState.selectArmySortMode(OverlayArmySortMode.TIER) },
                                     onClearQuery = { sessionState.updateFinderQuery("") },
                                     onClearAll = {
                                         onSearchFocusChanged(false)
@@ -2247,6 +2289,7 @@ private fun OverlayDrawerContent(
                                     sessionState = sessionState,
                                     championChoices = championChoices,
                                     itemChoices = itemChoices,
+                                    traitChoices = traitChoices,
                                     matchedArmiesCount = displayed.size,
                                     onSearchFocusChanged = onSearchFocusChanged,
                                     onClosePanel = {
@@ -2415,7 +2458,7 @@ private fun OverlayDrawerContent(
                                         Text(
                                             text = when {
                                                 sessionState.hasActiveArmyFilters ->
-                                                    "No ${activeEnv.label} armies include all selected champions/items."
+                                                    "No ${activeEnv.label} armies include all selected champions, items, or traits."
                                                 activeMode == OverlayBrowseMode.FAVORITES ->
                                                     "No ${activeEnv.label} favorites yet. Tap the Star icon on any composition to add it."
                                                 else ->
@@ -2435,7 +2478,7 @@ private fun OverlayDrawerContent(
                                                 border = BorderStroke(1.dp, ArcaneCyan.copy(alpha = 0.6f))
                                             ) {
                                                 Text(
-                                                    text = "Clear Champion & Item Filters",
+                                                    text = "Clear Find Filters",
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = ArcaneCyan,
@@ -2463,83 +2506,169 @@ private fun OverlayDrawerContent(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        displayedByTier.forEach { (tier, tierComps) ->
-                                            val isTierOpen = sessionState.hasActiveArmyFilters || expandedOverlayTiers.contains(tier)
-                                            item(
-                                                key = "overlay_tier_header_${tier.name}",
-                                                contentType = "overlay_tier_header"
-                                            ) {
-                                                OverlayTierSubHeader(
-                                                    tier = tier,
-                                                    comps = tierComps,
-                                                    expanded = isTierOpen,
-                                                    onClick = {
-                                                        sessionState.toggleTierExpanded(tier)
-                                                    }
-                                                )
-                                            }
-                                            if (isTierOpen) {
-                                                if (useFullWidthTwoColGrid) {
-                                                    val rows = tierComps.chunked(2)
-                                                    items(
-                                                        items = rows,
-                                                        key = { pair -> "${tier.name}_row_${pair.joinToString("_") { it.id }}" },
-                                                        contentType = { "overlay_comp_row" }
-                                                    ) { rowComps ->
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                        ) {
-                                                            rowComps.forEach { comp ->
-                                                                val isFav = favoriteIds.contains(comp.id)
-                                                                OverlayCompCard(
-                                                                    comp = comp,
-                                                                    isFavorite = isFav,
-                                                                    isCodeCopied = copiedCompId == comp.id,
-                                                                    selected = false,
-                                                                    expanded = false,
-                                                                    opensInSidePane = true,
-                                                                    useTwoColumnLayout = false,
-                                                                    champions = allChampions,
-                                                                    allComps = envAllComps,
-                                                                    onCardClick = { sessionState.selectComp(comp.id) },
-                                                                    onChampionClick = { unitName, cost ->
-                                                                        sessionState.inspectChampion(unitName, cost)
-                                                                    },
-                                                                    onCopyCode = { onCopyCompCode(comp) },
-                                                                    onToggleFavorite = { onToggleFavorite(comp) },
-                                                                    modifier = Modifier.weight(1f)
-                                                                )
-                                                            }
-                                                            if (rowComps.size == 1) {
-                                                                Spacer(Modifier.weight(1f))
+                                        if (isSortedByTrait) {
+                                            displayedByTrait.forEach { (traitName, traitComps) ->
+                                                val traitKey = OverlayArmySearchEngine.normalize(traitName)
+                                                val isTraitOpen = !collapsedOverlayTraits.contains(traitKey)
+                                                item(
+                                                    key = "overlay_trait_header_$traitKey",
+                                                    contentType = "overlay_trait_header"
+                                                ) {
+                                                    OverlayTraitSubHeader(
+                                                        traitName = traitName,
+                                                        environment = activeEnv,
+                                                        comps = traitComps,
+                                                        expanded = isTraitOpen,
+                                                        onClick = {
+                                                            sessionState.toggleTraitExpanded(traitKey)
+                                                        }
+                                                    )
+                                                }
+                                                if (isTraitOpen) {
+                                                    if (useFullWidthTwoColGrid) {
+                                                        val rows = traitComps.chunked(2)
+                                                        items(
+                                                            items = rows,
+                                                            key = { pair -> "trait_${traitKey}_row_${pair.joinToString("_") { it.id }}" },
+                                                            contentType = { "overlay_comp_row" }
+                                                        ) { rowComps ->
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                            ) {
+                                                                rowComps.forEach { comp ->
+                                                                    val isFav = favoriteIds.contains(comp.id)
+                                                                    OverlayCompCard(
+                                                                        comp = comp,
+                                                                        isFavorite = isFav,
+                                                                        isCodeCopied = copiedCompId == comp.id,
+                                                                        selected = false,
+                                                                        expanded = false,
+                                                                        opensInSidePane = true,
+                                                                        useTwoColumnLayout = false,
+                                                                        champions = allChampions,
+                                                                        allComps = envAllComps,
+                                                                        onCardClick = { sessionState.selectComp(comp.id) },
+                                                                        onChampionClick = { unitName, cost ->
+                                                                            sessionState.inspectChampion(unitName, cost)
+                                                                        },
+                                                                        onCopyCode = { onCopyCompCode(comp) },
+                                                                        onToggleFavorite = { onToggleFavorite(comp) },
+                                                                        modifier = Modifier.weight(1f)
+                                                                    )
+                                                                }
+                                                                if (rowComps.size == 1) {
+                                                                    Spacer(Modifier.weight(1f))
+                                                                }
                                                             }
                                                         }
+                                                    } else {
+                                                        items(
+                                                            items = traitComps,
+                                                            key = { "trait_${traitKey}_${it.id}" },
+                                                            contentType = { "overlay_comp" }
+                                                        ) { comp ->
+                                                            val isFav = favoriteIds.contains(comp.id)
+                                                            OverlayCompCard(
+                                                                comp = comp,
+                                                                isFavorite = isFav,
+                                                                isCodeCopied = copiedCompId == comp.id,
+                                                                selected = false,
+                                                                expanded = false,
+                                                                opensInSidePane = true,
+                                                                useTwoColumnLayout = false,
+                                                                champions = allChampions,
+                                                                allComps = envAllComps,
+                                                                onCardClick = { sessionState.selectComp(comp.id) },
+                                                                onChampionClick = { unitName, cost ->
+                                                                    sessionState.inspectChampion(unitName, cost)
+                                                                },
+                                                                onCopyCode = { onCopyCompCode(comp) },
+                                                                onToggleFavorite = { onToggleFavorite(comp) }
+                                                            )
+                                                        }
                                                     }
-                                                } else {
-                                                    items(
-                                                        items = tierComps,
-                                                        key = { "${tier.name}_${it.id}" },
-                                                        contentType = { "overlay_comp" }
-                                                    ) { comp ->
-                                                        val isFav = favoriteIds.contains(comp.id)
-                                                        OverlayCompCard(
-                                                            comp = comp,
-                                                            isFavorite = isFav,
-                                                            isCodeCopied = copiedCompId == comp.id,
-                                                            selected = false,
-                                                            expanded = false,
-                                                            opensInSidePane = true,
-                                                            useTwoColumnLayout = false,
-                                                            champions = allChampions,
-                                                            allComps = envAllComps,
-                                                            onCardClick = { sessionState.selectComp(comp.id) },
-                                                            onChampionClick = { unitName, cost ->
-                                                                sessionState.inspectChampion(unitName, cost)
-                                                            },
-                                                            onCopyCode = { onCopyCompCode(comp) },
-                                                            onToggleFavorite = { onToggleFavorite(comp) }
-                                                        )
+                                                }
+                                            }
+                                        } else {
+                                            displayedByTier.forEach { (tier, tierComps) ->
+                                                val isTierOpen = sessionState.hasActiveArmyFilters || expandedOverlayTiers.contains(tier)
+                                                item(
+                                                    key = "overlay_tier_header_${tier.name}",
+                                                    contentType = "overlay_tier_header"
+                                                ) {
+                                                    OverlayTierSubHeader(
+                                                        tier = tier,
+                                                        comps = tierComps,
+                                                        expanded = isTierOpen,
+                                                        onClick = {
+                                                            sessionState.toggleTierExpanded(tier)
+                                                        }
+                                                    )
+                                                }
+                                                if (isTierOpen) {
+                                                    if (useFullWidthTwoColGrid) {
+                                                        val rows = tierComps.chunked(2)
+                                                        items(
+                                                            items = rows,
+                                                            key = { pair -> "${tier.name}_row_${pair.joinToString("_") { it.id }}" },
+                                                            contentType = { "overlay_comp_row" }
+                                                        ) { rowComps ->
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                            ) {
+                                                                rowComps.forEach { comp ->
+                                                                    val isFav = favoriteIds.contains(comp.id)
+                                                                    OverlayCompCard(
+                                                                        comp = comp,
+                                                                        isFavorite = isFav,
+                                                                        isCodeCopied = copiedCompId == comp.id,
+                                                                        selected = false,
+                                                                        expanded = false,
+                                                                        opensInSidePane = true,
+                                                                        useTwoColumnLayout = false,
+                                                                        champions = allChampions,
+                                                                        allComps = envAllComps,
+                                                                        onCardClick = { sessionState.selectComp(comp.id) },
+                                                                        onChampionClick = { unitName, cost ->
+                                                                            sessionState.inspectChampion(unitName, cost)
+                                                                        },
+                                                                        onCopyCode = { onCopyCompCode(comp) },
+                                                                        onToggleFavorite = { onToggleFavorite(comp) },
+                                                                        modifier = Modifier.weight(1f)
+                                                                    )
+                                                                }
+                                                                if (rowComps.size == 1) {
+                                                                    Spacer(Modifier.weight(1f))
+                                                                }
+                                                            }
+                                                        }
+                                                    } else {
+                                                        items(
+                                                            items = tierComps,
+                                                            key = { "${tier.name}_${it.id}" },
+                                                            contentType = { "overlay_comp" }
+                                                        ) { comp ->
+                                                            val isFav = favoriteIds.contains(comp.id)
+                                                            OverlayCompCard(
+                                                                comp = comp,
+                                                                isFavorite = isFav,
+                                                                isCodeCopied = copiedCompId == comp.id,
+                                                                selected = false,
+                                                                expanded = false,
+                                                                opensInSidePane = true,
+                                                                useTwoColumnLayout = false,
+                                                                champions = allChampions,
+                                                                allComps = envAllComps,
+                                                                onCardClick = { sessionState.selectComp(comp.id) },
+                                                                onChampionClick = { unitName, cost ->
+                                                                    sessionState.inspectChampion(unitName, cost)
+                                                                },
+                                                                onCopyCode = { onCopyCompCode(comp) },
+                                                                onToggleFavorite = { onToggleFavorite(comp) }
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -2881,6 +3010,126 @@ private fun OverlayTierSubHeader(
                         imageVector = Icons.Default.ExpandMore,
                         contentDescription = if (expanded) "Collapse ${tier.label}-Tier" else "Expand ${tier.label}-Tier",
                         tint = if (expanded) tierColor else Color(0xFF9FB0CC),
+                        modifier = Modifier
+                            .size(18.dp)
+                            .rotate(rotation)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverlayTraitSubHeader(
+    traitName: String,
+    environment: TftEnvironment,
+    comps: List<MetaComp>,
+    expanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accentColor = remember(traitName) { traitAccentColor(traitName) }
+    val traitKey = remember(traitName) { OverlayArmySearchEngine.normalize(traitName) }
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "overlayTraitChevron_$traitKey"
+    )
+    val previewCarries = remember(comps) {
+        comps.map { it.carryName }.filter { it.isNotBlank() }.distinct().take(3)
+    }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (expanded) SlateElevated else DeepSlate,
+        border = BorderStroke(
+            width = if (expanded) 1.3.dp else 1.dp,
+            color = if (expanded) accentColor else accentColor.copy(alpha = 0.45f)
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("overlay_trait_header_$traitKey")
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            accentColor.copy(alpha = if (expanded) 0.18f else 0.08f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(22.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(accentColor)
+                    )
+                    TftTraitIcon(
+                        traitName = traitName,
+                        environment = environment,
+                        size = 18.dp
+                    )
+                    Text(
+                        text = traitName,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (expanded) Color.White else Color(0xFFE3EBFA),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "• ${comps.size} ${if (comps.size == 1) "Comp" else "Comps"}",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentColor
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (!expanded && previewCarries.isNotEmpty()) {
+                        val stackW = (20 + (previewCarries.size - 1) * 12).dp
+                        Box(
+                            modifier = Modifier
+                                .width(stackW)
+                                .height(20.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            previewCarries.forEachIndexed { idx, carry ->
+                                TftChampionAvatar(
+                                    name = carry,
+                                    cost = 4,
+                                    isCarry = false,
+                                    size = 18.dp,
+                                    environment = environment,
+                                    modifier = Modifier.offset(x = (idx * 12).dp)
+                                )
+                            }
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ExpandMore,
+                        contentDescription = if (expanded) "Collapse $traitName trait group" else "Expand $traitName trait group",
+                        tint = if (expanded) accentColor else Color(0xFF9FB0CC),
                         modifier = Modifier
                             .size(18.dp)
                             .rotate(rotation)

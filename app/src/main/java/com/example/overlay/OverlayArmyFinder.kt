@@ -24,6 +24,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Groups
@@ -60,11 +62,13 @@ import com.example.data.model.TftEnvironment
 import com.example.data.model.TierRank
 import com.example.ui.components.TftChampionAvatar
 import com.example.ui.components.TftItemIcon
+import com.example.ui.components.TftTraitIcon
 import com.example.ui.components.formatChampionDisplayName
 import com.example.ui.components.formatRiotAssetLabel
 import com.example.ui.theme.ArcaneCyan
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.DeepSlate
+import com.example.ui.theme.MythicViolet
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.SlateElevated
 import kotlinx.coroutines.delay
@@ -86,9 +90,17 @@ data class OverlayItemChoice(
     val lowerName: String = name.lowercase(Locale.US)
 )
 
+data class OverlayTraitChoice(
+    val name: String,
+    val compCount: Int,
+    val maxBreakpoint: Int = 1,
+    val normalizedKey: String = OverlayArmySearchEngine.normalize(name),
+    val lowerName: String = name.lowercase(Locale.US)
+)
+
 /**
  * Precomputed search index for a set of compositions so overlay search keystrokes and
- * champion/item chip toggles execute in sub-millisecond O(N) time with zero regex or
+ * champion/item/trait chip toggles execute in sub-millisecond O(N) time with zero regex or
  * catalog scans on the UI thread.
  */
 data class IndexedOverlayArmy(
@@ -96,6 +108,10 @@ data class IndexedOverlayArmy(
     val champKeys: Set<String>,
     val exactItemKeys: Set<String>,
     val componentKeys: Set<String>,
+    val traitKeys: Set<String> = emptySet(),
+    val traitBreakpointsByKey: Map<String, Int> = emptyMap(),
+    val primaryTraitName: String = "Other",
+    val primaryTraitBreakpoint: Int = 0,
     val searchableLowerBlob: String,
     val searchableNormBlob: String
 )
@@ -208,6 +224,112 @@ object OverlayArmySearchEngine {
 
     fun isBaseComponent(itemName: String): Boolean =
         baseComponentKeys.contains(normalize(formatRiotAssetLabel(itemName)))
+
+    /**
+     * Parses a raw comp trait label such as `"5 Beach Pop"` or `"3x K/DA"` or `"Mixmaster"`
+     * into `(breakpointCount, cleanTraitName)`.
+     */
+    fun parseTraitLabel(rawTrait: String): Pair<Int, String> {
+        val cleaned = formatRiotAssetLabel(rawTrait).trim()
+        if (cleaned.isEmpty()) return 0 to ""
+        var i = 0
+        while (i < cleaned.length && cleaned[i].isDigit()) {
+            i++
+        }
+        if (i > 0) {
+            val count = cleaned.substring(0, i).toIntOrNull() ?: 1
+            var nameStart = i
+            if (nameStart < cleaned.length && (cleaned[nameStart] == 'x' || cleaned[nameStart] == 'X')) {
+                nameStart++
+            }
+            if (nameStart < cleaned.length && cleaned[nameStart].isWhitespace()) {
+                val remainder = cleaned.substring(nameStart).trim()
+                if (remainder.isNotEmpty()) {
+                    return count to remainder
+                }
+            }
+        }
+        return 1 to cleaned
+    }
+
+    /**
+     * Extracts clean `(normalizedKey -> Pair(displayName, maxBreakpoint))` for a composition's traits,
+     * preserving the comp's trait order.
+     */
+    fun extractCompTraitMap(comp: MetaComp): LinkedHashMap<String, Pair<String, Int>> {
+        val result = LinkedHashMap<String, Pair<String, Int>>()
+        comp.traits.forEach { raw ->
+            val (count, name) = parseTraitLabel(raw)
+            if (name.isBlank()) return@forEach
+            val key = normalize(name)
+            if (key.isEmpty()) return@forEach
+            val existing = result[key]
+            if (existing == null || count > existing.second) {
+                result[key] = (existing?.first ?: name) to maxOf(existing?.second ?: 0, count)
+            }
+        }
+        return result
+    }
+
+    /**
+     * Resolves a composition's headline synergy trait (highest active breakpoint, with first-listed tie-break)
+     * used when sorting or grouping overlay armies by Trait.
+     */
+    fun resolvePrimaryTrait(comp: MetaComp): Pair<String, Int> {
+        val traitMap = extractCompTraitMap(comp)
+        if (traitMap.isEmpty()) return "Other" to 0
+        var bestName = "Other"
+        var bestCount = -1
+        traitMap.values.forEach { (name, count) ->
+            if (count > bestCount) {
+                bestCount = count
+                bestName = name
+            }
+        }
+        return bestName to bestCount.coerceAtLeast(1)
+    }
+
+    /**
+     * Groups [comps] by their primary trait (alphabetically, with `"Other"` last) and sorts
+     * each trait group by primary trait breakpoint descending, then tier S -> X, then avg placement.
+     */
+    fun groupCompsByPrimaryTrait(comps: List<MetaComp>): List<Pair<String, List<MetaComp>>> {
+        if (comps.isEmpty()) return emptyList()
+        val grouped = LinkedHashMap<String, MutableList<Pair<MetaComp, Int>>>()
+        val displayByKey = LinkedHashMap<String, String>()
+        comps.forEach { comp ->
+            val (primaryName, primaryCount) = resolvePrimaryTrait(comp)
+            val key = normalize(primaryName).ifEmpty { "other" }
+            displayByKey.putIfAbsent(key, primaryName)
+            grouped.getOrPut(key) { mutableListOf() }.add(comp to primaryCount)
+        }
+        return grouped.entries
+            .sortedWith(
+                compareBy<Map.Entry<String, MutableList<Pair<MetaComp, Int>>>> {
+                    if (it.key == "other") 1 else 0
+                }.thenBy { (displayByKey[it.key] ?: it.key).lowercase(Locale.US) }
+            )
+            .map { (key, list) ->
+                val label = displayByKey[key] ?: key
+                val sortedComps = list
+                    .sortedWith(
+                        compareByDescending<Pair<MetaComp, Int>> { it.second }
+                            .thenBy { tierSortOrder(it.first.tier) }
+                            .thenBy { it.first.avgPlacement }
+                            .thenBy { it.first.title.lowercase(Locale.US) }
+                    )
+                    .map { it.first }
+                label to sortedComps
+            }
+    }
+
+    private fun tierSortOrder(tier: TierRank): Int = when (tier) {
+        TierRank.S -> 0
+        TierRank.A -> 1
+        TierRank.B -> 2
+        TierRank.C -> 3
+        TierRank.X -> 4
+    }
 
     private fun buildCatalogRecipeKeyMap(catalogItems: List<ItemTierEntry>): Map<String, List<String>> {
         if (catalogItems.isEmpty()) return emptyMap()
@@ -334,6 +456,10 @@ object OverlayArmySearchEngine {
         val indexed = comps.map { comp ->
             val champKeys = extractCompChampionKeys(comp)
             val (exactItemKeys, componentKeys) = extractCompItemKeysAndComponentsFast(comp, recipeMap)
+            val traitMap = extractCompTraitMap(comp)
+            val traitKeys = traitMap.keys.toSet()
+            val traitBreakpointsByKey = traitMap.mapValues { it.value.second }
+            val (primaryTraitName, primaryTraitBreakpoint) = resolvePrimaryTrait(comp)
             val lowerBlob = buildString(128) {
                 append(comp.title.lowercase(Locale.US))
                 append('\n')
@@ -350,6 +476,10 @@ object OverlayArmySearchEngine {
                 comp.traits.forEach { t ->
                     append(' ')
                     append(normalize(t))
+                }
+                traitKeys.forEach { k ->
+                    append(' ')
+                    append(k)
                 }
                 champKeys.forEach { k ->
                     append(' ')
@@ -369,6 +499,10 @@ object OverlayArmySearchEngine {
                 champKeys = champKeys,
                 exactItemKeys = exactItemKeys,
                 componentKeys = componentKeys,
+                traitKeys = traitKeys,
+                traitBreakpointsByKey = traitBreakpointsByKey,
+                primaryTraitName = primaryTraitName,
+                primaryTraitBreakpoint = primaryTraitBreakpoint,
                 searchableLowerBlob = lowerBlob,
                 searchableNormBlob = normBlob
             )
@@ -378,13 +512,16 @@ object OverlayArmySearchEngine {
 
     /**
      * Fast sub-millisecond filtering over a precomputed [OverlayArmySearchIndex].
+     * Supports Champions, Items/Components, Traits, free-text search, and optional Sort by Trait.
      */
     fun filterIndexedArmies(
         index: OverlayArmySearchIndex,
         tierFilter: TierRank?,
         selectedChampions: Set<String>,
         selectedItems: Set<String>,
-        query: String
+        query: String,
+        selectedTraits: Set<String> = emptySet(),
+        sortByTrait: Boolean = false
     ): List<MetaComp> {
         val normalizedChamps = if (selectedChampions.isEmpty()) {
             emptyList()
@@ -402,13 +539,23 @@ object OverlayArmySearchEngine {
                 if (n.isNotEmpty()) n to baseComponentKeys.contains(n) else null
             }
         }
+        val normalizedTraits = if (selectedTraits.isEmpty()) {
+            emptyList()
+        } else {
+            selectedTraits.mapNotNull { rawTrait ->
+                val (_, cleanName) = parseTraitLabel(rawTrait)
+                val n = normalize(cleanName)
+                if (n.isNotEmpty()) n else null
+            }
+        }
         val trimmedQuery = query.trim().lowercase(Locale.US)
         val normalizedQuery = if (trimmedQuery.isEmpty()) "" else normalize(trimmedQuery)
 
-        val result = ArrayList<MetaComp>(index.entries.size)
+        val matchedEntries = ArrayList<IndexedOverlayArmy>(index.entries.size)
         for (entry in index.entries) {
             if (tierFilter != null && entry.comp.tier != tierFilter) continue
             if (normalizedChamps.isNotEmpty() && !normalizedChamps.all { entry.champKeys.contains(it) }) continue
+            if (normalizedTraits.isNotEmpty() && !normalizedTraits.all { entry.traitKeys.contains(it) }) continue
             if (normalizedItems.isNotEmpty()) {
                 var allItemsMatch = true
                 for ((wantedKey, isComp) in normalizedItems) {
@@ -429,9 +576,29 @@ object OverlayArmySearchEngine {
                     (normalizedQuery.isNotEmpty() && entry.searchableNormBlob.contains(normalizedQuery))
                 if (!matchesText) continue
             }
-            result.add(entry.comp)
+            matchedEntries.add(entry)
         }
-        return result
+
+        val orderedEntries = when {
+            sortByTrait -> matchedEntries.sortedWith(
+                compareBy<IndexedOverlayArmy> {
+                    if (normalize(it.primaryTraitName) == "other") 1 else 0
+                }
+                    .thenBy { it.primaryTraitName.lowercase(Locale.US) }
+                    .thenByDescending { it.primaryTraitBreakpoint }
+                    .thenBy { tierSortOrder(it.comp.tier) }
+                    .thenBy { it.comp.avgPlacement }
+            )
+            normalizedTraits.isNotEmpty() -> matchedEntries.sortedWith(
+                compareByDescending<IndexedOverlayArmy> { entry ->
+                    normalizedTraits.sumOf { traitKey -> entry.traitBreakpointsByKey[traitKey] ?: 0 }
+                }
+                    .thenBy { tierSortOrder(it.comp.tier) }
+                    .thenBy { it.comp.avgPlacement }
+            )
+            else -> matchedEntries
+        }
+        return orderedEntries.map { it.comp }
     }
 
     fun extractChampionChoices(
@@ -565,19 +732,56 @@ object OverlayArmySearchEngine {
         return components + completed
     }
 
+    fun extractTraitChoices(
+        comps: List<MetaComp>
+    ): List<OverlayTraitChoice> {
+        if (comps.isEmpty()) return emptyList()
+        val countsByKey = LinkedHashMap<String, Int>()
+        val displayByKey = LinkedHashMap<String, String>()
+        val maxBreakpointByKey = LinkedHashMap<String, Int>()
+
+        comps.forEach { comp ->
+            val compTraits = extractCompTraitMap(comp)
+            compTraits.forEach { (key, pair) ->
+                val (displayName, breakpoint) = pair
+                displayByKey.putIfAbsent(key, displayName)
+                countsByKey[key] = (countsByKey[key] ?: 0) + 1
+                maxBreakpointByKey[key] = maxOf(maxBreakpointByKey[key] ?: 0, breakpoint)
+            }
+        }
+
+        return countsByKey.entries
+            .map { (key, count) ->
+                val name = displayByKey[key] ?: key
+                OverlayTraitChoice(
+                    name = name,
+                    compCount = count,
+                    maxBreakpoint = (maxBreakpointByKey[key] ?: 1).coerceAtLeast(1),
+                    normalizedKey = key,
+                    lowerName = name.lowercase(Locale.US)
+                )
+            }
+            .sortedWith(
+                compareByDescending<OverlayTraitChoice> { it.compCount }
+                    .thenBy { it.lowerName }
+            )
+    }
+
     /**
      * Filters [comps] to armies matching ALL [selectedChampions], ALL [selectedItems]
      * (supporting both exact completed items and base component recipe matching),
-     * and optional free-text [query] (matching title, carry, champions, items, or traits).
+     * ALL [selectedTraits], optional free-text [query], and optional [sortByTrait].
      */
     fun filterArmies(
         comps: List<MetaComp>,
         selectedChampions: Set<String>,
         selectedItems: Set<String>,
         query: String,
-        catalogItems: List<ItemTierEntry> = emptyList()
+        catalogItems: List<ItemTierEntry> = emptyList(),
+        selectedTraits: Set<String> = emptySet(),
+        sortByTrait: Boolean = false
     ): List<MetaComp> {
-        if (selectedChampions.isEmpty() && selectedItems.isEmpty() && query.isBlank()) {
+        if (selectedChampions.isEmpty() && selectedItems.isEmpty() && selectedTraits.isEmpty() && query.isBlank() && !sortByTrait) {
             return comps
         }
         val index = buildSearchIndex(comps, catalogItems)
@@ -586,7 +790,9 @@ object OverlayArmySearchEngine {
             tierFilter = null,
             selectedChampions = selectedChampions,
             selectedItems = selectedItems,
-            query = query
+            query = query,
+            selectedTraits = selectedTraits,
+            sortByTrait = sortByTrait
         )
     }
 
@@ -598,16 +804,20 @@ object OverlayArmySearchEngine {
 internal fun OverlayActiveArmyFiltersBar(
     selectedChampions: Set<String>,
     selectedItems: Set<String>,
+    selectedTraits: Set<String> = emptySet(),
+    sortByTrait: Boolean = false,
     finderQuery: String,
     matchedCount: Int,
     environment: TftEnvironment,
     onRemoveChampion: (String) -> Unit,
     onRemoveItem: (String) -> Unit,
+    onRemoveTrait: (String) -> Unit = {},
+    onClearSortByTrait: () -> Unit = {},
     onClearQuery: () -> Unit,
     onClearAll: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (selectedChampions.isEmpty() && selectedItems.isEmpty() && finderQuery.isBlank()) return
+    if (selectedChampions.isEmpty() && selectedItems.isEmpty() && selectedTraits.isEmpty() && !sortByTrait && finderQuery.isBlank()) return
 
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -638,6 +848,22 @@ internal fun OverlayActiveArmyFiltersBar(
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
+            if (sortByTrait) {
+                OverlayRemovableFilterChip(
+                    label = "Sort: Trait",
+                    accentColor = MythicViolet,
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Sort,
+                            contentDescription = null,
+                            tint = MythicViolet,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    },
+                    onRemove = onClearSortByTrait,
+                    testTag = "overlay_active_sort_trait_chip"
+                )
+            }
             if (finderQuery.isNotBlank()) {
                 OverlayRemovableFilterChip(
                     label = "\"$finderQuery\"",
@@ -652,6 +878,21 @@ internal fun OverlayActiveArmyFiltersBar(
                     },
                     onRemove = onClearQuery,
                     testTag = "overlay_active_query_chip"
+                )
+            }
+            selectedTraits.forEach { trait ->
+                OverlayRemovableFilterChip(
+                    label = trait,
+                    accentColor = MythicViolet,
+                    leadingContent = {
+                        TftTraitIcon(
+                            traitName = trait,
+                            environment = environment,
+                            size = 15.dp
+                        )
+                    },
+                    onRemove = { onRemoveTrait(trait) },
+                    testTag = "overlay_selected_trait_${OverlayArmySearchEngine.normalize(trait)}"
                 )
             }
             selectedChampions.forEach { champ ->
@@ -750,6 +991,7 @@ internal fun OverlayArmyFinderPanel(
     sessionState: OverlaySessionState,
     championChoices: List<OverlayChampionChoice>,
     itemChoices: List<OverlayItemChoice>,
+    traitChoices: List<OverlayTraitChoice> = emptyList(),
     matchedArmiesCount: Int,
     onSearchFocusChanged: (Boolean) -> Unit,
     onClosePanel: () -> Unit,
@@ -761,8 +1003,11 @@ internal fun OverlayArmyFinderPanel(
     val sessionQuery = sessionState.finderQuery
     val costFilter = sessionState.finderCostFilter
     val itemScope = sessionState.finderItemScope
+    val traitSortOrder = sessionState.finderTraitSort
+    val isSortedByTrait = sessionState.isSortedByTrait
     val selectedChampions = sessionState.selectedChampions
     val selectedItems = sessionState.selectedItems
+    val selectedTraits = sessionState.selectedTraits
 
     // Keep text input locally responsive at 60fps and debounce propagation into sessionState
     // so rapid typing never forces full overlay comp-list recomposition on every single keystroke.
@@ -815,6 +1060,22 @@ internal fun OverlayArmyFinderPanel(
         }
     }
 
+    val filteredTraits = remember(traitChoices, localQuery, traitSortOrder, activeTab) {
+        if (activeTab != OverlayFinderTab.TRAITS) return@remember emptyList()
+        val q = localQuery.trim().lowercase(Locale.US)
+        val normQ = if (q.isEmpty()) "" else OverlayArmySearchEngine.normalize(q)
+        val matching = traitChoices.filter { trait ->
+            q.isEmpty() || trait.lowerName.contains(q) ||
+                (normQ.isNotEmpty() && trait.normalizedKey.contains(normQ))
+        }
+        when (traitSortOrder) {
+            OverlayTraitSortOrder.POPULAR -> matching.sortedWith(
+                compareByDescending<OverlayTraitChoice> { it.compCount }.thenBy { it.lowerName }
+            )
+            OverlayTraitSortOrder.ALPHABETICAL -> matching.sortedBy { it.lowerName }
+        }
+    }
+
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = DeepSlate,
@@ -862,7 +1123,7 @@ internal fun OverlayArmyFinderPanel(
                         Box(modifier = Modifier.weight(1f)) {
                             if (localQuery.isEmpty()) {
                                 Text(
-                                    text = "Search champion, item, or comp…",
+                                    text = "Search champion, item, trait, or comp…",
                                     fontSize = 11.sp,
                                     color = Color(0xFF7D8DA6),
                                     maxLines = 1,
@@ -940,7 +1201,7 @@ internal fun OverlayArmyFinderPanel(
                 }
             }
 
-            // Tab switcher (Champions | Items) + sub-filters in one compact horizontal row
+            // Tab switcher (Champions | Items | Traits) + Sort by Trait toggle + sub-filters
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -964,38 +1225,71 @@ internal fun OverlayArmyFinderPanel(
                     onClick = { sessionState.selectFinderTab(OverlayFinderTab.ITEMS) },
                     testTag = "overlay_finder_tab_items"
                 )
+                OverlayFinderPill(
+                    label = if (selectedTraits.isNotEmpty()) "Traits (${selectedTraits.size})" else "Traits",
+                    selected = activeTab == OverlayFinderTab.TRAITS,
+                    accentColor = MythicViolet,
+                    icon = Icons.Default.AutoAwesome,
+                    onClick = { sessionState.selectFinderTab(OverlayFinderTab.TRAITS) },
+                    testTag = "overlay_finder_tab_traits"
+                )
+                OverlayFinderPill(
+                    label = if (isSortedByTrait) "Sorted: Trait" else "Sort by Trait",
+                    selected = isSortedByTrait,
+                    accentColor = MythicViolet,
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    onClick = { sessionState.toggleSortByTrait() },
+                    testTag = "overlay_finder_sort_by_trait_toggle"
+                )
 
                 Spacer(Modifier.width(4.dp))
 
-                if (activeTab == OverlayFinderTab.CHAMPIONS) {
-                    listOf(null to "All", 1 to "1g", 2 to "2g", 3 to "3g", 4 to "4g", 5 to "5g+").forEach { (cost, label) ->
-                        OverlayFinderPill(
-                            label = label,
-                            selected = costFilter == cost,
-                            accentColor = Color(0xFFB8C7DC),
-                            onClick = {
-                                if (cost == null) {
-                                    if (costFilter != null) sessionState.selectFinderCostFilter(costFilter)
-                                } else {
-                                    sessionState.selectFinderCostFilter(cost)
-                                }
-                            },
-                            testTag = "overlay_finder_cost_${cost ?: "all"}"
-                        )
+                when (activeTab) {
+                    OverlayFinderTab.CHAMPIONS -> {
+                        listOf(null to "All", 1 to "1g", 2 to "2g", 3 to "3g", 4 to "4g", 5 to "5g+").forEach { (cost, label) ->
+                            OverlayFinderPill(
+                                label = label,
+                                selected = costFilter == cost,
+                                accentColor = Color(0xFFB8C7DC),
+                                onClick = {
+                                    if (cost == null) {
+                                        if (costFilter != null) sessionState.selectFinderCostFilter(costFilter)
+                                    } else {
+                                        sessionState.selectFinderCostFilter(cost)
+                                    }
+                                },
+                                testTag = "overlay_finder_cost_${cost ?: "all"}"
+                            )
+                        }
                     }
-                } else {
-                    listOf(
-                        OverlayItemFilterScope.ALL to "All",
-                        OverlayItemFilterScope.COMPONENTS to "Components",
-                        OverlayItemFilterScope.COMPLETED to "Completed"
-                    ).forEach { (scope, label) ->
-                        OverlayFinderPill(
-                            label = label,
-                            selected = itemScope == scope,
-                            accentColor = ArcaneCyan,
-                            onClick = { sessionState.selectFinderItemScope(scope) },
-                            testTag = "overlay_finder_item_scope_${scope.name.lowercase(Locale.US)}"
-                        )
+                    OverlayFinderTab.ITEMS -> {
+                        listOf(
+                            OverlayItemFilterScope.ALL to "All",
+                            OverlayItemFilterScope.COMPONENTS to "Components",
+                            OverlayItemFilterScope.COMPLETED to "Completed"
+                        ).forEach { (scope, label) ->
+                            OverlayFinderPill(
+                                label = label,
+                                selected = itemScope == scope,
+                                accentColor = ArcaneCyan,
+                                onClick = { sessionState.selectFinderItemScope(scope) },
+                                testTag = "overlay_finder_item_scope_${scope.name.lowercase(Locale.US)}"
+                            )
+                        }
+                    }
+                    OverlayFinderTab.TRAITS -> {
+                        listOf(
+                            OverlayTraitSortOrder.POPULAR to "Popular",
+                            OverlayTraitSortOrder.ALPHABETICAL to "A–Z"
+                        ).forEach { (order, label) ->
+                            OverlayFinderPill(
+                                label = label,
+                                selected = traitSortOrder == order,
+                                accentColor = MythicViolet,
+                                onClick = { sessionState.selectFinderTraitSort(order) },
+                                testTag = "overlay_finder_trait_sort_${order.name.lowercase(Locale.US)}"
+                            )
+                        }
                     }
                 }
             }
@@ -1079,7 +1373,7 @@ internal fun OverlayArmyFinderPanel(
                         }
                     }
                 }
-            } else {
+            } else if (activeTab == OverlayFinderTab.ITEMS) {
                 if (filteredItems.isEmpty()) {
                     Text(
                         text = "No ${environment.label} items match that filter.",
@@ -1147,6 +1441,81 @@ internal fun OverlayArmyFinderPanel(
                                             imageVector = Icons.Default.Check,
                                             contentDescription = null,
                                             tint = accent,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (filteredTraits.isEmpty()) {
+                    Text(
+                        text = "No ${environment.label} traits match that filter.",
+                        fontSize = 10.sp,
+                        color = Color(0xFF93A1B8),
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 114.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 140.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        items(
+                            items = filteredTraits,
+                            key = { "t_${it.normalizedKey}" },
+                            contentType = { "overlay_trait_pick" }
+                        ) { choice ->
+                            val isSelected = selectedTraits.contains(choice.name)
+                            Surface(
+                                onClick = { sessionState.toggleSelectedTrait(choice.name) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) MythicViolet.copy(alpha = 0.22f) else ObsidianVoid,
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.3.dp else 1.dp,
+                                    color = if (isSelected) MythicViolet else SlateElevated
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(30.dp)
+                                    .testTag("overlay_pick_trait_${choice.normalizedKey}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    TftTraitIcon(
+                                        traitName = choice.name,
+                                        environment = environment,
+                                        size = 18.dp
+                                    )
+                                    Text(
+                                        text = choice.name,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) MythicViolet else Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "${choice.compCount}",
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isSelected) MythicViolet else Color(0xFF7F91AB)
+                                    )
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = MythicViolet,
                                             modifier = Modifier.size(11.dp)
                                         )
                                     }

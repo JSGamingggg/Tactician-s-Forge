@@ -14,13 +14,24 @@ enum class OverlayBrowseMode {
 
 enum class OverlayFinderTab {
     CHAMPIONS,
-    ITEMS
+    ITEMS,
+    TRAITS
 }
 
 enum class OverlayItemFilterScope {
     ALL,
     COMPONENTS,
     COMPLETED
+}
+
+enum class OverlayTraitSortOrder {
+    POPULAR,
+    ALPHABETICAL
+}
+
+enum class OverlayArmySortMode {
+    TIER,
+    TRAIT
 }
 
 /**
@@ -81,20 +92,45 @@ class OverlaySessionState {
     var finderItemScope by mutableStateOf(OverlayItemFilterScope.ALL)
         private set
 
+    var finderTraitSort by mutableStateOf(OverlayTraitSortOrder.POPULAR)
+        private set
+
+    var armySortMode by mutableStateOf(OverlayArmySortMode.TIER)
+        private set
+
+    private var collapsedTraitsByScope by mutableStateOf<Map<Pair<OverlayBrowseMode, TftEnvironment>, Set<String>>>(
+        emptyMap()
+    )
+
     var selectedChampions by mutableStateOf<Set<String>>(emptySet())
         private set
 
     var selectedItems by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    var selectedTraits by mutableStateOf<Set<String>>(emptySet())
+        private set
+
     val expandedTiers: Set<TierRank>
         get() = expandedTiersByScope[browseMode to envFilter].orEmpty()
 
+    val collapsedTraits: Set<String>
+        get() = collapsedTraitsByScope[browseMode to envFilter].orEmpty()
+
+    val isSortedByTrait: Boolean
+        get() = armySortMode == OverlayArmySortMode.TRAIT
+
     val activeArmyFilterCount: Int
-        get() = selectedChampions.size + selectedItems.size + if (finderQuery.isNotBlank()) 1 else 0
+        get() = selectedChampions.size +
+            selectedItems.size +
+            selectedTraits.size +
+            if (finderQuery.isNotBlank()) 1 else 0
 
     val hasActiveArmyFilters: Boolean
-        get() = selectedChampions.isNotEmpty() || selectedItems.isNotEmpty() || finderQuery.isNotBlank()
+        get() = selectedChampions.isNotEmpty() ||
+            selectedItems.isNotEmpty() ||
+            selectedTraits.isNotEmpty() ||
+            finderQuery.isNotBlank()
 
     fun selectBrowseMode(mode: OverlayBrowseMode) {
         if (browseMode != mode) {
@@ -111,9 +147,10 @@ class OverlaySessionState {
             envFilter = env
             selectedCompId = null
             inspectedChampion = null
-            // Reset set-specific champion & item selections when switching LIVE <-> PBE
+            // Reset set-specific champion, item & trait selections when switching LIVE <-> PBE
             selectedChampions = emptySet()
             selectedItems = emptySet()
+            selectedTraits = emptySet()
             finderQuery = ""
             listScrollIndex = 0
             listScrollOffset = 0
@@ -172,6 +209,40 @@ class OverlaySessionState {
         finderItemScope = scope
     }
 
+    fun selectFinderTraitSort(order: OverlayTraitSortOrder) {
+        finderTraitSort = order
+    }
+
+    fun selectArmySortMode(mode: OverlayArmySortMode) {
+        if (armySortMode != mode) {
+            armySortMode = mode
+            listScrollIndex = 0
+            listScrollOffset = 0
+        }
+    }
+
+    fun toggleSortByTrait() {
+        selectArmySortMode(
+            if (armySortMode == OverlayArmySortMode.TRAIT) {
+                OverlayArmySortMode.TIER
+            } else {
+                OverlayArmySortMode.TRAIT
+            }
+        )
+    }
+
+    fun toggleTraitExpanded(traitKey: String) {
+        val scope = browseMode to envFilter
+        val current = collapsedTraitsByScope[scope].orEmpty()
+        val updated = if (current.contains(traitKey)) current - traitKey else current + traitKey
+        collapsedTraitsByScope = collapsedTraitsByScope + (scope to updated)
+    }
+
+    fun setCollapsedTraits(traitKeys: Set<String>) {
+        val scope = browseMode to envFilter
+        collapsedTraitsByScope = collapsedTraitsByScope + (scope to traitKeys)
+    }
+
     fun toggleSelectedChampion(championName: String) {
         selectedChampions = if (selectedChampions.contains(championName)) {
             selectedChampions - championName
@@ -192,11 +263,23 @@ class OverlaySessionState {
         listScrollOffset = 0
     }
 
+    fun toggleSelectedTrait(traitName: String) {
+        selectedTraits = if (selectedTraits.contains(traitName)) {
+            selectedTraits - traitName
+        } else {
+            selectedTraits + traitName
+        }
+        listScrollIndex = 0
+        listScrollOffset = 0
+    }
+
     fun clearArmyFilters() {
         selectedChampions = emptySet()
         selectedItems = emptySet()
+        selectedTraits = emptySet()
         finderQuery = ""
         finderCostFilter = null
+        armySortMode = OverlayArmySortMode.TIER
         listScrollIndex = 0
         listScrollOffset = 0
     }
@@ -214,6 +297,7 @@ class OverlaySessionState {
             envFilter = environment
             selectedChampions = emptySet()
             selectedItems = emptySet()
+            selectedTraits = emptySet()
             finderQuery = ""
         }
         selectedCompId = compId
@@ -257,7 +341,11 @@ class OverlaySessionState {
         finderQuery = ""
         finderCostFilter = null
         finderItemScope = OverlayItemFilterScope.ALL
+        finderTraitSort = OverlayTraitSortOrder.POPULAR
+        armySortMode = OverlayArmySortMode.TIER
+        collapsedTraitsByScope = emptyMap()
         selectedChampions = emptySet()
         selectedItems = emptySet()
+        selectedTraits = emptySet()
     }
 }

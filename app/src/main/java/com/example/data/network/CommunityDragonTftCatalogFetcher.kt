@@ -72,7 +72,9 @@ data class CDragonSetCatalogSnapshot(
     val augmentIcons: Map<String, String>,
     val augmentDescriptions: Map<String, String>,
     val fetchedFromNetwork: Boolean,
-    val notModified: Boolean = false
+    val notModified: Boolean = false,
+    val hasAuthoritativeSetAugmentList: Boolean = false,
+    val hasAuthoritativeSetItemList: Boolean = false
 )
 
 /**
@@ -268,6 +270,32 @@ class CommunityDragonTftCatalogFetcher(
                 }
             }
 
+            // Authoritative per-set allowlists published inside setData[i] (if present in Riot en_us.json)
+            val setActiveAugmentIds = HashSet<String>()
+            setObj.optJSONArray("augments")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val id = arr.optString(i).trim()
+                    if (id.isNotBlank()) setActiveAugmentIds.add(id.lowercase(Locale.US))
+                }
+            }
+            val setActiveItemIds = HashSet<String>()
+            setObj.optJSONArray("items")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val id = arr.optString(i).trim()
+                    if (id.isNotBlank()) setActiveItemIds.add(id.lowercase(Locale.US))
+                }
+            }
+
+            // Build complete set of active trait keys from this set's traits AND champions
+            val activeTraitNorms = HashSet<String>(seenTraits).apply {
+                champRecords.forEach { c ->
+                    c.traits.forEach { t ->
+                        val n = normKey(t)
+                        if (n.length >= 2) add(n)
+                    }
+                }
+            }
+
             // Build lookup for item apiName -> human name so recipes resolve cleanly
             val allItemsArr = root.optJSONArray("items")
             val itemNameByApi = HashMap<String, String>(512)
@@ -294,6 +322,8 @@ class CommunityDragonTftCatalogFetcher(
 
             val currentSetPrefix = "TFT${setNumber}_"
             val currentDaPrefix = "DA_${setNumber}_"
+            val hasAuthoritativeAugAllowlist = setActiveAugmentIds.size >= 15
+            val hasAuthoritativeItemAllowlist = setActiveItemIds.size >= 15
 
             if (allItemsArr != null) {
                 for (i in 0 until allItemsArr.length()) {
@@ -304,24 +334,51 @@ class CommunityDragonTftCatalogFetcher(
                     if (apiName.isBlank() || rawName.isBlank()) continue
                     if (isIgnoredItemOrAugment(apiName, rawName, iconPath)) continue
 
-                    val isAugment = apiName.contains("Augment", ignoreCase = true) ||
+                    val apiLower = apiName.lowercase(Locale.US)
+                    val inSetAugAllowlist = setActiveAugmentIds.contains(apiLower)
+                    val inSetItemAllowlist = setActiveItemIds.contains(apiLower)
+
+                    val isAugment = inSetAugAllowlist ||
+                        apiName.contains("Augment", ignoreCase = true) ||
                         iconPath.contains("/augments/", ignoreCase = true) ||
-                        apiName.startsWith("DA_${setNumber}_", ignoreCase = true) ||
-                        (apiName.startsWith("DA_", ignoreCase = true) && !apiName.contains("_Item_", ignoreCase = true))
+                        (apiName.startsWith("DA_", ignoreCase = true) && !apiName.contains("_Item_", ignoreCase = true) && !apiName.contains("Emblem", ignoreCase = true))
 
-                    val setMatch = SET_PREFIX_NUMBER_REGEX.find(apiName)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                    val isCurrentSet = apiName.startsWith(currentSetPrefix, ignoreCase = true) ||
+                    val setMatch = extractExplicitSetNumber(apiName)
+                    val isCurrentSet = inSetAugAllowlist ||
+                        inSetItemAllowlist ||
+                        apiName.startsWith(currentSetPrefix, ignoreCase = true) ||
                         apiName.startsWith(currentDaPrefix, ignoreCase = true) ||
-                        (setNumber == 19 && apiName.startsWith("DA_", ignoreCase = true) && setMatch == null) ||
                         setMatch == setNumber
-                    val isEvergreen = setMatch == null ||
-                        apiName.startsWith("TFT_Item_", ignoreCase = true) ||
-                        apiName.startsWith("TFT_Augment_", ignoreCase = true) ||
-                        apiName.startsWith("TFT5_Item_", ignoreCase = true) ||
-                        apiName.startsWith("TFT9_Item_", ignoreCase = true) ||
-                        apiName.startsWith("TFT4_Item_", ignoreCase = true)
 
-                    if (!isCurrentSet && !isEvergreen) continue
+                    val isEvergreenCoreItem = !isAugment && (
+                        apiName.startsWith("TFT_Item_", ignoreCase = true) ||
+                            apiName.startsWith("TFT4_Item_Ornn", ignoreCase = true) ||
+                            (apiName.startsWith("TFT5_Item_", ignoreCase = true) && !apiName.contains("Emblem", ignoreCase = true)) ||
+                            apiName.startsWith("TFT9_Item_Ornn", ignoreCase = true) ||
+                            apiName.startsWith("TFT9_Item_Support", ignoreCase = true) ||
+                            apiName.startsWith("TFT9_Item_Crown", ignoreCase = true)
+                        )
+
+                    if (isAugment) {
+                        if (hasAuthoritativeAugAllowlist) {
+                            if (!inSetAugAllowlist && setMatch != setNumber) continue
+                        } else {
+                            // Never allow augments tagged with another Set number (e.g. DA_18_*, TFT18_*)
+                            if (setMatch != null && setMatch != setNumber) continue
+                            val isEvergreenAug = setMatch == null && (
+                                apiName.startsWith("TFT_Augment_", ignoreCase = true) ||
+                                    apiName.startsWith("DA_", ignoreCase = true)
+                                )
+                            if (!isCurrentSet && !isEvergreenAug) continue
+                        }
+                    } else {
+                        if (hasAuthoritativeItemAllowlist) {
+                            if (!inSetItemAllowlist && setMatch != setNumber && !isEvergreenCoreItem) continue
+                        } else {
+                            if (setMatch != null && setMatch != setNumber && !isEvergreenCoreItem) continue
+                            if (!isCurrentSet && !isEvergreenCoreItem && setMatch != null) continue
+                        }
+                    }
 
                     val cleanName = formatRiotAssetLabel(rawName)
                     if (cleanName.isBlank() || cleanName.contains("null", ignoreCase = true)) continue
@@ -336,6 +393,10 @@ class CommunityDragonTftCatalogFetcher(
                     val resolvedDesc = substituteTemplateVariables(obj.optString("desc"), effectsObj)
 
                     if (isAugment) {
+                        // Drop any trait/emblem augment referencing a trait not active in this set
+                        if (!inSetAugAllowlist && isForeignTraitAugment(apiName, cleanName, resolvedDesc, activeTraitNorms)) {
+                            continue
+                        }
                         if (!seenAugs.add(norm) && !isCurrentSet) continue
                         val rarity = inferAugmentRarity(apiName, cleanName, iconPath)
                         augRecords.add(
@@ -356,9 +417,15 @@ class CommunityDragonTftCatalogFetcher(
                             augDescs[cleanName] = resolvedDesc
                         }
                     } else {
-                        // Skip retired-set emblems that don't belong to the current set
-                        if (cleanName.contains("Emblem", ignoreCase = true) && !isCurrentSet && setMatch != null) {
-                            continue
+                        // Strictly reject retired-set emblems that don't belong to this set's active traits
+                        if (cleanName.contains("Emblem", ignoreCase = true)) {
+                            if (!inSetItemAllowlist && setMatch != null && setMatch != setNumber) continue
+                            if (!inSetItemAllowlist && activeTraitNorms.size >= 6) {
+                                val emblemTrait = extractEmblemTraitName(cleanName)
+                                if (emblemTrait != null && !activeTraitNorms.contains(normKey(emblemTrait))) {
+                                    continue
+                                }
+                            }
                         }
                         if (!seenItems.add(norm) && !isCurrentSet) continue
                         val compArr = obj.optJSONArray("composition")
@@ -415,7 +482,9 @@ class CommunityDragonTftCatalogFetcher(
                 augmentIcons = augIcons,
                 augmentDescriptions = augDescs,
                 fetchedFromNetwork = true,
-                notModified = false
+                notModified = false,
+                hasAuthoritativeSetAugmentList = hasAuthoritativeAugAllowlist,
+                hasAuthoritativeSetItemList = hasAuthoritativeItemAllowlist
             )
         }.getOrNull()
     }
@@ -678,6 +747,56 @@ class CommunityDragonTftCatalogFetcher(
         return "https://raw.communitydragon.org/$branch/game/$normalized"
     }
 
+    private fun extractExplicitSetNumber(apiName: String): Int? {
+        val m = SET_PREFIX_NUMBER_REGEX.find(apiName) ?: SET_EMBEDDED_NUMBER_REGEX.find(apiName)
+        return m?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 1..99 }
+    }
+
+    private fun extractEmblemTraitName(cleanName: String): String? {
+        val m = EMBLEM_TRAIT_REGEX.find(cleanName.trim()) ?: return null
+        val trait = m.groupValues[1].trim()
+        if (trait.length < 3) return null
+        val low = trait.lowercase(Locale.US)
+        if (low in NON_TRAIT_PREFIX_WORDS) return null
+        return trait
+    }
+
+    private fun isForeignTraitAugment(
+        apiName: String,
+        cleanName: String,
+        description: String,
+        activeTraitNorms: Set<String>
+    ): Boolean {
+        if (activeTraitNorms.size < 6) return false
+        // 1. Direct `<Trait> Crest/Crown/Heart/Soul/Emblem` name check
+        val nameMatch = TRAIT_AUGMENT_NAME_REGEX.find(cleanName.trim())
+        if (nameMatch != null) {
+            val trait = nameMatch.groupValues[1].trim()
+            val low = trait.lowercase(Locale.US)
+            if (trait.length >= 3 && low !in NON_TRAIT_PREFIX_WORDS && !activeTraitNorms.contains(normKey(trait))) {
+                return true
+            }
+        }
+        // 2. API name pattern like `DA_BlackthornTraitAugment`
+        val apiTraitMatch = API_TRAIT_AUGMENT_REGEX.find(apiName)
+        if (apiTraitMatch != null) {
+            val apiTrait = apiTraitMatch.groupValues[1].trim()
+            if (apiTrait.length >= 3 && !activeTraitNorms.contains(normKey(apiTrait))) {
+                return true
+            }
+        }
+        // 3. Description pattern like `Gain a Flora Fatalis Emblem`
+        val descEmblemMatch = DESC_EMBLEM_REGEX.find(description)
+        if (descEmblemMatch != null) {
+            val trait = descEmblemMatch.groupValues[1].trim()
+            val low = trait.lowercase(Locale.US)
+            if (trait.length >= 3 && low !in NON_TRAIT_PREFIX_WORDS && !activeTraitNorms.contains(normKey(trait))) {
+                return true
+            }
+        }
+        return false
+    }
+
     private fun normKey(raw: String): String =
         raw.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
 
@@ -686,7 +805,17 @@ class CommunityDragonTftCatalogFetcher(
         private val cacheByEnv = ConcurrentHashMap<TftEnvironment, CachedHttpEntry>()
         private val REGEX_TEX_OR_DDS_EXT = Regex("""\.(?:tex|dds)$""", RegexOption.IGNORE_CASE)
         private val TEMPLATE_TOKEN_REGEX = Regex("""@([^@]+)@""")
-        private val SET_PREFIX_NUMBER_REGEX = Regex("""^(?:TFT|DA_)(\d{1,2})_""", RegexOption.IGNORE_CASE)
+        private val SET_PREFIX_NUMBER_REGEX = Regex("""^(?:TFTSet|TFT_Set|TFT|DA_|Set)(\d{1,2})_""", RegexOption.IGNORE_CASE)
+        private val SET_EMBEDDED_NUMBER_REGEX = Regex("""(?:_|^)(?:TFTSet|TFT_Set|Set|DA_)(\d{1,2})(?:_|$)""", RegexOption.IGNORE_CASE)
+        private val EMBLEM_TRAIT_REGEX = Regex("""^([A-Za-z0-9'&/\-\s]+?)\s+Emblem$""", RegexOption.IGNORE_CASE)
+        private val TRAIT_AUGMENT_NAME_REGEX = Regex("""^([A-Za-z0-9'&/\-\s]+?)\s+(?:Crest|Crown|Heart|Soul|Emblem)$""", RegexOption.IGNORE_CASE)
+        private val API_TRAIT_AUGMENT_REGEX = Regex("""(?:^|_)(?:DA_|TFT_)?([A-Za-z]+)TraitAugment""", RegexOption.IGNORE_CASE)
+        private val DESC_EMBLEM_REGEX = Regex("""\bGain\s+an?\s+([A-Z][A-Za-z0-9'&/\-]+(?:\s+[A-Z][A-Za-z0-9'&/\-]+)?)\s+Emblem\b""")
+        private val NON_TRAIT_PREFIX_WORDS = setOf(
+            "tactician's", "tacticians", "cursed", "radiant", "random", "class",
+            "trait", "elusive", "golden", "silver", "prismatic", "spatula",
+            "frying pan", "item", "support", "artifact", "void", "the", "a", "an"
+        )
         private val NON_PLAYABLE_REGEX = Regex(
             """(?:dummy|prop|minion|summon|training|chest|turret|herald|carousel|portal|crystal|lifeblossom|stonebark|targetdummy)""",
             RegexOption.IGNORE_CASE

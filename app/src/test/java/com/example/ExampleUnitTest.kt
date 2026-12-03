@@ -1111,6 +1111,66 @@ class ExampleUnitTest {
         assertEquals(3 to 0, swapped.first { it.unitName == "Renekton" }.let { it.row to it.col })
         assertEquals(0 to 2, swapped.first { it.unitName == "Ashe" }.let { it.row to it.col })
     }
+
+    @Test
+    fun strictCurrentSetIsolationPurgesConsumingFloraAndOldSetEntriesOnRegularSync() {
+        val activeSet19Champs = listOf(
+            ChampionTierEntry("live_sona", "Sona", 7, TierRank.S, TftEnvironment.LIVE, listOf("Composer", "Prodigy"), "Carry", 3.5, 65.0, emptyList(), emptyList()),
+            ChampionTierEntry("live_ahri", "Ahri", 4, TierRank.S, TftEnvironment.LIVE, listOf("KDA", "Arcanist"), "Carry", 3.7, 61.0, emptyList(), emptyList()),
+            ChampionTierEntry("live_ashe", "Ashe", 4, TierRank.S, TftEnvironment.LIVE, listOf("Beach Pop", "Swiftstriker"), "Carry", 3.8, 59.0, emptyList(), emptyList()),
+            ChampionTierEntry("live_renekton", "Renekton", 4, TierRank.A, TftEnvironment.LIVE, listOf("Beach Pop", "Juggernaut"), "Tank", 3.9, 57.0, emptyList(), emptyList()),
+            ChampionTierEntry("live_jinx", "Jinx", 4, TierRank.A, TftEnvironment.LIVE, listOf("Ionic Spark", "Trickshot"), "Carry", 4.0, 55.0, emptyList(), emptyList()),
+            ChampionTierEntry("live_taric", "Taric", 4, TierRank.A, TftEnvironment.LIVE, listOf("Disco", "Bodyguard"), "Tank", 4.0, 54.0, emptyList(), emptyList()),
+            ChampionTierEntry("live_akali", "Akali", 4, TierRank.A, TftEnvironment.LIVE, listOf("True Damage", "Slayer"), "Fighter", 4.1, 53.0, emptyList(), emptyList())
+        )
+        val staleOldTraits = listOf(
+            com.example.data.model.TraitTierEntry("live_trait_florafatalis", "Flora Fatalis", TierRank.S, TftEnvironment.LIVE, listOf(2, 4), "Old Set 18 trait", emptyList(), emptyList(), 3.9, 58.0),
+            com.example.data.model.TraitTierEntry("live_trait_elderwood", "Elderwood", TierRank.A, TftEnvironment.LIVE, listOf(3, 5), "Old Set 18 trait", emptyList(), emptyList(), 4.1, 54.0)
+        )
+        val mixedItems = listOf(
+            ItemTierEntry("live_item_guinsoo", "Guinsoo's Rageblade", TierRank.S, TftEnvironment.LIVE, ItemCategory.ATTACK_SPEED, emptyList(), "+15% AS", 3.8, 59.0, emptyList()),
+            ItemTierEntry("live_item_kda_emblem", "KDA Emblem", TierRank.A, TftEnvironment.LIVE, ItemCategory.AP, emptyList(), "Holder gains the KDA trait.", 3.9, 57.0, emptyList()),
+            ItemTierEntry("live_item_elderwood_emblem", "Elderwood Emblem", TierRank.A, TftEnvironment.LIVE, ItemCategory.TANK, emptyList(), "Holder gains the Elderwood trait.", 4.0, 56.0, emptyList()),
+            ItemTierEntry("live_item_da_18_emblem", "Riftbeast Emblem", TierRank.B, TftEnvironment.LIVE, ItemCategory.FIGHTER, emptyList(), "Holder gains the Riftbeast trait.", 4.2, 52.0, emptyList())
+        )
+        val mixedAugments = listOf(
+            AugmentTierEntry("live_aug_da_18_florafatalisaugment", "Consuming Flora", TierRank.S, AugmentTier.GOLD, TftEnvironment.LIVE, "Trait / Emblem", 3.8, 60.0, "Gain a Flora Fatalis emblem.", emptyList()),
+            AugmentTierEntry("live_aug_da_blackthorntraitaugment", "Item Extraction", TierRank.A, AugmentTier.GOLD, TftEnvironment.LIVE, "Combat / Items", 4.0, 56.0, "The first 3 times you sacrifice a champion in the Blackthorn hex, gain a component.", emptyList()),
+            AugmentTierEntry("live_aug_blossom_crown", "Blossom Crown", TierRank.S, AugmentTier.PRISMATIC, TftEnvironment.LIVE, "Trait / Emblem", 3.7, 62.0, "Gain a Blossom Emblem and a Shen.", emptyList()),
+            AugmentTierEntry("live_aug_prismatic_ticket", "Prismatic Ticket", TierRank.S, AugmentTier.PRISMATIC, TftEnvironment.LIVE, "Economy / XP", 3.6, 64.0, "Each time your shop is rerolled, 45% chance for a free reroll.", emptyList()),
+            AugmentTierEntry("live_aug_kda_crest", "KDA Crest", TierRank.A, AugmentTier.GOLD, TftEnvironment.LIVE, "Trait / Emblem", 3.9, 58.0, "Gain a KDA Emblem and an Ahri.", emptyList())
+        )
+
+        // Same-set sync (previousSetNumber == 19, liveSetNumber == 19) MUST still automatically purge all Set 18 entries!
+        val refreshed = MetaCatalogSyncHelper.refreshLiveCatalog(
+            existingChampions = activeSet19Champs,
+            existingItems = mixedItems,
+            existingAugments = mixedAugments,
+            liveComps = emptyList(),
+            liveSetNumber = 19,
+            ddragonChampJson = null,
+            ddragonItemJson = null,
+            ddragonAugmentJson = null,
+            academyTiers = null,
+            previousSetNumber = 19,
+            existingTraits = staleOldTraits
+        )
+
+        // Retired Set 18 traits, emblems, and augments purged automatically
+        assertFalse(refreshed.traits.any { it.name == "Flora Fatalis" || it.name == "Elderwood" })
+        assertTrue(refreshed.traits.any { it.name == "Beach Pop" })
+        assertTrue(refreshed.traits.any { it.name == "KDA" })
+
+        assertFalse(refreshed.items.any { it.name == "Elderwood Emblem" || it.name == "Riftbeast Emblem" })
+        assertTrue(refreshed.items.any { it.name == "Guinsoo's Rageblade" })
+        assertTrue(refreshed.items.any { it.name == "KDA Emblem" })
+
+        assertFalse(refreshed.augments.any { it.name == "Consuming Flora" })
+        assertFalse(refreshed.augments.any { it.name == "Item Extraction" })
+        assertFalse(refreshed.augments.any { it.name == "Blossom Crown" })
+        assertTrue(refreshed.augments.any { it.name == "Prismatic Ticket" })
+        assertTrue(refreshed.augments.any { it.name == "KDA Crest" })
+    }
 }
 
 

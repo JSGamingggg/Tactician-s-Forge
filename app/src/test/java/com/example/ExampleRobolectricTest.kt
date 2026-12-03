@@ -101,12 +101,14 @@ class ExampleRobolectricTest {
         assertTrue(seeded.pbeTraitIcons.size >= 40)
         assertTrue(seeded.liveItems.size >= 80)
         assertTrue(seeded.liveItems.all { it.statsSummary.isNotBlank() })
-        assertTrue(seeded.liveAugments.size >= 240)
+        assertTrue(seeded.liveAugments.size >= 200)
         assertTrue(seeded.liveAugments.all { it.description.isNotBlank() })
+        assertFalse(seeded.liveAugments.any { it.name.equals("Consuming Flora", ignoreCase = true) || it.id.contains("da_18_", ignoreCase = true) })
         assertTrue(seeded.pbeItems.size >= 80)
         assertTrue(seeded.pbeItems.all { it.environment == TftEnvironment.PBE && it.statsSummary.isNotBlank() })
-        assertTrue(seeded.pbeAugments.size >= 240)
+        assertTrue(seeded.pbeAugments.size >= 200)
         assertTrue(seeded.pbeAugments.all { it.environment == TftEnvironment.PBE && it.description.isNotBlank() })
+        assertFalse(seeded.pbeAugments.any { it.name.equals("Consuming Flora", ignoreCase = true) || it.id.contains("da_18_", ignoreCase = true) })
         assertTrue(seeded.pbeItemIcons.size >= 80)
 
         val ninjaLive = sampleTftAcademyComp("tftninja_live_ahri", "Elderwood Ahri", TftEnvironment.LIVE)
@@ -1084,9 +1086,9 @@ class ExampleRobolectricTest {
         assertEquals(94, reloaded.liveChampions.size)
         assertEquals(94, reloaded.pbeChampions.size)
         assertTrue(reloaded.liveItems.size >= 80)
-        assertTrue(reloaded.liveAugments.size >= 240)
+        assertTrue(reloaded.liveAugments.size >= 200)
         assertTrue(reloaded.pbeItems.size >= 80)
-        assertTrue(reloaded.pbeAugments.size >= 240)
+        assertTrue(reloaded.pbeAugments.size >= 200)
         assertEquals(
             "https://sunderarmor.com/characters/Skin/19/Jinx.png",
             com.example.ui.components.TftAssetIconResolver.resolveChampionIconUrl("Jinx", TftEnvironment.PBE)
@@ -5506,6 +5508,87 @@ class ExampleRobolectricTest {
         assertTrue(beachPartyAug.description.contains("6"))
         assertEquals(com.example.data.model.DeltaType.ADJUST, beachPartyAug.patchDelta)
         assertTrue(beachPartyAug.avgPlacement < 4.0)
+    }
+
+    @Test
+    fun seededBundlesAndCDragonParserStrictlyExcludeSet18AugmentsAndForeignEmblems() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = OfflineMetaCacheStore(context)
+        val seeded = store.readOrSeedBundle()
+
+        val bannedSet18Names = setOf(
+            "consuming flora",
+            "blossom's call",
+            "coven acolyte",
+            "dark ritual",
+            "embiggen",
+            "flame on",
+            "item extraction",
+            "jungle pathing",
+            "nature's shelter",
+            "omega riftbeast",
+            "small furry friend",
+            "sun and moon",
+            "unrivaled",
+            "wisp rebate",
+            "elderwood crest",
+            "blossom crown",
+            "ascendant emblem",
+            "nightshade crest"
+        )
+        (seeded.liveAugments + seeded.pbeAugments).forEach { aug ->
+            assertFalse(
+                "Retired Set 18 augment leaked into ${aug.environment}: ${aug.name} (${aug.id})",
+                aug.name.lowercase() in bannedSet18Names || aug.id.contains("da_18_", ignoreCase = true)
+            )
+        }
+        (seeded.liveTraits + seeded.pbeTraits).forEach { trait ->
+            assertFalse(
+                "Retired Set 18 trait leaked into ${trait.environment}: ${trait.name}",
+                trait.name.lowercase() in setOf("flora fatalis", "elderwood", "blossom", "riftbeast", "sprykin", "blackthorn", "coven")
+            )
+        }
+
+        // Verify CommunityDragon parser rejects DA_18_*, DA_BlackthornTraitAugment, and foreign emblems while keeping current-set items/augments
+        val champsJson = (1..20).joinToString(",") { idx ->
+            """{"apiName":"TFT19_Champ$idx","name":"Champ$idx","cost":${(idx % 5) + 1},"traits":["Beach Pop","KDA","Arcanist","Juggernaut","Slayer","Composer"],"ability":{"name":"Skill","desc":"Deals 100 damage."}}"""
+        }
+        val traitsJson = listOf("Beach Pop", "KDA", "Arcanist", "Juggernaut", "Slayer", "Composer").joinToString(",") { t ->
+            """{"apiName":"TFT19_${t.replace(" ", "")}","name":"$t","desc":"Synergy bonus.","effects":[{"minUnits":2}]}"""
+        }
+        val cdragonRaw = """
+            {
+              "setData": [
+                {
+                  "number": 19,
+                  "name": "Prismatic Tour",
+                  "mutator": "TFTSet19",
+                  "champions": [$champsJson],
+                  "traits": [$traitsJson]
+                }
+              ],
+              "items": [
+                {"apiName":"DA_18_FloraFatalisAugment","name":"Consuming Flora","desc":"Gain a Flora Fatalis emblem.","icon":"assets/augments/flora.png"},
+                {"apiName":"DA_BlackthornTraitAugment","name":"Item Extraction","desc":"Blackthorn hex augment.","icon":"assets/augments/blackthorn.png"},
+                {"apiName":"TFT18_Item_ElderwoodEmblem","name":"Elderwood Emblem","desc":"Gain Elderwood trait.","icon":"assets/items/elderwood.png"},
+                {"apiName":"TFT_Item_BlossomEmblem","name":"Blossom Emblem","desc":"Gain Blossom trait.","icon":"assets/items/blossom.png"},
+                {"apiName":"TFT19_Item_BeachPopEmblem","name":"Beach Pop Emblem","desc":"Holder gains the Beach Pop trait.","icon":"assets/items/beachpop.png"},
+                {"apiName":"TFT_Item_GuinsoosRageblade","name":"Guinsoo's Rageblade","desc":"Stacks attack speed.","icon":"assets/items/guinsoo.png"},
+                {"apiName":"TFT19_Augment_BeachParty","name":"Beach Party","desc":"Gain 6 gold and a Beach Pop champion.","icon":"assets/augments/beachparty.png"},
+                {"apiName":"TFT_Augment_PrismaticTicket","name":"Prismatic Ticket","desc":"Free reroll chance.","icon":"assets/augments/ticket3.png"}
+              ]
+            }
+        """.trimIndent()
+        val parsed = com.example.data.network.CommunityDragonTftCatalogFetcher()
+            .parseCDragonTftJson(cdragonRaw, TftEnvironment.LIVE, "latest")
+        assertNotNull(parsed)
+        assertFalse(parsed!!.augments.any { it.name == "Consuming Flora" })
+        assertFalse(parsed.augments.any { it.name == "Item Extraction" })
+        assertTrue(parsed.augments.any { it.name == "Beach Party" })
+        assertTrue(parsed.augments.any { it.name == "Prismatic Ticket" })
+        assertFalse(parsed.items.any { it.name == "Elderwood Emblem" || it.name == "Blossom Emblem" })
+        assertTrue(parsed.items.any { it.name == "Beach Pop Emblem" })
+        assertTrue(parsed.items.any { it.name == "Guinsoo's Rageblade" })
     }
 }
 

@@ -82,6 +82,7 @@ object MetaCatalogSyncHelper {
             ),
             latestPatch = latestPatch
         )
+        val activeTraitNorms = buildActiveTraitNorms(updatedTraits, updatedChampions, cdragonCatalog, liveSetNumber)
         val updatedItems = applyLatestPatchDeltasToItems(
             refreshLiveItems(
                 existing = existingItems,
@@ -92,7 +93,8 @@ object MetaCatalogSyncHelper {
                 targetEnv = TftEnvironment.LIVE,
                 setRolledOver = setRolledOver,
                 cdragonCatalog = cdragonCatalog,
-                metaTftCatalogStats = metaTftCatalogStats
+                metaTftCatalogStats = metaTftCatalogStats,
+                activeTraitNorms = activeTraitNorms
             ),
             latestPatch = latestPatch
         )
@@ -106,7 +108,8 @@ object MetaCatalogSyncHelper {
                 targetEnv = TftEnvironment.LIVE,
                 setRolledOver = setRolledOver,
                 cdragonCatalog = cdragonCatalog,
-                metaTftCatalogStats = metaTftCatalogStats
+                metaTftCatalogStats = metaTftCatalogStats,
+                activeTraitNorms = activeTraitNorms
             ),
             latestPatch = latestPatch
         )
@@ -170,6 +173,7 @@ object MetaCatalogSyncHelper {
             ),
             latestPatch = latestPatch
         )
+        val activeTraitNorms = buildActiveTraitNorms(updatedTraits, updatedChampions, cdragonCatalog, pbeSetNumber)
         val updatedItems = applyLatestPatchDeltasToItems(
             refreshLiveItems(
                 existing = existingItems,
@@ -180,7 +184,8 @@ object MetaCatalogSyncHelper {
                 targetEnv = TftEnvironment.PBE,
                 setRolledOver = setRolledOver,
                 cdragonCatalog = cdragonCatalog,
-                metaTftCatalogStats = metaTftCatalogStats
+                metaTftCatalogStats = metaTftCatalogStats,
+                activeTraitNorms = activeTraitNorms
             ),
             latestPatch = latestPatch
         )
@@ -194,7 +199,8 @@ object MetaCatalogSyncHelper {
                 targetEnv = TftEnvironment.PBE,
                 setRolledOver = setRolledOver,
                 cdragonCatalog = cdragonCatalog,
-                metaTftCatalogStats = metaTftCatalogStats
+                metaTftCatalogStats = metaTftCatalogStats,
+                activeTraitNorms = activeTraitNorms
             ),
             latestPatch = latestPatch
         )
@@ -305,8 +311,9 @@ object MetaCatalogSyncHelper {
             emptySet()
         }
 
-        // 1. Keep existing champions unless the active Set rolled over or an authoritative CDragon roster replaces them
+        // 1. Keep existing champions unless they belong to a foreign set, the Set rolled over, or an authoritative CDragon roster replaces them
         existing.forEach { champ ->
+            if (isForeignSetId(champ.id, liveSetNumber)) return@forEach
             val norm = normKey(champ.name)
             if (shouldPurgeRetiredChamps && activeSetNorms.isNotEmpty() && !activeSetNorms.contains(norm)) {
                 return@forEach
@@ -524,7 +531,8 @@ object MetaCatalogSyncHelper {
         targetEnv: TftEnvironment = TftEnvironment.LIVE,
         setRolledOver: Boolean = false,
         cdragonCatalog: CDragonSetCatalogSnapshot? = null,
-        metaTftCatalogStats: MetaTftCatalogStatsSnapshot? = null
+        metaTftCatalogStats: MetaTftCatalogStatsSnapshot? = null,
+        activeTraitNorms: Set<String> = emptySet()
     ): List<ItemTierEntry> {
         val holdersByItem = LinkedHashMap<String, MutableList<String>>()
         val compStatsByItem = LinkedHashMap<String, MutableList<MetaComp>>()
@@ -551,6 +559,21 @@ object MetaCatalogSyncHelper {
         val cdragonItems = cdragonCatalog?.takeIf { it.setNumber == liveSetNumber }?.items.orEmpty()
         val cdragonItemNorms = cdragonItems.mapTo(HashSet()) { normKey(it.name) }
         val metaItemStats = metaTftCatalogStats?.itemsByNormKey.orEmpty()
+        val academyItemNorms = academyTiers?.itemTiersByKey?.keys.orEmpty()
+        val hasAuthoritativeItemCatalog = metaItemStats.size >= 15 ||
+            academyItemNorms.size >= 15 ||
+            cdragonCatalog?.takeIf { it.setNumber == liveSetNumber }?.hasAuthoritativeSetItemList == true ||
+            cdragonItems.size >= 30
+        val authoritativeItemNorms = if (hasAuthoritativeItemCatalog) {
+            HashSet<String>().apply {
+                addAll(cdragonItemNorms)
+                addAll(metaItemStats.keys)
+                addAll(academyItemNorms)
+                addAll(compStatsByItem.keys)
+            }
+        } else {
+            emptySet()
+        }
 
         fun resolveItemRanking(norm: String, fallbackTier: TierRank, fallbackAvg: Double, fallbackTop4: Double): Triple<TierRank, Double, Double> {
             val mt = metaItemStats[norm]
@@ -584,12 +607,20 @@ object MetaCatalogSyncHelper {
             if (TftAssetIconResolver.isBoardPropOrInstrument(cleanName)) return@forEach
             val norm = normKey(cleanName)
             if (norm.isBlank()) return@forEach
-            // On Set rollover, drop retired-set emblems that don't belong to the active set
+            // Always purge foreign-set IDs and emblems referencing traits not in the active set
+            if (isForeignTraitOrRetiredEntry(cleanName, item.statsSummary, item.id, activeTraitNorms, liveSetNumber)) {
+                return@forEach
+            }
+            // Drop retired-set emblems on rollover even if activeTraitNorms is small
             if (setRolledOver && cleanName.contains("Emblem", ignoreCase = true) &&
                 cdragonItemNorms.isNotEmpty() && !cdragonItemNorms.contains(norm) &&
                 academyTiers?.itemTiersByKey?.containsKey(norm) != true &&
                 !metaItemStats.containsKey(norm)
             ) {
+                return@forEach
+            }
+            // Whenever authoritative current-set item data is synced, automatically prune stale items not in the current set
+            if (hasAuthoritativeItemCatalog && authoritativeItemNorms.isNotEmpty() && !authoritativeItemNorms.contains(norm)) {
                 return@forEach
             }
             val (newTier, newAvg, newTop4) = resolveItemRanking(norm, item.tier, item.avgPlacement, item.top4Rate)
@@ -640,7 +671,11 @@ object MetaCatalogSyncHelper {
                     val norm = normKey(name)
                     if (byNormName.containsKey(norm)) continue
 
-                    // Skip obsolete Set emblems not in live TFTAcademy tierlist unless current set
+                    // Skip obsolete Set emblems or foreign-trait items
+                    val ddDescPreview = sanitizeTftDescription(obj.optString("desc").ifBlank { obj.optString("description") })
+                    if (isForeignTraitOrRetiredEntry(name, ddDescPreview, key, activeTraitNorms, liveSetNumber)) {
+                        continue
+                    }
                     if (name.contains("Emblem", true) &&
                         !key.startsWith(setPrefix, true) &&
                         academyTiers?.itemTiersByKey?.containsKey(norm) != true
@@ -679,6 +714,9 @@ object MetaCatalogSyncHelper {
             if (TftAssetIconResolver.isBoardPropOrInstrument(rec.name) ||
                 TftAssetIconResolver.isBoardPropOrInstrument(rec.apiName)
             ) return@forEach
+            if (isForeignTraitOrRetiredEntry(rec.name, rec.description, rec.apiName, activeTraitNorms, liveSetNumber)) {
+                return@forEach
+            }
             val norm = normKey(rec.name)
             if (norm.isBlank()) return@forEach
             val existingItem = byNormName[norm]
@@ -733,8 +771,11 @@ object MetaCatalogSyncHelper {
             val norm = normKey(label)
             if (norm.isBlank() || byNormName.containsKey(norm)) return@forEach
             if (rawOrNorm == norm) return@forEach // skip duplicate normalized keys; only iterate raw IDs
-            val (tier, avg, top4) = resolveItemRanking(norm, rank, tierToAvg(rank), avgToTop4(tierToAvg(rank)))
             val resolvedDesc = TftAssetIconResolver.resolveItemDescription(label, targetEnv)
+            if (isForeignTraitOrRetiredEntry(label, resolvedDesc.orEmpty(), rawOrNorm, activeTraitNorms, liveSetNumber)) {
+                return@forEach
+            }
+            val (tier, avg, top4) = resolveItemRanking(norm, rank, tierToAvg(rank), avgToTop4(tierToAvg(rank)))
             val category = classifyItemCategory(label, resolvedDesc.orEmpty())
             byNormName[norm] = ItemTierEntry(
                 id = "${itemPrefix}_$norm",
@@ -766,7 +807,8 @@ object MetaCatalogSyncHelper {
         targetEnv: TftEnvironment = TftEnvironment.LIVE,
         setRolledOver: Boolean = false,
         cdragonCatalog: CDragonSetCatalogSnapshot? = null,
-        metaTftCatalogStats: MetaTftCatalogStatsSnapshot? = null
+        metaTftCatalogStats: MetaTftCatalogStatsSnapshot? = null,
+        activeTraitNorms: Set<String> = emptySet()
     ): List<AugmentTierEntry> {
         val compsByAugment = LinkedHashMap<String, MutableList<MetaComp>>()
         liveComps.forEach { comp ->
@@ -778,9 +820,32 @@ object MetaCatalogSyncHelper {
             }
         }
 
-        val cdragonAugs = cdragonCatalog?.takeIf { it.setNumber == liveSetNumber }?.augments.orEmpty()
+        val activeCDragon = cdragonCatalog?.takeIf { it.setNumber == liveSetNumber }
+        val cdragonAugs = activeCDragon?.augments.orEmpty()
         val cdragonAugNorms = cdragonAugs.mapTo(HashSet()) { normKey(it.name) }
         val metaAugStats = metaTftCatalogStats?.augmentsByNormKey.orEmpty()
+        val academyAugNorms = academyTiers?.augmentTiersByKey?.keys.orEmpty()
+        val hasAuthoritativeAugCatalog = metaAugStats.size >= 25 ||
+            academyAugNorms.size >= 25 ||
+            activeCDragon?.hasAuthoritativeSetAugmentList == true
+        val authoritativeAugNorms = if (hasAuthoritativeAugCatalog || setRolledOver) {
+            HashSet<String>().apply {
+                addAll(metaAugStats.keys)
+                addAll(academyAugNorms)
+                addAll(compsByAugment.keys)
+                if (activeCDragon?.hasAuthoritativeSetAugmentList == true) {
+                    addAll(cdragonAugNorms)
+                } else {
+                    cdragonAugs.forEach { rec ->
+                        if (rec.isCurrentSetSpecific || (setRolledOver && metaAugStats.isEmpty() && academyAugNorms.isEmpty())) {
+                            add(normKey(rec.name))
+                        }
+                    }
+                }
+            }
+        } else {
+            emptySet()
+        }
 
         fun resolveAugmentRanking(norm: String, fallbackTier: TierRank, fallbackAvg: Double, fallbackTop4: Double): Triple<TierRank, Double, Double> {
             val mt = metaAugStats[norm]
@@ -813,9 +878,14 @@ object MetaCatalogSyncHelper {
             val cleanName = formatRiotAssetLabel(aug.name).ifBlank { aug.name }
             val norm = normKey(cleanName)
             if (norm.isBlank()) return@forEach
-            if (setRolledOver && cdragonAugNorms.isNotEmpty() && !cdragonAugNorms.contains(norm) &&
-                academyTiers?.augmentTiersByKey?.containsKey(norm) != true &&
-                !metaAugStats.containsKey(norm)
+            // Always drop augments from retired sets (e.g. Set 18's Consuming Flora, DA_18_*, Elderwood Crest, etc.)
+            if (isForeignTraitOrRetiredEntry(cleanName, aug.description, aug.id, activeTraitNorms, liveSetNumber)) {
+                return@forEach
+            }
+            // Whenever authoritative current-set augment data is synced OR the set rolled over, prune retired augments
+            if ((hasAuthoritativeAugCatalog || setRolledOver) &&
+                authoritativeAugNorms.isNotEmpty() &&
+                !authoritativeAugNorms.contains(norm)
             ) {
                 return@forEach
             }
@@ -866,6 +936,10 @@ object MetaCatalogSyncHelper {
                         key.startsWith(setAugToken, true) ||
                         academyTiers?.augmentTiersByKey?.containsKey(norm) == true
                     if (!isCurrentSet) continue
+                    val ddDesc = sanitizeTftDescription(
+                        obj.optString("desc").ifBlank { obj.optString("description") }
+                    )
+                    if (isForeignTraitOrRetiredEntry(name, ddDesc, key, activeTraitNorms, liveSetNumber)) continue
 
                     val tier = academyTiers?.augmentTiersByKey?.get(norm) ?: TierRank.B
                     val rank = academyTiers?.augmentRanksByKey?.get(norm) ?: when {
@@ -874,9 +948,6 @@ object MetaCatalogSyncHelper {
                         else -> AugmentTier.GOLD
                     }
                     val avg = tierToAvg(tier)
-                    val ddDesc = sanitizeTftDescription(
-                        obj.optString("desc").ifBlank { obj.optString("description") }
-                    )
                     val resolvedDesc = TftAssetIconResolver.resolveAugmentDescription(name, TftEnvironment.LIVE)
                         ?: ddDesc.takeIf { it.isNotBlank() && !isGenericFallbackDescription(it) }
                         ?: buildDescriptiveAugmentFallback(name)
@@ -903,6 +974,9 @@ object MetaCatalogSyncHelper {
         // Merge any newly added active Set augments from CommunityDragon
         val augPrefix = if (targetEnv == TftEnvironment.PBE) "pbe_aug" else "live_aug"
         cdragonAugs.forEach { rec ->
+            if (isForeignTraitOrRetiredEntry(rec.name, rec.description, rec.apiName, activeTraitNorms, liveSetNumber)) {
+                return@forEach
+            }
             val norm = normKey(rec.name)
             if (norm.isBlank()) return@forEach
             val existingAug = byNormName[norm]
@@ -917,6 +991,7 @@ object MetaCatalogSyncHelper {
                 return@forEach
             }
             if (!rec.isCurrentSetSpecific &&
+                activeCDragon?.hasAuthoritativeSetAugmentList != true &&
                 academyTiers?.augmentTiersByKey?.containsKey(norm) != true &&
                 !metaAugStats.containsKey(norm)
             ) {
@@ -951,10 +1026,13 @@ object MetaCatalogSyncHelper {
             val norm = normKey(label)
             if (norm.isBlank() || byNormName.containsKey(norm)) return@forEach
             if (rawOrNorm == norm) return@forEach
-            val (tier, avg, top4) = resolveAugmentRanking(norm, rank, tierToAvg(rank), avgToTop4(tierToAvg(rank)))
-            val augTier = academyTiers.augmentRanksByKey[rawOrNorm] ?: AugmentTier.GOLD
             val resolvedDesc = TftAssetIconResolver.resolveAugmentDescription(label, targetEnv)
                 ?: buildDescriptiveAugmentFallback(label)
+            if (isForeignTraitOrRetiredEntry(label, resolvedDesc, rawOrNorm, activeTraitNorms, liveSetNumber)) {
+                return@forEach
+            }
+            val (tier, avg, top4) = resolveAugmentRanking(norm, rank, tierToAvg(rank), avgToTop4(tierToAvg(rank)))
+            val augTier = academyTiers.augmentRanksByKey[rawOrNorm] ?: AugmentTier.GOLD
             byNormName[norm] = AugmentTierEntry(
                 id = "${augPrefix}_$norm",
                 name = label,
@@ -1056,9 +1134,11 @@ object MetaCatalogSyncHelper {
         val activeNorms = LinkedHashSet<String>().apply {
             cdragonByNorm.keys.forEach { add(it) }
             champsByTrait.keys.forEach { add(it) }
-            compsByTrait.keys.forEach { add(it) }
-            if (!setRolledOver && !hasAuthoritativeReplacement) {
-                existingByNorm.keys.forEach { if (it.length >= 2) add(it) }
+            if (!hasAuthoritativeReplacement) {
+                compsByTrait.keys.forEach { add(it) }
+                if (!setRolledOver) {
+                    existingByNorm.keys.forEach { if (it.length >= 2) add(it) }
+                }
             }
         }
 
@@ -1426,6 +1506,171 @@ object MetaCatalogSyncHelper {
             }
         }
     }
+
+    private fun buildActiveTraitNorms(
+        traits: List<TraitTierEntry>,
+        champions: List<ChampionTierEntry>,
+        cdragonCatalog: CDragonSetCatalogSnapshot?,
+        activeSetNumber: Int
+    ): Set<String> {
+        val out = HashSet<String>()
+        traits.forEach { t ->
+            val n = normKey(cleanTraitDisplayName(t.name))
+            if (n.length >= 2) out.add(n)
+        }
+        champions.forEach { c ->
+            c.traits.forEach { raw ->
+                val n = normKey(cleanTraitDisplayName(raw))
+                if (n.length >= 2) out.add(n)
+            }
+        }
+        cdragonCatalog?.takeIf { it.setNumber == activeSetNumber }?.traits?.forEach { t ->
+            val n = normKey(cleanTraitDisplayName(t.name))
+            if (n.length >= 2) out.add(n)
+        }
+        return out
+    }
+
+    internal fun buildActiveTraitNormsFromChampions(
+        champions: List<ChampionTierEntry>,
+        traits: List<TraitTierEntry> = emptyList()
+    ): Set<String> = buildActiveTraitNorms(traits, champions, null, 0)
+
+    internal fun isForeignSetId(rawId: String, activeSetNumber: Int): Boolean {
+        if (rawId.isBlank() || activeSetNumber !in 1..99) return false
+        // Allow Riot's shared evergreen artifact/radiant/support item prefixes
+        val isEvergreenSharedItem = !rawId.contains("Augment", ignoreCase = true) &&
+            !rawId.contains("Emblem", ignoreCase = true) && (
+                rawId.startsWith("TFT4_Item_Ornn", ignoreCase = true) ||
+                    rawId.startsWith("TFT5_Item_", ignoreCase = true) ||
+                    rawId.startsWith("TFT9_Item_Ornn", ignoreCase = true) ||
+                    rawId.startsWith("TFT9_Item_Support", ignoreCase = true) ||
+                    rawId.startsWith("TFT9_Item_Crown", ignoreCase = true)
+                )
+        if (isEvergreenSharedItem) return false
+        val match = FOREIGN_SET_ID_REGEX.find(rawId) ?: return false
+        val setNum = match.groupValues.getOrNull(1)?.toIntOrNull() ?: return false
+        return setNum in 1..99 && setNum != activeSetNumber
+    }
+
+    internal fun isForeignTraitOrRetiredEntry(
+        name: String,
+        description: String,
+        rawId: String,
+        activeTraitNorms: Set<String>,
+        activeSetNumber: Int
+    ): Boolean {
+        if (isForeignSetId(rawId, activeSetNumber)) return true
+        if (activeTraitNorms.size < 6) return false
+
+        val trimmedName = name.trim()
+        // 1. `<Trait> Emblem / Crest / Crown / Heart / Soul` must reference an active trait in this Set
+        val suffixMatch = TRAIT_SUFFIX_NAME_REGEX.find(trimmedName)
+        if (suffixMatch != null) {
+            val candidateTrait = suffixMatch.groupValues[1].trim()
+            val candidateLow = candidateTrait.lowercase(Locale.US)
+            if (candidateTrait.length >= 3 &&
+                candidateLow !in NON_TRAIT_PREFIX_WORDS &&
+                !activeTraitNorms.contains(normKey(candidateTrait))
+            ) {
+                return true
+            }
+        }
+
+        // 2. API IDs like `DA_BlackthornTraitAugment` or `pbe_aug_da_blackthorntraitaugment`
+        val apiTraitMatch = API_TRAIT_AUG_ID_REGEX.find(rawId)
+        if (apiTraitMatch != null) {
+            val apiTrait = apiTraitMatch.groupValues[1].trim()
+            if (apiTrait.length >= 3 && !activeTraitNorms.contains(normKey(apiTrait))) {
+                return true
+            }
+        }
+
+        // 3. Description mentioning `Gain a(n) <Trait> Emblem`
+        val descEmblemMatch = DESC_EMBLEM_TRAIT_REGEX.find(description)
+        if (descEmblemMatch != null) {
+            val candidateTrait = descEmblemMatch.groupValues[1].trim()
+            val candidateLow = candidateTrait.lowercase(Locale.US)
+            if (candidateTrait.length >= 3 &&
+                candidateLow !in NON_TRAIT_PREFIX_WORDS &&
+                !activeTraitNorms.contains(normKey(candidateTrait))
+            ) {
+                return true
+            }
+        }
+
+        // 4. Retired-set-exclusive traits/mechanics (checked dynamically against activeTraitNorms so future returning traits are never blocked)
+        val combinedLower = "$trimmedName $description".lowercase(Locale.US)
+        val rawIdLower = rawId.lowercase(Locale.US)
+        for ((token, traitNorm) in RETIRED_SET_TOKENS) {
+            if (activeTraitNorms.contains(traitNorm)) continue
+            if (token.matchesIn(combinedLower) || rawIdLower.contains(traitNorm)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun String.matchesIn(haystackLower: String): Boolean {
+        val idx = haystackLower.indexOf(this)
+        if (idx < 0) return false
+        val beforeOk = idx == 0 || !haystackLower[idx - 1].isLetterOrDigit()
+        val afterIdx = idx + this.length
+        val afterOk = afterIdx >= haystackLower.length || !haystackLower[afterIdx].isLetterOrDigit()
+        return beforeOk && afterOk
+    }
+
+    private val FOREIGN_SET_ID_REGEX = Regex(
+        """(?:^|_)(?:da|tft|tftset|tft_set|set)_?(\d{1,2})_""",
+        RegexOption.IGNORE_CASE
+    )
+    private val TRAIT_SUFFIX_NAME_REGEX = Regex(
+        """^([A-Za-z0-9'&/\-\s]+?)\s+(?:Emblem|Crest|Crown|Heart|Soul)$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val API_TRAIT_AUG_ID_REGEX = Regex(
+        """(?:^|_)(?:da_|tft_)?([a-z]+)traitaugment""",
+        RegexOption.IGNORE_CASE
+    )
+    private val DESC_EMBLEM_TRAIT_REGEX = Regex(
+        """\bGain\s+an?\s+([A-Z][A-Za-z0-9'&/\-]+(?:\s+[A-Z][A-Za-z0-9'&/\-]+)?)\s+Emblem\b"""
+    )
+    private val NON_TRAIT_PREFIX_WORDS = setOf(
+        "tactician's", "tacticians", "cursed", "radiant", "random", "class",
+        "trait", "elusive", "golden", "silver", "prismatic", "spatula",
+        "frying pan", "item", "support", "artifact", "void", "the", "a", "an",
+        "heart of"
+    )
+    private val RETIRED_SET_TOKENS: List<Pair<String, String>> = listOf(
+        "flora fatalis" to "florafatalis",
+        "blackthorn" to "blackthorn",
+        "elderwood" to "elderwood",
+        "blossom" to "blossom",
+        "riftbeast" to "riftbeast",
+        "sprykin" to "sprykin",
+        "coven" to "coven",
+        "inferno" to "inferno",
+        "fae" to "fae",
+        "primal" to "primal",
+        "solar" to "solar",
+        "lunar" to "lunar",
+        "wisp" to "wisp",
+        "pebbles" to "pebbles",
+        "cinderling" to "cinderling",
+        "scuttlecrab" to "scuttlecrab",
+        "murkwolf" to "murkwolf",
+        "brambleback" to "brambleback",
+        "gromp" to "gromp",
+        "stonebark" to "stonebark",
+        "lifeblossom" to "lifeblossom",
+        "thornmaiden" to "thornmaiden",
+        "greenfather" to "greenfather",
+        "old growth" to "oldgrowth",
+        "bounty seeker" to "bountyseeker",
+        "nightshade" to "nightshade",
+        "ascendant" to "ascendant",
+        "grove" to "grove"
+    )
 
     private fun normKey(raw: String): String =
         raw.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")

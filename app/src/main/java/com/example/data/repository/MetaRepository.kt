@@ -463,8 +463,20 @@ class MetaRepository(
                 // Keep offline cache silently
             }
 
-            val tftAcademyCatalog = tftAcademyCatalogDeferred.await()
-            val tftAcademyPbeCatalog = tftAcademyPbeCatalogDeferred.await()
+            val tftAcademyCatalog = if (detectedLiveSet != liveSetHint) {
+                runCatching {
+                    tftAcademyScraper.fetchLiveItemsAndAugmentsTierlist(setNumber = detectedLiveSet)
+                }.getOrNull() ?: tftAcademyCatalogDeferred.await()
+            } else {
+                tftAcademyCatalogDeferred.await()
+            }
+            val tftAcademyPbeCatalog = if (detectedPbeSet != pbeSetHint) {
+                runCatching {
+                    tftAcademyScraper.fetchLiveItemsAndAugmentsTierlist(setNumber = detectedPbeSet)
+                }.getOrNull() ?: tftAcademyPbeCatalogDeferred.await()
+            } else {
+                tftAcademyPbeCatalogDeferred.await()
+            }
             val metaTftLiveCatalogStats = metaTftLiveCatalogStatsDeferred.await()
             val metaTftPbeCatalogStats = metaTftPbeCatalogStatsDeferred.await()
             teamPlannerDeferred?.await()

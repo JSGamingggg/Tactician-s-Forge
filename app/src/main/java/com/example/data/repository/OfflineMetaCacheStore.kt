@@ -111,7 +111,7 @@ data class OfflineMetaBundle(
     }
 
     companion object {
-        const val CURRENT_CACHE_VERSION = 32
+        const val CURRENT_CACHE_VERSION = 33
     }
 }
 
@@ -229,8 +229,6 @@ class OfflineMetaCacheStore(context: Context) {
                         .filter { it.id.startsWith("tftips_") || it.sourceUrl.contains("tftips.app", ignoreCase = true) }
                         .distinctBy { it.id.trim().lowercase().ifBlank { "${it.environment.name}_${it.version.lowercase()}" } }
                         .ifEmpty { MetaCatalogData.pbePatches }
-                    val cleanLiveItems = parsed.liveItems.filterNot { TftAssetIconResolver.isBoardPropOrInstrument(it.name) }
-                    val cleanPbeItems = parsed.pbeItems.filterNot { TftAssetIconResolver.isBoardPropOrInstrument(it.name) }
                     val resolvedLiveTraits = parsed.liveTraits.ifEmpty {
                         MetaCatalogSyncHelper.buildSeededTraitsFromChampions(
                             champions = parsed.liveChampions,
@@ -245,12 +243,35 @@ class OfflineMetaCacheStore(context: Context) {
                             traitDescriptions = parsed.pbeTraitDescriptions
                         )
                     }
+                    val liveSetNum = Regex("""Set\s*(\d+)""", RegexOption.IGNORE_CASE)
+                        .find(parsed.liveVersionInfo.liveSetName)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 19
+                    val pbeSetNum = Regex("""Set\s*(\d+)""", RegexOption.IGNORE_CASE)
+                        .find(parsed.liveVersionInfo.pbeSetName)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 19
+                    val liveActiveTraits = MetaCatalogSyncHelper.buildActiveTraitNormsFromChampions(parsed.liveChampions, resolvedLiveTraits)
+                    val pbeActiveTraits = MetaCatalogSyncHelper.buildActiveTraitNormsFromChampions(parsed.pbeChampions, resolvedPbeTraits)
+
+                    val cleanLiveItems = parsed.liveItems.filterNot {
+                        TftAssetIconResolver.isBoardPropOrInstrument(it.name) ||
+                            MetaCatalogSyncHelper.isForeignTraitOrRetiredEntry(it.name, it.statsSummary, it.id, liveActiveTraits, liveSetNum)
+                    }
+                    val cleanPbeItems = parsed.pbeItems.filterNot {
+                        TftAssetIconResolver.isBoardPropOrInstrument(it.name) ||
+                            MetaCatalogSyncHelper.isForeignTraitOrRetiredEntry(it.name, it.statsSummary, it.id, pbeActiveTraits, pbeSetNum)
+                    }
+                    val cleanLiveAugments = parsed.liveAugments.filterNot {
+                        MetaCatalogSyncHelper.isForeignTraitOrRetiredEntry(it.name, it.description, it.id, liveActiveTraits, liveSetNum)
+                    }
+                    val cleanPbeAugments = parsed.pbeAugments.filterNot {
+                        MetaCatalogSyncHelper.isForeignTraitOrRetiredEntry(it.name, it.description, it.id, pbeActiveTraits, pbeSetNum)
+                    }
                     val sanitized = if (cleanLive != parsed.liveComps ||
                         cleanPbe != parsed.pbeComps ||
                         cleanLivePatches.size != parsed.livePatches.size ||
                         cleanPbePatches.size != parsed.pbePatches.size ||
                         cleanLiveItems.size != parsed.liveItems.size ||
                         cleanPbeItems.size != parsed.pbeItems.size ||
+                        cleanLiveAugments.size != parsed.liveAugments.size ||
+                        cleanPbeAugments.size != parsed.pbeAugments.size ||
                         resolvedLiveTraits != parsed.liveTraits ||
                         resolvedPbeTraits != parsed.pbeTraits
                     ) {
@@ -261,6 +282,8 @@ class OfflineMetaCacheStore(context: Context) {
                             pbeTraits = resolvedPbeTraits,
                             liveItems = cleanLiveItems,
                             pbeItems = cleanPbeItems,
+                            liveAugments = cleanLiveAugments,
+                            pbeAugments = cleanPbeAugments,
                             livePatches = cleanLivePatches,
                             pbePatches = cleanPbePatches,
                             compsSignature = TftNinjaCompsScraper.computeCompsSignature(cleanLive, cleanPbe)
@@ -955,6 +978,14 @@ class OfflineMetaCacheStore(context: Context) {
                 }
             }
 
+            val preloadedActiveTraitNorms = HashSet<String>().apply {
+                addAll(MetaCatalogSyncHelper.buildActiveTraitNormsFromChampions(champEntries))
+                traitIcons.keys.forEach { t ->
+                    val n = t.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
+                    if (n.length >= 2) add(n)
+                }
+            }
+
             val augEntries = mutableListOf<AugmentTierEntry>()
             val seenAugNames = LinkedHashSet<String>()
             val pbeAugDescriptions = LinkedHashMap<String, String>()
@@ -962,13 +993,25 @@ class OfflineMetaCacheStore(context: Context) {
             if (augsArr != null) {
                 for (i in 0 until augsArr.length()) {
                     val obj = augsArr.optJSONObject(i) ?: continue
+                    val rawAugId = obj.optString("id").trim()
                     val name = formatRiotAssetLabel(obj.optString("name").trim())
-                    if (name.isBlank() || !seenAugNames.add(name.lowercase(Locale.US))) continue
-                    val augTier = AugmentTier.fromRaw(obj.optString("tier"))
+                    if (name.isBlank()) continue
                     val desc = sanitizeTftDescription(obj.optString("bonus").trim()).ifBlank {
                         TftAssetIconResolver.resolveAugmentDescription(name, TftEnvironment.PBE)
                             ?: "Grants a special combat or economy bonus for your team."
                     }
+                    if (MetaCatalogSyncHelper.isForeignTraitOrRetiredEntry(
+                            name = name,
+                            description = desc,
+                            rawId = rawAugId,
+                            activeTraitNorms = preloadedActiveTraitNorms,
+                            activeSetNumber = setNum
+                        )
+                    ) {
+                        continue
+                    }
+                    if (!seenAugNames.add(name.lowercase(Locale.US))) continue
+                    val augTier = AugmentTier.fromRaw(obj.optString("tier"))
                     pbeAugDescriptions[name] = desc
                     val tierListNum = obj.optInt("tierlist", 3)
                     val tier = when {

@@ -24,29 +24,25 @@ object MetaCatalogData {
     val pbeComps: List<MetaComp> = emptyList()
 
     val liveChampions: List<ChampionTierEntry> = listOf(
-        ChampionTierEntry("live_ahri", "Ahri", 4, TierRank.S, TftEnvironment.LIVE, listOf("Elderwood", "Arcanist"), "AP Carry", 3.42, 66.8, listOf("Blue Buff", "Jeweled Gauntlet", "Nashor's Tooth"), listOf("Elderwood Arcanists"), DeltaType.BUFF, "18.7: Orb return damage +15%"),
-        ChampionTierEntry("live_ornn", "Ornn", 4, TierRank.S, TftEnvironment.LIVE, listOf("Elderwood", "Bastion"), "Main Tank", 3.51, 64.9, listOf("Warmog's Armor", "Gargoyle Stoneplate", "Dragon's Claw"), listOf("Elderwood Arcanists", "Curios Wisp Flex"), DeltaType.BUFF, "18.7: Base armor/MR 55 -> 60"),
-        ChampionTierEntry("live_jhin", "Jhin", 4, TierRank.S, TftEnvironment.LIVE, listOf("Blossom", "Sniper"), "AD Carry", 3.58, 63.4, listOf("Infinity Edge", "Last Whisper", "Giant Slayer"), listOf("Blossom Vanguard Marksman"), DeltaType.BUFF, "18.7: Blossom AD bonus +6%"),
-        ChampionTierEntry("live_tristana", "Tristana", 2, TierRank.S, TftEnvironment.LIVE, listOf("Sprykin", "Artillery"), "Reroll Carry", 3.71, 60.2, listOf("Guinsoo's Rageblade", "Infinity Edge", "Last Whisper"), listOf("Sprykin Tristana Reroll"), DeltaType.ADJUST, "18.7: Jump shield adjusted"),
-        ChampionTierEntry("live_zilean", "Zilean", 5, TierRank.A, TftEnvironment.LIVE, listOf("Wisp", "Chrono", "Mystic"), "Utility Carry", 3.85, 58.0, listOf("Spear of Shojin", "Archangel's Staff", "Guinsoo's Rageblade"), listOf("Curios Wisp Flex"), DeltaType.BUFF, "18.7: Bomb stun +0.25s"),
-        ChampionTierEntry("live_shen", "Shen", 4, TierRank.A, TftEnvironment.LIVE, listOf("Blossom", "Vanguard"), "Frontline Tank", 3.88, 57.6, listOf("Steadfast Heart", "Bramble Vest", "Redemption"), listOf("Blossom Vanguard Marksman"), null, ""),
-        ChampionTierEntry("live_briar", "Briar", 5, TierRank.A, TftEnvironment.LIVE, listOf("Thornbound", "Slayer"), "Melee Fighter", 3.95, 55.9, listOf("Bloodthirster", "Titan's Resolve", "Sterak's Gage"), listOf("Briar Thornbound Slayers"), DeltaType.BUFF, "18.7: Frenzy omnivamp 18% -> 22%"),
-        ChampionTierEntry("live_amumu", "Amumu", 3, TierRank.A, TftEnvironment.LIVE, listOf("Sprykin", "Brawler"), "3★ Tank", 3.92, 56.4, listOf("Warmog's Armor", "Bramble Vest", "Dragon's Claw"), listOf("Sprykin Tristana Reroll"), null, ""),
-        ChampionTierEntry("live_syndra", "Syndra", 3, TierRank.B, TftEnvironment.LIVE, listOf("Elderwood", "Arcanist"), "Secondary AP", 4.12, 52.3, listOf("Statikk Shiv", "Morellonomicon", "Spear of Shojin"), listOf("Elderwood Arcanists"), null, ""),
-        ChampionTierEntry("live_kogmaw", "Kog'Maw", 3, TierRank.B, TftEnvironment.LIVE, listOf("Enchanted", "Sniper"), "Hybrid Carry", 4.24, 50.1, listOf("Blue Buff", "Nashor's Tooth", "Guinsoo's Rageblade"), listOf("Mystic Bard & Kog'Maw"), DeltaType.NERF, "18.7: 3★ spell scaling -10%"),
-        ChampionTierEntry("live_poppy", "Poppy", 1, TierRank.B, TftEnvironment.LIVE, listOf("Blossom", "Vanguard"), "Early Tank", 4.28, 49.5, listOf("Warmog's Armor", "Sunfire Cape"), listOf("Blossom Vanguard Marksman"), null, ""),
-        ChampionTierEntry("live_corki", "Corki", 1, TierRank.C, TftEnvironment.LIVE, listOf("Sprykin", "Artillery"), "Item Holder", 4.55, 44.2, listOf("Infinity Edge", "Last Whisper"), listOf("Sprykin Tristana Reroll"), null, "")
+        ChampionTierEntry("live_sona", "Sona", 7, TierRank.S, TftEnvironment.LIVE, listOf("Composer", "Prodigy"), "7-Cost Carry", 3.42, 66.8, listOf("Guinsoo's Rageblade", "Spear of Shojin", "Archangel's Staff"), emptyList()),
+        ChampionTierEntry("live_ahri", "Ahri", 4, TierRank.S, TftEnvironment.LIVE, listOf("KDA", "Arcanist"), "AP Carry", 3.55, 64.2, listOf("Blue Buff", "Jeweled Gauntlet", "Nashor's Tooth"), emptyList()),
+        ChampionTierEntry("live_jinx", "Jinx", 4, TierRank.S, TftEnvironment.LIVE, listOf("Ionic Spark", "Trickshot"), "AD Carry", 3.58, 63.4, listOf("Guinsoo's Rageblade", "Infinity Edge", "Last Whisper"), emptyList()),
+        ChampionTierEntry("live_ashe", "Ashe", 4, TierRank.S, TftEnvironment.LIVE, listOf("Beach Pop", "Swiftstriker"), "AD Carry", 3.64, 62.1, listOf("Guinsoo's Rageblade", "Infinity Edge", "Last Whisper"), emptyList()),
+        ChampionTierEntry("live_renekton", "Renekton", 4, TierRank.A, TftEnvironment.LIVE, listOf("Beach Pop", "Juggernaut"), "Main Tank", 3.82, 58.6, listOf("Warmog's Armor", "Gargoyle Stoneplate", "Dragon's Claw"), emptyList()),
+        ChampionTierEntry("live_jhin", "Jhin", 4, TierRank.A, TftEnvironment.LIVE, listOf("Classical", "Trickshot"), "AD Carry", 3.88, 57.6, listOf("Infinity Edge", "Last Whisper", "Giant Slayer"), emptyList()),
+        ChampionTierEntry("live_akali", "Akali", 4, TierRank.A, TftEnvironment.LIVE, listOf("True Damage", "Slayer"), "Melee Carry", 3.95, 55.9, listOf("Bloodthirster", "Titan's Resolve", "Hand of Justice"), emptyList()),
+        ChampionTierEntry("live_taric", "Taric", 4, TierRank.A, TftEnvironment.LIVE, listOf("Disco", "Bodyguard"), "Frontline Tank", 3.98, 55.4, listOf("Warmog's Armor", "Bramble Vest", "Dragon's Claw"), emptyList())
     )
 
     val pbeChampions: List<ChampionTierEntry> = listOf(
-        ChampionTierEntry("pbe_xerath", "Xerath", 5, TierRank.S, TftEnvironment.PBE, listOf("Grove", "Ascendant"), "5-Cost Carry", 3.18, 71.2, listOf("Spear of Shojin", "Jeweled Gauntlet", "Rabadon's Deathcap"), listOf("Grove Ascendant Xerath"), DeltaType.BUFF, "19.1-PBE: True dmg +20%, mana 120 -> 105"),
-        ChampionTierEntry("pbe_akali", "Akali", 4, TierRank.S, TftEnvironment.PBE, listOf("Nightshade", "Slayer"), "Backline Diver", 3.49, 64.9, listOf("Hand of Justice", "Jeweled Gauntlet", "Edge of Night"), listOf("Nightshade Akali Blitz"), DeltaType.BUFF, "19.1-PBE: Dash animation 0.25s faster"),
-        ChampionTierEntry("pbe_ornn", "Ornn", 4, TierRank.S, TftEnvironment.PBE, listOf("Elderwood", "Bastion"), "Core Frontline", 3.55, 63.8, listOf("Warmog's Armor", "Protector's Vow", "Dragon's Claw"), listOf("Grove Ascendant Xerath"), null, ""),
-        ChampionTierEntry("pbe_ziggs", "Ziggs", 1, TierRank.A, TftEnvironment.PBE, listOf("Starlight", "Arcanist"), "1-Cost Reroll", 3.79, 59.0, listOf("Spear of Shojin", "Nashor's Tooth", "Archangel's Staff"), listOf("Starlight Ziggs Hyper"), DeltaType.BUFF, "19.1-PBE: Starlight mana refund +8"),
-        ChampionTierEntry("pbe_karma", "Karma", 4, TierRank.A, TftEnvironment.PBE, listOf("Grove", "Chrono"), "AP Support", 3.81, 58.6, listOf("Blue Buff", "Morellonomicon"), listOf("Grove Ascendant Xerath"), DeltaType.NEW, "19.1-PBE: Added Grove trait tag"),
-        ChampionTierEntry("pbe_diana", "Diana", 4, TierRank.A, TftEnvironment.PBE, listOf("Nightshade", "Bastion"), "AP Bruiser", 3.84, 57.9, listOf("Ionic Spark", "Crownguard", "Bloodthirster"), listOf("Nightshade Akali Blitz"), DeltaType.BUFF, "19.1-PBE: Shield ratio +12% AP"),
-        ChampionTierEntry("pbe_jhin", "Jhin", 4, TierRank.B, TftEnvironment.PBE, listOf("Blossom", "Sniper"), "AD Carry", 4.18, 51.2, listOf("Infinity Edge", "Last Whisper", "Red Buff"), listOf("Blossom Tempo (PBE Adjusted)"), DeltaType.NERF, "19.1-PBE: 4th shot AD 380% -> 340%"),
-        ChampionTierEntry("pbe_tristana", "Tristana", 2, TierRank.B, TftEnvironment.PBE, listOf("Sprykin", "Artillery"), "Reroll Carry", 4.25, 49.8, listOf("Guinsoo's Rageblade", "Infinity Edge"), listOf("Sprykin Reroll"), DeltaType.NERF, "19.1-PBE: 3★ Attack Speed bonus nerfed")
+        ChampionTierEntry("pbe_sona", "Sona", 7, TierRank.S, TftEnvironment.PBE, listOf("Composer", "Prodigy"), "7-Cost Carry", 3.40, 67.2, listOf("Guinsoo's Rageblade", "Spear of Shojin", "Archangel's Staff"), emptyList()),
+        ChampionTierEntry("pbe_ahri", "Ahri", 4, TierRank.S, TftEnvironment.PBE, listOf("KDA", "Arcanist"), "AP Carry", 3.52, 64.8, listOf("Blue Buff", "Jeweled Gauntlet", "Nashor's Tooth"), emptyList()),
+        ChampionTierEntry("pbe_jinx", "Jinx", 4, TierRank.S, TftEnvironment.PBE, listOf("Ionic Spark", "Trickshot"), "AD Carry", 3.56, 63.9, listOf("Guinsoo's Rageblade", "Infinity Edge", "Last Whisper"), emptyList()),
+        ChampionTierEntry("pbe_ashe", "Ashe", 4, TierRank.S, TftEnvironment.PBE, listOf("Beach Pop", "Swiftstriker"), "AD Carry", 3.62, 62.4, listOf("Guinsoo's Rageblade", "Infinity Edge", "Last Whisper"), emptyList()),
+        ChampionTierEntry("pbe_renekton", "Renekton", 4, TierRank.A, TftEnvironment.PBE, listOf("Beach Pop", "Juggernaut"), "Main Tank", 3.80, 58.9, listOf("Warmog's Armor", "Gargoyle Stoneplate", "Dragon's Claw"), emptyList()),
+        ChampionTierEntry("pbe_jhin", "Jhin", 4, TierRank.A, TftEnvironment.PBE, listOf("Classical", "Trickshot"), "AD Carry", 3.86, 57.9, listOf("Infinity Edge", "Last Whisper", "Giant Slayer"), emptyList()),
+        ChampionTierEntry("pbe_akali", "Akali", 4, TierRank.A, TftEnvironment.PBE, listOf("True Damage", "Slayer"), "Melee Carry", 3.92, 56.2, listOf("Bloodthirster", "Titan's Resolve", "Hand of Justice"), emptyList()),
+        ChampionTierEntry("pbe_taric", "Taric", 4, TierRank.A, TftEnvironment.PBE, listOf("Disco", "Bodyguard"), "Frontline Tank", 3.96, 55.8, listOf("Warmog's Armor", "Bramble Vest", "Dragon's Claw"), emptyList())
     )
 
     val livePatches: List<PatchUpdateRecord> = listOf(
@@ -384,18 +380,16 @@ object MetaCatalogData {
 
     val liveAugments: List<AugmentTierEntry> = listOf(
         AugmentTierEntry(
-            id = "live_aug_elderwood_crest",
-            name = "Elderwood Crest",
+            id = "live_aug_prismatic_ticket",
+            name = "Prismatic Ticket",
             tier = TierRank.S,
-            augmentTier = AugmentTier.GOLD,
+            augmentTier = AugmentTier.PRISMATIC,
             environment = TftEnvironment.LIVE,
-            category = "Trait Emblem",
-            avgPlacement = 3.31,
-            top4Rate = 68.4,
-            description = "Gain an Elderwood Emblem and a Lillia. Unlocks 6 Elderwood at Level 7.",
-            synergyComps = listOf("Elderwood Arcanists"),
-            patchDelta = DeltaType.BUFF,
-            patchNote = "18.7: Now grants Lillia instead of Gnar"
+            category = "Economy / XP",
+            avgPlacement = 3.45,
+            top4Rate = 65.2,
+            description = "Each time your shop is rerolled, you have a 45% chance to gain a free reroll.",
+            synergyComps = emptyList()
         ),
         AugmentTierEntry(
             id = "live_aug_jeweled_lotus_2",
@@ -403,23 +397,11 @@ object MetaCatalogData {
             tier = TierRank.S,
             augmentTier = AugmentTier.GOLD,
             environment = TftEnvironment.LIVE,
-            category = "Combat",
+            category = "Combat / Items",
             avgPlacement = 3.55,
             top4Rate = 63.1,
             description = "Your team gains +35% Crit Chance and abilities can critically strike.",
-            synergyComps = listOf("Elderwood Arcanists", "Curios Wisp Flex")
-        ),
-        AugmentTierEntry(
-            id = "live_aug_blossom_crown",
-            name = "Blossom Crown",
-            tier = TierRank.S,
-            augmentTier = AugmentTier.PRISMATIC,
-            environment = TftEnvironment.LIVE,
-            category = "Trait Emblem",
-            avgPlacement = 3.44,
-            top4Rate = 65.8,
-            description = "Gain a Blossom Emblem, Redemption, and Shen. Accelerates 4/6 Blossom breakpoints.",
-            synergyComps = listOf("Blossom Vanguard Marksman")
+            synergyComps = emptyList()
         ),
         AugmentTierEntry(
             id = "live_aug_level_up",
@@ -431,31 +413,31 @@ object MetaCatalogData {
             avgPlacement = 3.74,
             top4Rate = 59.6,
             description = "When you buy XP, gain an additional +2 XP. Gain 12 XP immediately.",
-            synergyComps = listOf("Curios Wisp Flex", "Elderwood Arcanists")
+            synergyComps = emptyList()
         ),
         AugmentTierEntry(
-            id = "live_aug_two_healthy",
-            name = "Two Healthy",
+            id = "live_aug_band_of_thieves",
+            name = "Band of Thieves",
             tier = TierRank.A,
             augmentTier = AugmentTier.GOLD,
             environment = TftEnvironment.LIVE,
-            category = "Reroll Combat",
-            avgPlacement = 3.78,
-            top4Rate = 58.9,
-            description = "Your units gain +95 Health for each distinct 2-cost champion fielded.",
-            synergyComps = listOf("Sprykin Tristana Reroll")
+            category = "Combat / Items",
+            avgPlacement = 3.82,
+            top4Rate = 58.1,
+            description = "Gain 1 Thief's Gloves.",
+            synergyComps = emptyList()
         ),
         AugmentTierEntry(
-            id = "live_aug_mana_flow",
-            name = "Mana Flow",
+            id = "live_aug_patient_study",
+            name = "Patient Study",
             tier = TierRank.A,
-            augmentTier = AugmentTier.SILVER,
+            augmentTier = AugmentTier.GOLD,
             environment = TftEnvironment.LIVE,
-            category = "Utility",
-            avgPlacement = 3.92,
-            top4Rate = 56.1,
-            description = "Back-two-row allies gain +2 mana per basic attack.",
-            synergyComps = listOf("Elderwood Arcanists", "Mystic Bard & Kog'Maw")
+            category = "Economy / XP",
+            avgPlacement = 3.88,
+            top4Rate = 57.0,
+            description = "After player combat, gain 2 XP if you won or 3 XP if you lost.",
+            synergyComps = emptyList()
         ),
         AugmentTierEntry(
             id = "live_aug_tiny_titans",
@@ -463,54 +445,50 @@ object MetaCatalogData {
             tier = TierRank.B,
             augmentTier = AugmentTier.SILVER,
             environment = TftEnvironment.LIVE,
-            category = "Tactician HP",
+            category = "Combat / Items",
             avgPlacement = 4.15,
             top4Rate = 51.8,
             description = "Heal 30 Tactician Health, grow larger, and increase max Health to 130.",
-            synergyComps = listOf("Sprykin Tristana Reroll", "Curios Wisp Flex")
+            synergyComps = emptyList()
         )
     )
 
     val pbeAugments: List<AugmentTierEntry> = listOf(
         AugmentTierEntry(
-            id = "pbe_aug_ascendant_emblem",
-            name = "Ascendant Emblem",
+            id = "pbe_aug_prismatic_ticket",
+            name = "Prismatic Ticket",
             tier = TierRank.S,
             augmentTier = AugmentTier.PRISMATIC,
             environment = TftEnvironment.PBE,
-            category = "Trait Emblem",
-            avgPlacement = 3.12,
-            top4Rate = 72.1,
-            description = "Gain an Ascendant Emblem, Spear of Shojin, and Karma. Accelerates 4 Ascendant.",
-            synergyComps = listOf("Grove Ascendant Xerath"),
-            patchDelta = DeltaType.NEW,
-            patchNote = "19.1-PBE: New Prismatic Emblem package"
+            category = "Economy / XP",
+            avgPlacement = 3.44,
+            top4Rate = 65.4,
+            description = "Each time your shop is rerolled, you have a 45% chance to gain a free reroll.",
+            synergyComps = emptyList()
         ),
         AugmentTierEntry(
-            id = "pbe_aug_grove_blessing",
-            name = "Grove Blessing",
+            id = "pbe_aug_jeweled_lotus_2",
+            name = "Jeweled Lotus II",
             tier = TierRank.S,
             augmentTier = AugmentTier.GOLD,
             environment = TftEnvironment.PBE,
-            category = "Economy / Combat",
-            avgPlacement = 3.28,
-            top4Rate = 68.5,
-            description = "Grove XP orbs grant +1 extra gold and Grove units gain +15% Attack Speed.",
-            synergyComps = listOf("Grove Ascendant Xerath"),
-            patchDelta = DeltaType.BUFF,
-            patchNote = "19.1-PBE: Added +15% AS aura"
+            category = "Combat / Items",
+            avgPlacement = 3.56,
+            top4Rate = 63.0,
+            description = "Your team gains +35% Crit Chance and abilities can critically strike.",
+            synergyComps = emptyList()
         ),
         AugmentTierEntry(
-            id = "pbe_aug_nightshade_crest",
-            name = "Nightshade Crest",
-            tier = TierRank.S,
-            augmentTier = AugmentTier.GOLD,
+            id = "pbe_aug_level_up",
+            name = "Level Up!",
+            tier = TierRank.A,
+            augmentTier = AugmentTier.PRISMATIC,
             environment = TftEnvironment.PBE,
-            category = "Trait Emblem",
-            avgPlacement = 3.45,
-            top4Rate = 65.2,
-            description = "Gain a Nightshade Emblem and a Diana. Unlocks 5 Nightshade execute threshold.",
-            synergyComps = listOf("Nightshade Akali Blitz")
+            category = "Economy / XP",
+            avgPlacement = 3.74,
+            top4Rate = 59.6,
+            description = "When you buy XP, gain an additional +2 XP. Gain 12 XP immediately.",
+            synergyComps = emptyList()
         ),
         AugmentTierEntry(
             id = "pbe_aug_starry_night",
@@ -518,25 +496,23 @@ object MetaCatalogData {
             tier = TierRank.A,
             augmentTier = AugmentTier.GOLD,
             environment = TftEnvironment.PBE,
-            category = "Reroll Economy",
-            avgPlacement = 3.74,
-            top4Rate = 59.8,
+            category = "Economy / XP",
+            avgPlacement = 3.78,
+            top4Rate = 58.9,
             description = "1-cost and 2-cost champions in your shop have a high chance to appear as 2-star.",
-            synergyComps = listOf("Starlight Ziggs Hyper"),
-            patchDelta = DeltaType.BUFF,
-            patchNote = "19.1-PBE: 2-star odds raised at Level 5"
+            synergyComps = emptyList()
         ),
         AugmentTierEntry(
             id = "pbe_aug_patient_study",
             name = "Patient Study",
             tier = TierRank.A,
-            augmentTier = AugmentTier.SILVER,
+            augmentTier = AugmentTier.GOLD,
             environment = TftEnvironment.PBE,
             category = "Economy / XP",
             avgPlacement = 3.85,
             top4Rate = 57.7,
             description = "After player combat, gain 2 XP if you won or 3 XP if you lost.",
-            synergyComps = listOf("Grove Ascendant Xerath")
+            synergyComps = emptyList()
         )
     )
 }

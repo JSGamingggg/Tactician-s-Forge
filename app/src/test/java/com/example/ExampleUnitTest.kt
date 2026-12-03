@@ -1,10 +1,14 @@
 package com.example
 
 import com.example.data.model.AugmentTier
+import com.example.data.model.AugmentTierEntry
+import com.example.data.model.BalanceChangeEntry
 import com.example.data.model.ChampionTierEntry
+import com.example.data.model.DeltaType
 import com.example.data.model.ItemCategory
 import com.example.data.model.ItemTierEntry
 import com.example.data.model.MetaComp
+import com.example.data.model.PatchUpdateRecord
 import com.example.data.model.TftEnvironment
 import com.example.data.model.TierRank
 import com.example.data.network.CDragonSetCatalogSnapshot
@@ -527,4 +531,533 @@ class ExampleUnitTest {
         )
         assertEquals("Choose a beat mode for Sona.", TftAssetIconResolver.resolveTraitDescription("Mixmaster"))
     }
+
+    @Test
+    fun `live patch hotfixes automatically overwrite stale item augment champion and trait descriptions and icons`() {
+        val staleChamps = listOf(
+            ChampionTierEntry(
+                id = "live_sona",
+                name = "Sona",
+                cost = 7,
+                tier = TierRank.S,
+                environment = TftEnvironment.LIVE,
+                traits = listOf("Mixmaster", "Unlockable"),
+                role = "7-Cost Unlockable",
+                avgPlacement = 3.4,
+                top4Rate = 68.0,
+                bestItems = emptyList(),
+                synergyComps = emptyList(),
+                abilityName = "Old Crescendo",
+                abilityDescription = "Old damage 100/200/300."
+            )
+        )
+        val staleItems = listOf(
+            ItemTierEntry(
+                id = "live_item_guinsoo",
+                name = "Guinsoo's Rageblade",
+                tier = TierRank.S,
+                environment = TftEnvironment.LIVE,
+                category = ItemCategory.ATTACK_SPEED,
+                components = listOf("Recurve Bow", "Needlessly Large Rod"),
+                statsSummary = "Old: Grants 5% stacking Attack Speed per attack.",
+                avgPlacement = 3.9,
+                top4Rate = 60.0,
+                bestHolders = emptyList()
+            )
+        )
+        val staleAugments = listOf(
+            com.example.data.model.AugmentTierEntry(
+                id = "live_aug_prismatic_ticket",
+                name = "Prismatic Ticket",
+                tier = TierRank.S,
+                augmentTier = AugmentTier.GOLD,
+                environment = TftEnvironment.LIVE,
+                category = "Economy",
+                avgPlacement = 3.8,
+                top4Rate = 61.0,
+                description = "Old: 40% chance to gain a free reroll.",
+                synergyComps = emptyList()
+            )
+        )
+
+        val hotfixCDragon = CDragonSetCatalogSnapshot(
+            environment = TftEnvironment.LIVE,
+            setNumber = 19,
+            setName = "Set 19: Prismatic Tour",
+            champions = listOf(
+                com.example.data.network.CDragonChampionRecord(
+                    apiName = "TFT19_Sona",
+                    name = "Sona",
+                    cost = 7,
+                    traits = listOf("Mixmaster", "Unlockable"),
+                    abilityName = "Prismatic Crescendo",
+                    abilityDescription = "Updated: Deals 250/400/2000 magic damage and grants 35% Attack Speed.",
+                    iconUrl = "https://raw.communitydragon.org/latest/game/assets/characters/tft19_sona/hud/tft19_sona_v2.png"
+                )
+            ),
+            items = listOf(
+                com.example.data.network.CDragonItemRecord(
+                    apiName = "TFT_Item_GuinsoosRageblade",
+                    name = "Guinsoo's Rageblade",
+                    description = "Updated: Attacks grant 6% stacking Attack Speed for the rest of combat.",
+                    components = listOf("Recurve Bow", "Needlessly Large Rod"),
+                    iconUrl = "https://raw.communitydragon.org/latest/game/assets/maps/particles/tft/item_icons/standard/guinsoos_v2.png",
+                    isCurrentSetSpecific = false
+                )
+            ),
+            augments = listOf(
+                com.example.data.network.CDragonAugmentRecord(
+                    apiName = "TFT19_Augment_PrismaticTicket",
+                    name = "Prismatic Ticket",
+                    description = "Updated: 45% chance to gain a free shop reroll.",
+                    rarity = AugmentTier.PRISMATIC,
+                    iconUrl = "https://raw.communitydragon.org/latest/game/assets/maps/particles/tft/item_icons/augments/choiceui/prismaticticket_v2.png",
+                    isCurrentSetSpecific = true
+                )
+            ),
+            championIcons = mapOf("Sona" to "https://raw.communitydragon.org/latest/game/assets/characters/tft19_sona/hud/tft19_sona_v2.png"),
+            championCosts = mapOf("Sona" to 7),
+            championTraits = mapOf("Sona" to listOf("Mixmaster", "Unlockable")),
+            championAbilities = mapOf("Sona" to ("Prismatic Crescendo" to "Updated: Deals 250/400/2000 magic damage and grants 35% Attack Speed.")),
+            traitIcons = emptyMap(),
+            traitDescriptions = mapOf("Mixmaster" to "Updated LIVE: Sona switches between Kinetic, Concussive, and Ethereal forms."),
+            itemIcons = mapOf("Guinsoo's Rageblade" to "https://raw.communitydragon.org/latest/game/assets/maps/particles/tft/item_icons/standard/guinsoos_v2.png"),
+            itemDescriptions = mapOf("Guinsoo's Rageblade" to "Updated: Attacks grant 6% stacking Attack Speed for the rest of combat."),
+            itemComponents = mapOf("Guinsoo's Rageblade" to listOf("Recurve Bow", "Needlessly Large Rod")),
+            augmentIcons = mapOf("Prismatic Ticket" to "https://raw.communitydragon.org/latest/game/assets/maps/particles/tft/item_icons/augments/choiceui/prismaticticket_v2.png"),
+            augmentDescriptions = mapOf("Prismatic Ticket" to "Updated: 45% chance to gain a free shop reroll."),
+            fetchedFromNetwork = true
+        )
+
+        val refreshed = MetaCatalogSyncHelper.refreshLiveCatalog(
+            existingChampions = staleChamps,
+            existingItems = staleItems,
+            existingAugments = staleAugments,
+            liveComps = emptyList(),
+            liveSetNumber = 19,
+            ddragonChampJson = null,
+            ddragonItemJson = null,
+            ddragonAugmentJson = null,
+            academyTiers = null,
+            previousSetNumber = 19,
+            cdragonCatalog = hotfixCDragon
+        )
+
+        assertEquals(
+            "Updated: Deals 250/400/2000 magic damage and grants 35% Attack Speed.",
+            refreshed.champions.first { it.name == "Sona" }.abilityDescription
+        )
+        assertEquals(
+            "Updated: Attacks grant 6% stacking Attack Speed for the rest of combat.",
+            refreshed.items.first { it.name == "Guinsoo's Rageblade" }.statsSummary
+        )
+        val updatedAug = refreshed.augments.first { it.name == "Prismatic Ticket" }
+        assertEquals("Updated: 45% chance to gain a free shop reroll.", updatedAug.description)
+        assertEquals(AugmentTier.PRISMATIC, updatedAug.augmentTier)
+
+        // Description-only updates on LIVE & PBE must apply and increment catalogRevision
+        val revBefore = TftAssetIconResolver.catalogRevision
+        TftAssetIconResolver.updateLiveSetCatalog(
+            championIcons = emptyMap(),
+            championCosts = emptyMap(),
+            championTraits = emptyMap(),
+            traitIcons = emptyMap(),
+            traitDescriptions = mapOf("Mixmaster" to "Updated LIVE: Sona switches between Kinetic, Concussive, and Ethereal forms.")
+        )
+        TftAssetIconResolver.updatePbeSetCatalog(
+            championIcons = emptyMap(),
+            championCosts = emptyMap(),
+            championTraits = emptyMap(),
+            traitIcons = emptyMap(),
+            traitDescriptions = mapOf("Mixmaster" to "Updated PBE: Sona gains +15% Mana generation.")
+        )
+        assertTrue(TftAssetIconResolver.catalogRevision > revBefore)
+        assertEquals(
+            "Updated LIVE: Sona switches between Kinetic, Concussive, and Ethereal forms.",
+            TftAssetIconResolver.resolveTraitDescription("Mixmaster", TftEnvironment.LIVE)
+        )
+        assertEquals(
+            "Updated PBE: Sona gains +15% Mana generation.",
+            TftAssetIconResolver.resolveTraitDescription("Mixmaster", TftEnvironment.PBE)
+        )
+    }
+
+    @Test
+    fun riotOfficialPatchNotesFetcherParsesLinksArticlesAndSortsNewestFirst() {
+        val fetcher = com.example.data.network.RiotTftPatchNotesFetcher()
+
+        // Newest-first patch sort key ordering (including b-patches and major jumps)
+        assertTrue(
+            com.example.data.network.RiotTftPatchNotesFetcher.parsePatchSortKey("19.2") >
+                com.example.data.network.RiotTftPatchNotesFetcher.parsePatchSortKey("19.1b")
+        )
+        assertTrue(
+            com.example.data.network.RiotTftPatchNotesFetcher.parsePatchSortKey("19.1b") >
+                com.example.data.network.RiotTftPatchNotesFetcher.parsePatchSortKey("19.1")
+        )
+        assertTrue(
+            com.example.data.network.RiotTftPatchNotesFetcher.parsePatchSortKey("19.1") >
+                com.example.data.network.RiotTftPatchNotesFetcher.parsePatchSortKey("18.7")
+        )
+
+        val mockIndexHtml = """
+            <a href="/en-us/news/game-updates/teamfight-tactics-patch-19-1-notes/">Patch 19.1 (2026-11-18)</a>
+            <a href="/en-us/news/game-updates/teamfight-tactics-patch-19-2-notes/">Patch 19.2 (2026-12-03)</a>
+            <a href="/en-us/news/game-updates/teamfight-tactics-patch-19-1b-notes/">Patch 19.1b (2026-11-24)</a>
+        """.trimIndent()
+
+        val links = fetcher.parsePatchArticleLinks(mockIndexHtml)
+        assertEquals(listOf("19.2", "19.1b", "19.1"), links.map { it.version })
+        assertEquals("2026-12-03", links.first().releaseDate)
+
+        val mockArticleHtml = """
+            <html>
+              <head>
+                <meta name="description" content="Patch 19.2 tunes 4-cost carries, nerfs Rageblade, and buffs Augment economy." />
+              </head>
+              <body>
+                <h1>Teamfight Tactics Patch 19.2 Notes</h1>
+                <script>{"datePublished":"2026-12-03"}</script>
+                <h2>Champions</h2>
+                <ul>
+                  <li>Sona: Ability Damage 240/360/1800 → 270/410/2000</li>
+                  <li>Jinx: Max Mana 30/90 → 30/75</li>
+                </ul>
+                <h2>Items</h2>
+                <ul>
+                  <li>Guinsoo's Rageblade: Attack Speed per stack 6% → 5%</li>
+                </ul>
+                <h2>Augments</h2>
+                <ul>
+                  <li>Prismatic Ticket: Free reroll chance 45% → 50%</li>
+                </ul>
+              </body>
+            </html>
+        """.trimIndent()
+
+        val record = fetcher.parseOfficialPatchArticle(links.first(), mockArticleHtml)
+        assertEquals("19.2", record.version)
+        assertEquals(TftEnvironment.LIVE, record.environment)
+        assertEquals("2026-12-03", record.releaseDate)
+        assertTrue(record.isMajorPatch)
+        assertEquals(4, record.balanceChanges.size)
+        val sonaChange = record.balanceChanges.first { it.targetName == "Sona" }
+        assertEquals(DeltaType.BUFF, sonaChange.deltaType)
+        assertEquals("Champion", sonaChange.category)
+        val jinxChange = record.balanceChanges.first { it.targetName == "Jinx" }
+        assertEquals(DeltaType.BUFF, jinxChange.deltaType)
+        val ragebladeChange = record.balanceChanges.first { it.targetName == "Guinsoo's Rageblade" }
+        assertEquals(DeltaType.NERF, ragebladeChange.deltaType)
+        assertEquals("Item", ragebladeChange.category)
+        val augChange = record.balanceChanges.first { it.targetName == "Prismatic Ticket" }
+        assertEquals(DeltaType.BUFF, augChange.deltaType)
+        assertEquals("Augment", augChange.category)
+    }
+
+    @Test
+    fun metaCatalogSyncHelperAppliesLatestPatchDeltasAndClearsStaleNotes() {
+        val existingChamps = listOf(
+            ChampionTierEntry(
+                id = "live_sona",
+                environment = TftEnvironment.LIVE,
+                name = "Sona",
+                cost = 5,
+                traits = listOf("Mixmaster"),
+                tier = TierRank.S,
+                role = "AP Carry",
+                top4Rate = 55.0,
+                avgPlacement = 3.8,
+                bestItems = emptyList(),
+                synergyComps = emptyList(),
+                abilityName = "Crescendo",
+                abilityDescription = "Deals magic damage.",
+                patchDelta = DeltaType.NERF,
+                patchNote = "Old 19.1 nerf"
+            ),
+            ChampionTierEntry(
+                id = "live_garen",
+                environment = TftEnvironment.LIVE,
+                name = "Garen",
+                cost = 4,
+                traits = listOf("Defender"),
+                tier = TierRank.A,
+                role = "Frontline",
+                top4Rate = 51.0,
+                avgPlacement = 4.2,
+                bestItems = emptyList(),
+                synergyComps = emptyList(),
+                abilityName = "Judgment",
+                abilityDescription = "Spins to deal damage.",
+                patchDelta = DeltaType.BUFF,
+                patchNote = "Stale 18.7 buff"
+            )
+        )
+        val existingItems = listOf(
+            ItemTierEntry(
+                id = "live_rageblade",
+                environment = TftEnvironment.LIVE,
+                name = "Guinsoo's Rageblade",
+                category = ItemCategory.ATTACK_SPEED,
+                tier = TierRank.S,
+                components = listOf("Recurve Bow", "Needlessly Large Rod"),
+                statsSummary = "Stacks attack speed.",
+                bestHolders = listOf("Sona"),
+                avgPlacement = 4.1,
+                top4Rate = 54.0,
+                patchDelta = DeltaType.BUFF,
+                patchNote = "Old 18.7 note"
+            )
+        )
+        val existingAugments = listOf(
+            AugmentTierEntry(
+                id = "live_prismatic_ticket",
+                environment = TftEnvironment.LIVE,
+                name = "Prismatic Ticket",
+                augmentTier = AugmentTier.PRISMATIC,
+                tier = TierRank.S,
+                category = "Econ",
+                description = "Chance for free shop rerolls.",
+                synergyComps = emptyList(),
+                avgPlacement = 4.0,
+                top4Rate = 58.0,
+                patchDelta = null,
+                patchNote = ""
+            )
+        )
+
+        val latestPatch = PatchUpdateRecord(
+            id = "riot_live_192",
+            environment = TftEnvironment.LIVE,
+            version = "19.2",
+            title = "TFT Patch 19.2 Notes",
+            releaseDate = "2026-12-03",
+            isMajorPatch = true,
+            headline = "Patch 19.2 balance pass",
+            highlights = listOf("Champions", "Items", "Augments"),
+            balanceChanges = listOf(
+                BalanceChangeEntry(
+                    id = "bc1",
+                    targetName = "Sona",
+                    category = "Champion",
+                    deltaType = DeltaType.BUFF,
+                    summary = "Ability damage increased",
+                    previousValue = "240",
+                    newValue = "270"
+                ),
+                BalanceChangeEntry(
+                    id = "bc2",
+                    targetName = "Guinsoo's Rageblade",
+                    category = "Item",
+                    deltaType = DeltaType.NERF,
+                    summary = "Attack speed per stack reduced",
+                    previousValue = "6%",
+                    newValue = "5%"
+                ),
+                BalanceChangeEntry(
+                    id = "bc3",
+                    targetName = "Prismatic Ticket",
+                    category = "Augment",
+                    deltaType = DeltaType.BUFF,
+                    summary = "Free reroll proc chance raised",
+                    previousValue = "45%",
+                    newValue = "50%"
+                )
+            ),
+            trendingCompIds = emptyList(),
+            sourceUrl = "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-19-2-notes/"
+        )
+
+        val refreshed = MetaCatalogSyncHelper.refreshLiveCatalog(
+            existingChampions = existingChamps,
+            existingItems = existingItems,
+            existingAugments = existingAugments,
+            liveComps = emptyList(),
+            liveSetNumber = 19,
+            ddragonChampJson = null,
+            ddragonItemJson = null,
+            ddragonAugmentJson = null,
+            academyTiers = null,
+            previousSetNumber = 19,
+            cdragonCatalog = null,
+            latestPatch = latestPatch
+        )
+
+        val sona = refreshed.champions.first { it.name == "Sona" }
+        assertEquals(DeltaType.BUFF, sona.patchDelta)
+        assertTrue(sona.patchNote.contains("19.2:"))
+        assertTrue(sona.patchNote.contains("240 → 270"))
+
+        // Garen was NOT touched in Patch 19.2, so stale 18.7 patchDelta/patchNote must be cleared
+        val garen = refreshed.champions.first { it.name == "Garen" }
+        assertEquals(null, garen.patchDelta)
+        assertEquals("", garen.patchNote)
+
+        val rageblade = refreshed.items.first { it.name == "Guinsoo's Rageblade" }
+        assertEquals(DeltaType.NERF, rageblade.patchDelta)
+        assertTrue(rageblade.patchNote.contains("19.2:"))
+
+        val ticket = refreshed.augments.first { it.name == "Prismatic Ticket" }
+        assertEquals(DeltaType.BUFF, ticket.patchDelta)
+        assertTrue(ticket.patchNote.contains("19.2:"))
+    }
+
+    @Test
+    fun hybridMetaCompsMergerStrictlyEnforcesOnlyApprovedSourcesForLiveAndPbe() {
+        fun sampleComp(
+            id: String,
+            env: TftEnvironment,
+            title: String,
+            tier: TierRank,
+            avg: Double,
+            top4: Double,
+            units: List<String>,
+            sourceUrl: String,
+            teamCode: String = ""
+        ) = MetaComp(
+            id = id,
+            environment = env,
+            title = title,
+            tier = tier,
+            playstyle = "Fast 8",
+            avgPlacement = avg,
+            top4Rate = top4,
+            winRate = 16.0,
+            pickRate = 1.8,
+            trendDelta = "",
+            isTrending = tier == TierRank.S,
+            patchTag = if (env == TftEnvironment.LIVE) "19.1" else "19.2-PBE",
+            carryName = units.first(),
+            traits = listOf("Mixmaster"),
+            coreUnits = units,
+            hexPlacements = units.mapIndexed { i, u ->
+                com.example.data.model.HexUnitPlacement(
+                    unitName = u,
+                    row = if (i == 0) 3 else 0,
+                    col = i % 7,
+                    cost = 4,
+                    items = if (i == 0 && sourceUrl.contains("metatft")) listOf("Guinsoo's Rageblade") else emptyList(),
+                    isCarry = i == 0
+                )
+            },
+            augmentPriorities = listOf("Prismatic Ticket"),
+            levelingGuide = "Fast 8",
+            notes = "Guide note",
+            sourceUrl = sourceUrl,
+            teamPlannerCode = teamCode
+        )
+
+        val liveUnits = listOf("Sona", "Garen", "Lux", "Ahri", "Jinx", "Vi")
+        val academyLive = sampleComp(
+            id = "tftacademy_live_sona",
+            env = TftEnvironment.LIVE,
+            title = "Mixmaster Sona",
+            tier = TierRank.S,
+            avg = 4.25,
+            top4 = 52.0,
+            units = liveUnits,
+            sourceUrl = "https://tftacademy.com/tierlist/comps/mixmaster-sona",
+            teamCode = "02001002003004005006000000000000TFTSet19"
+        )
+        val metaTftLiveMatched = sampleComp(
+            id = "metatft_live_cluster1",
+            env = TftEnvironment.LIVE,
+            title = "Sona Mixmaster",
+            tier = TierRank.S,
+            avg = 3.92,
+            top4 = 58.4,
+            units = liveUnits,
+            sourceUrl = "https://www.metatft.com/comps"
+        )
+        val metaTftLiveRising = sampleComp(
+            id = "metatft_live_cluster2",
+            env = TftEnvironment.LIVE,
+            title = "Vayne Reroll",
+            tier = TierRank.A,
+            avg = 4.21,
+            top4 = 54.1,
+            units = listOf("Vayne", "Jarvan IV", "Poppy", "Fiora", "Shen", "Zed"),
+            sourceUrl = "https://www.metatft.com/comps"
+        )
+        val unauthorizedNinja = sampleComp(
+            id = "tftninja_live_blocked",
+            env = TftEnvironment.LIVE,
+            title = "Blocked Ninja Comp",
+            tier = TierRank.S,
+            avg = 3.5,
+            top4 = 65.0,
+            units = listOf("Kaisa", "Aatrox", "Swain", "Nautilus"),
+            sourceUrl = "https://tft.ninja/comps"
+        )
+        val unauthorizedMobalyticsInLive = sampleComp(
+            id = "mobalytics_live_blocked",
+            env = TftEnvironment.LIVE,
+            title = "Blocked Mobalytics Live",
+            tier = TierRank.S,
+            avg = 3.6,
+            top4 = 64.0,
+            units = listOf("Ezreal", "Taric", "Leona", "Braum"),
+            sourceUrl = "https://mobalytics.gg/tft/team-comps"
+        )
+
+        val mergedLive = com.example.data.repository.HybridMetaCompsMerger.mergeLiveHybrid(
+            metaTftLiveComps = listOf(metaTftLiveMatched, metaTftLiveRising, unauthorizedNinja),
+            tftAcademyLiveComps = listOf(academyLive, unauthorizedMobalyticsInLive)
+        )
+        assertEquals(2, mergedLive.size)
+        val hybridSona = mergedLive.first { it.title == "Mixmaster Sona" }
+        // Keeps TFTAcademy team code + upgrades real-time stats & missing items from MetaTFT
+        assertEquals("02001002003004005006000000000000TFTSet19", hybridSona.teamPlannerCode)
+        assertEquals(3.92, hybridSona.avgPlacement, 0.001)
+        assertEquals(58.4, hybridSona.top4Rate, 0.001)
+        assertEquals("MetaTFT + TFTAcademy", hybridSona.trendDelta)
+        assertTrue(hybridSona.hexPlacements.first { it.unitName == "Sona" }.items.contains("Guinsoo's Rageblade"))
+        assertTrue(mergedLive.any { it.title == "Vayne Reroll" })
+        assertTrue(mergedLive.none { it.sourceUrl.contains("tft.ninja") || it.sourceUrl.contains("mobalytics.gg") })
+
+        // PBE: MetaTFT (Data) + Mobalytics (Guides) ONLY — must block tft.ninja & tftacademy.com
+        val mobalyticsPbe = sampleComp(
+            id = "mobalytics_pbe_sona",
+            env = TftEnvironment.PBE,
+            title = "PBE Sona Flex",
+            tier = TierRank.A,
+            avg = 4.35,
+            top4 = 51.0,
+            units = liveUnits,
+            sourceUrl = "https://mobalytics.gg/tft/pbe/team-comps/sona-flex"
+        )
+        val metaTftPbe = sampleComp(
+            id = "metatft_pbe_cluster1",
+            env = TftEnvironment.PBE,
+            title = "Sona Flex",
+            tier = TierRank.S,
+            avg = 3.88,
+            top4 = 60.2,
+            units = liveUnits,
+            sourceUrl = "https://www.metatft.com/pbe-comps"
+        )
+        val blockedAcademyInPbe = sampleComp(
+            id = "tftacademy_pbe_blocked",
+            env = TftEnvironment.PBE,
+            title = "Blocked Academy PBE",
+            tier = TierRank.S,
+            avg = 3.4,
+            top4 = 66.0,
+            units = listOf("Akali", "Kennen", "Shen", "Zed"),
+            sourceUrl = "https://tftacademy.com/tierlist/comps/set19"
+        )
+
+        val mergedPbe = com.example.data.repository.HybridMetaCompsMerger.mergePbeHybrid(
+            metaTftPbeComps = listOf(metaTftPbe, unauthorizedNinja),
+            mobalyticsPbeComps = listOf(mobalyticsPbe, blockedAcademyInPbe)
+        )
+        assertEquals(1, mergedPbe.size)
+        val hybridPbe = mergedPbe.first()
+        assertEquals("PBE Sona Flex", hybridPbe.title)
+        assertEquals(3.88, hybridPbe.avgPlacement, 0.001)
+        assertEquals(60.2, hybridPbe.top4Rate, 0.001)
+        assertEquals("MetaTFT + Mobalytics", hybridPbe.trendDelta)
+        assertTrue(mergedPbe.none { it.sourceUrl.contains("tft.ninja") || it.sourceUrl.contains("tftacademy.com") })
+    }
 }
+
+

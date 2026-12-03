@@ -328,7 +328,8 @@ fun ChampionDetailModalSheet(
     onOpenComp: ((MetaComp) -> Unit)? = null,
     onTraitClick: ((String) -> Unit)? = null
 ) {
-    val profile = remember(championName, environment, champions, comps, items, fallbackCost) {
+    val catalogRev = TftAssetIconResolver.catalogRevision
+    val profile = remember(championName, environment, champions, comps, items, fallbackCost, catalogRev) {
         resolveChampionDetailProfile(
             championName = championName,
             environment = environment,
@@ -480,7 +481,10 @@ fun ChampionDetailSheetContent(
                         )
                     }
                 }
-                val activeTraitDesc = inspectedTrait?.let { TftAssetIconResolver.resolveTraitDescription(it) }
+                val catalogRev = TftAssetIconResolver.catalogRevision
+                val activeTraitDesc = remember(inspectedTrait, profile.environment, catalogRev) {
+                    inspectedTrait?.let { TftAssetIconResolver.resolveTraitDescription(it, profile.environment) }
+                }
                 AnimatedVisibility(visible = !activeTraitDesc.isNullOrBlank()) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -607,7 +611,12 @@ fun ChampionDetailSheetContent(
             }
         }
 
-        // Optimal Items Section (tft.ninja Recommendations)
+        // Optimal Items Section (LIVE: MetaTFT + TFTAcademy • PBE: MetaTFT + Mobalytics)
+        val activeSourceLabel = if (profile.environment == TftEnvironment.LIVE) {
+            "MetaTFT + TFTAcademy"
+        } else {
+            "MetaTFT + Mobalytics"
+        }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -620,7 +629,7 @@ fun ChampionDetailSheetContent(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Recommended Items (tft.ninja)",
+                    text = "Recommended Items ($activeSourceLabel)",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold
@@ -634,7 +643,7 @@ fun ChampionDetailSheetContent(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Text(
-                        text = "No dedicated item build listed for ${profile.name} yet — sync ${profile.environment.label} comps from tft.ninja or flex utility/frontline items.",
+                        text = "No dedicated item build listed for ${profile.name} yet — waiting for ${profile.environment.label} sync from $activeSourceLabel.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
@@ -757,7 +766,7 @@ fun ChampionDetailSheetContent(
             }
         }
 
-        // Recommended Compositions Section (tft.ninja)
+        // Recommended Compositions Section
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -784,7 +793,7 @@ fun ChampionDetailSheetContent(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Text(
-                        text = "No tft.ninja compositions synced for ${profile.name} in ${profile.environment.label} yet.",
+                        text = "No $activeSourceLabel compositions synced for ${profile.name} in ${profile.environment.label} yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier

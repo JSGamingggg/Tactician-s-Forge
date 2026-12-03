@@ -1,6 +1,8 @@
 package com.example.data.repository
 
 import android.content.Context
+import coil.annotation.ExperimentalCoilApi
+import coil.imageLoader
 import com.example.data.model.AugmentTierEntry
 import com.example.data.model.ChampionTierEntry
 import com.example.data.model.ItemTierEntry
@@ -11,7 +13,10 @@ import com.example.data.model.PatchUpdateRecord
 import com.example.data.model.TftEnvironment
 import com.example.data.network.CommunityDragonTftCatalogFetcher
 import com.example.data.network.DDragonApi
+import com.example.data.network.MetaTftCompsScraper
+import com.example.data.network.MobalyticsPbeCompsScraper
 import com.example.data.network.RiotApiClientFactory
+import com.example.data.network.RiotTftPatchNotesFetcher
 import com.example.data.network.TftAcademyCompsScraper
 import com.example.data.network.TftNinjaCompsScraper
 import com.example.data.network.TftipsPatchScraper
@@ -42,11 +47,15 @@ class MetaRepository(
     private val cacheStore: OfflineMetaCacheStore,
     private val tftipsScraper: TftipsPatchScraper = TftipsPatchScraper(),
     private val tftAcademyScraper: TftAcademyCompsScraper = TftAcademyCompsScraper(),
+    @Suppress("UNUSED_PARAMETER")
     private val tftNinjaScraper: TftNinjaCompsScraper = TftNinjaCompsScraper(),
     private val ddragonApi: DDragonApi = RiotApiClientFactory.ddragonApi,
     private val publicClient: OkHttpClient = RiotApiClientFactory.publicOkHttp,
     private val appContext: Context? = null,
-    private val cdragonFetcher: CommunityDragonTftCatalogFetcher = CommunityDragonTftCatalogFetcher(publicClient)
+    private val cdragonFetcher: CommunityDragonTftCatalogFetcher = CommunityDragonTftCatalogFetcher(publicClient),
+    private val riotPatchFetcher: RiotTftPatchNotesFetcher = RiotTftPatchNotesFetcher(publicClient),
+    private val metaTftScraper: MetaTftCompsScraper = MetaTftCompsScraper(),
+    private val mobalyticsPbeScraper: MobalyticsPbeCompsScraper = MobalyticsPbeCompsScraper()
 ) {
     constructor(context: Context) : this(
         cacheStore = OfflineMetaCacheStore(context.applicationContext),
@@ -112,10 +121,10 @@ class MetaRepository(
         }
 
     /**
-     * Fetches LIVE & PBE patch updates from https://tftips.app/en/patches,
-     * LIVE team compositions exclusively from https://tft.ninja/comps, and
-     * PBE team compositions exclusively from https://tft.ninja/comps?e=pbe,
-     * then persists updates offline.
+     * Fetches LIVE team compositions exclusively from MetaTFT + TFTAcademy (Hybrid),
+     * PBE team compositions exclusively from MetaTFT (Data) + Mobalytics (Guides),
+     * and LIVE/PBE patch notes from Riot official news + tftips.app,
+     * then persists updates offline automatically.
      */
     suspend fun refreshAndPersistMeta(forceReplaceComps: Boolean = false): MetaSyncResult = withContext(Dispatchers.IO) {
         syncMutex.withLock {
@@ -135,24 +144,40 @@ class MetaRepository(
                 ?.coerceAtLeast(19)
                 ?: 19
 
-            // Launch ALL independent scrapes concurrently immediately — never block tft.ninja on tftips/ddragon/cdragon
-            val tftNinjaLiveDeferred = async {
+            // Launch ALL independent scrapes concurrently:
+            // LIVE comps: MetaTFT (Data) + TFTAcademy (Guides) ONLY
+            // PBE comps:  MetaTFT (Data) + Mobalytics (Guides) ONLY
+            val metaTftLiveDeferred = async {
                 runCatching {
-                    tftNinjaScraper.fetchLiveTeamComps(
+                    metaTftScraper.fetchLiveComps(
                         livePatchVersion = prevLiveVer,
                         defaultLiveSetNumber = liveSetHint
                     )
                 }.getOrNull()
             }
-            val tftNinjaPbeDeferred = async {
+            val tftAcademyLiveDeferred = async {
                 runCatching {
-                    tftNinjaScraper.fetchPbeTeamComps(
+                    tftAcademyScraper.fetchLiveTeamComps(livePatchVersion = prevLiveVer)
+                }.getOrNull()
+            }
+            val metaTftPbeDeferred = async {
+                runCatching {
+                    metaTftScraper.fetchPbeComps(
+                        pbePatchVersion = prevPbeVer,
+                        defaultPbeSetNumber = pbeSetHint
+                    )
+                }.getOrNull()
+            }
+            val mobalyticsPbeDeferred = async {
+                runCatching {
+                    mobalyticsPbeScraper.fetchPbeComps(
                         pbePatchVersion = prevPbeVer,
                         defaultPbeSetNumber = pbeSetHint
                     )
                 }.getOrNull()
             }
             val tftipsDeferred = async { runCatching { tftipsScraper.fetchPatchesFromTftips() }.getOrNull() }
+            val riotPatchesDeferred = async { runCatching { riotPatchFetcher.fetchOfficialPatchNotes() }.getOrNull() }
             val ddragonDeferred = async {
                 runCatching { ddragonApi.getVersions() }.getOrNull()
             }
@@ -185,46 +210,49 @@ class MetaRepository(
                 }
             }
 
-            // Phase 1: Immediately replace cached LIVE & PBE compositions from Tier S down as soon as tft.ninja responds
-            val tftNinjaLiveResult = tftNinjaLiveDeferred.await()
-            val tftNinjaPbeResult = tftNinjaPbeDeferred.await()
+            // Phase 1: Immediately merge & publish LIVE (MetaTFT + TFTAcademy) and PBE (MetaTFT + Mobalytics)
+            val metaTftLiveResult = metaTftLiveDeferred.await()
+            val tftAcademyLiveResult = tftAcademyLiveDeferred.await()
+            val metaTftPbeResult = metaTftPbeDeferred.await()
+            val mobalyticsPbeResult = mobalyticsPbeDeferred.await()
 
-            val incomingLiveComps = TftNinjaCompsScraper.sortCompsTierSDown(
-                tftNinjaLiveResult?.comps.orEmpty()
-                    .filter { it.sourceUrl.contains("tft.ninja", ignoreCase = true) }
+            val incomingLiveComps = HybridMetaCompsMerger.mergeLiveHybrid(
+                metaTftLiveComps = metaTftLiveResult?.comps.orEmpty(),
+                tftAcademyLiveComps = tftAcademyLiveResult?.liveComps.orEmpty()
             )
-            val incomingPbeComps = TftNinjaCompsScraper.sortCompsTierSDown(
-                tftNinjaPbeResult?.comps.orEmpty()
-                    .filter { it.sourceUrl.contains("tft.ninja", ignoreCase = true) }
+            val incomingPbeComps = HybridMetaCompsMerger.mergePbeHybrid(
+                metaTftPbeComps = metaTftPbeResult?.comps.orEmpty(),
+                mobalyticsPbeComps = mobalyticsPbeResult?.pbeComps.orEmpty()
             )
 
             val customLiveComps = currentBundle.liveComps.filter { it.id.startsWith("custom_") }
             val customPbeComps = currentBundle.pbeComps.filter { it.id.startsWith("custom_") }
 
-            val liveCompsArrived = tftNinjaLiveResult?.fetchedFromNetwork == true && incomingLiveComps.isNotEmpty()
-            val pbeCompsArrived = tftNinjaPbeResult?.fetchedFromNetwork == true && incomingPbeComps.isNotEmpty()
+            val liveCompsArrived = (metaTftLiveResult?.fetchedFromNetwork == true || tftAcademyLiveResult?.fetchedFromNetwork == true) &&
+                incomingLiveComps.isNotEmpty()
+            val pbeCompsArrived = (metaTftPbeResult?.fetchedFromNetwork == true || mobalyticsPbeResult?.fetchedFromNetwork == true) &&
+                incomingPbeComps.isNotEmpty()
 
             val phase1LiveComps = TftNinjaCompsScraper.sortCompsTierSDown(
                 if (liveCompsArrived) {
                     incomingLiveComps + customLiveComps
                 } else {
-                    currentBundle.liveComps.filter {
-                        it.sourceUrl.contains("tft.ninja", ignoreCase = true) || it.id.startsWith("custom_")
-                    }
+                    currentBundle.liveComps.filter { HybridMetaCompsMerger.isAllowedLiveSource(it) }
                 }
             )
             val phase1PbeComps = TftNinjaCompsScraper.sortCompsTierSDown(
                 if (pbeCompsArrived) {
                     incomingPbeComps + customPbeComps
                 } else {
-                    currentBundle.pbeComps.filter {
-                        it.sourceUrl.contains("tft.ninja", ignoreCase = true) || it.id.startsWith("custom_")
-                    }
+                    currentBundle.pbeComps.filter { HybridMetaCompsMerger.isAllowedPbeSource(it) }
                 }
             )
 
-            val phase1LiveSetNumber = tftNinjaLiveResult?.detectedSet ?: liveSetHint
-            val phase1PbeSetNumber = tftNinjaPbeResult?.detectedSet ?: pbeSetHint
+            val academyLiveSetNum = tftAcademyLiveResult?.detectedLiveSet?.let {
+                Regex("""Set\s*(\d+)""", RegexOption.IGNORE_CASE).find(it)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            }
+            val phase1LiveSetNumber = listOfNotNull(metaTftLiveResult?.detectedSet, academyLiveSetNum).maxOrNull() ?: liveSetHint
+            val phase1PbeSetNumber = listOfNotNull(metaTftPbeResult?.detectedSet, mobalyticsPbeResult?.detectedPbeSet).maxOrNull() ?: pbeSetHint
             val phase1LiveSetName = if (phase1LiveSetNumber == liveSetHint && currentBundle.liveVersionInfo.liveSetName.contains("Set $phase1LiveSetNumber", ignoreCase = true)) {
                 currentBundle.liveVersionInfo.liveSetName
             } else {
@@ -253,25 +281,40 @@ class MetaRepository(
                 MetaCacheUpdates.notifyUpdated()
             }
 
-            // Phase 2: Complete patch notes, CommunityDragon live/PBE set catalogs, Data Dragon icons, TFTAcademy catalog tiers, and Team Planner codes
+            // Phase 2: Complete patch notes (tftips + official Riot TFT news), CommunityDragon live/PBE set catalogs, Data Dragon icons, TFTAcademy catalog tiers, and Team Planner codes
             val tftipsResult = tftipsDeferred.await()
+            val riotPatchesResult = riotPatchesDeferred.await()
             val cdragonLive = cdragonLiveDeferred.await()
             val cdragonPbe = cdragonPbeDeferred.await()
-            val liveVersion = tftipsResult?.livePatchVersion ?: prevLiveVer
-            val pbeVersion = tftipsResult?.pbePatchVersion ?: prevPbeVer
+            val incomingLivePatchesCombined = mergeIncomingPatchSources(
+                primary = tftipsResult?.livePatchRecords.orEmpty(),
+                secondary = riotPatchesResult?.livePatchRecords.orEmpty()
+            )
+            val incomingPbePatchesCombined = tftipsResult?.pbePatchRecords.orEmpty()
+            val liveVersion = incomingLivePatchesCombined.firstOrNull()?.version
+                ?: tftipsResult?.livePatchVersion
+                ?: prevLiveVer
+            val pbeVersion = incomingPbePatchesCombined.firstOrNull()?.version
+                ?: tftipsResult?.pbePatchVersion
+                ?: prevPbeVer
             var syncedFromNetwork = tftipsResult?.fetchedFromNetwork == true ||
-                tftNinjaLiveResult?.fetchedFromNetwork == true ||
-                tftNinjaPbeResult?.fetchedFromNetwork == true ||
+                riotPatchesResult?.fetchedFromNetwork == true ||
+                metaTftLiveResult?.fetchedFromNetwork == true ||
+                tftAcademyLiveResult?.fetchedFromNetwork == true ||
+                metaTftPbeResult?.fetchedFromNetwork == true ||
+                mobalyticsPbeResult?.fetchedFromNetwork == true ||
                 cdragonLive?.fetchedFromNetwork == true ||
                 cdragonPbe?.fetchedFromNetwork == true
 
             val detectedLiveSet = listOfNotNull(
                 cdragonLive?.setNumber,
-                tftNinjaLiveResult?.detectedSet
+                metaTftLiveResult?.detectedSet,
+                academyLiveSetNum
             ).maxOrNull() ?: liveSetHint
             val detectedPbeSet = listOfNotNull(
                 cdragonPbe?.setNumber,
-                tftNinjaPbeResult?.detectedSet
+                metaTftPbeResult?.detectedSet,
+                mobalyticsPbeResult?.detectedPbeSet
             ).maxOrNull() ?: pbeSetHint
 
             val liveSetName = when {
@@ -318,7 +361,8 @@ class MetaRepository(
                         championAbilities = cdragonPbe.championAbilities,
                         itemDescriptions = cdragonPbe.itemDescriptions,
                         itemComponents = cdragonPbe.itemComponents,
-                        augmentDescriptions = cdragonPbe.augmentDescriptions
+                        augmentDescriptions = cdragonPbe.augmentDescriptions,
+                        traitDescriptions = cdragonPbe.traitDescriptions
                     )
                 }
             }
@@ -395,18 +439,18 @@ class MetaRepository(
             }
 
             val sourceLabel = if (syncedFromNetwork) {
-                "Patches: tftips.app/en/patches • LIVE: tft.ninja/comps • PBE: tft.ninja/comps?e=pbe"
+                "LIVE: MetaTFT + TFTAcademy • PBE: MetaTFT + Mobalytics • Patches: Riot & tftips"
             } else {
-                "Offline Cache (tftips.app & tft.ninja)"
+                "Offline Cache (MetaTFT, TFTAcademy & Mobalytics)"
             }
 
             val now = System.currentTimeMillis()
             val mergedLivePatches = mergePatchLists(
-                incoming = tftipsResult?.livePatchRecords.orEmpty(),
+                incoming = incomingLivePatchesCombined,
                 existing = currentBundle.livePatches
             )
             val mergedPbePatches = mergePatchLists(
-                incoming = tftipsResult?.pbePatchRecords.orEmpty(),
+                incoming = incomingPbePatchesCombined,
                 existing = currentBundle.pbePatches
             )
 
@@ -457,6 +501,14 @@ class MetaRepository(
             val resolvedLiveComps = resolvedLiveCompsDeferred.await()
             val resolvedPbeComps = resolvedPbeCompsDeferred.await()
 
+            val liveChampRecs = HybridMetaCompsMerger.buildChampionRecommendations(
+                comps = resolvedLiveComps,
+                metaTftRecs = metaTftLiveResult?.championRecommendations.orEmpty()
+            )
+            val pbeChampRecs = HybridMetaCompsMerger.buildChampionRecommendations(
+                comps = resolvedPbeComps,
+                metaTftRecs = metaTftPbeResult?.championRecommendations.orEmpty()
+            )
             val resolvedLiveCatalogDeferred = if (syncedFromNetwork) {
                 async {
                     MetaCatalogSyncHelper.refreshLiveCatalog(
@@ -469,9 +521,10 @@ class MetaRepository(
                         ddragonItemJson = ddragonItemJson,
                         ddragonAugmentJson = ddragonAugmentJson,
                         academyTiers = tftAcademyCatalog,
-                        ninjaChampRecommendations = tftNinjaLiveResult?.championRecommendations.orEmpty(),
+                        ninjaChampRecommendations = liveChampRecs,
                         previousSetNumber = liveSetHint,
-                        cdragonCatalog = cdragonLive
+                        cdragonCatalog = cdragonLive,
+                        latestPatch = mergedLivePatches.firstOrNull()
                     )
                 }
             } else null
@@ -483,10 +536,11 @@ class MetaRepository(
                         existingAugments = currentBundle.pbeAugments,
                         pbeComps = resolvedPbeComps,
                         academyTiers = tftAcademyPbeCatalog,
-                        ninjaChampRecommendations = tftNinjaPbeResult?.championRecommendations.orEmpty(),
+                        ninjaChampRecommendations = pbeChampRecs,
                         pbeSetNumber = detectedPbeSet,
                         previousPbeSetNumber = pbeSetHint,
-                        cdragonCatalog = cdragonPbe
+                        cdragonCatalog = cdragonPbe,
+                        latestPatch = mergedPbePatches.firstOrNull()
                     )
                 }
             } else null
@@ -513,6 +567,9 @@ class MetaRepository(
             val resolvedLiveChampTraits = if (cdragonLive != null && cdragonLive.championTraits.isNotEmpty()) {
                 if (detectedLiveSet != liveSetHint) cdragonLive.championTraits else currentBundle.liveChampionTraits + cdragonLive.championTraits
             } else currentBundle.liveChampionTraits
+            val resolvedLiveTraitDescs = if (cdragonLive != null && cdragonLive.traitDescriptions.isNotEmpty()) {
+                if (detectedLiveSet != liveSetHint) cdragonLive.traitDescriptions else currentBundle.liveTraitDescriptions + cdragonLive.traitDescriptions
+            } else currentBundle.liveTraitDescriptions
 
             val resolvedPbeChampIcons = if (cdragonPbe != null && cdragonPbe.championIcons.isNotEmpty()) {
                 if (detectedPbeSet != pbeSetHint) cdragonPbe.championIcons else currentBundle.pbeChampionIcons + cdragonPbe.championIcons
@@ -532,6 +589,9 @@ class MetaRepository(
             val resolvedPbeChampTraits = if (cdragonPbe != null && cdragonPbe.championTraits.isNotEmpty()) {
                 if (detectedPbeSet != pbeSetHint) cdragonPbe.championTraits else currentBundle.pbeChampionTraits + cdragonPbe.championTraits
             } else currentBundle.pbeChampionTraits
+            val resolvedPbeTraitDescs = if (cdragonPbe != null && cdragonPbe.traitDescriptions.isNotEmpty()) {
+                if (detectedPbeSet != pbeSetHint) cdragonPbe.traitDescriptions else currentBundle.pbeTraitDescriptions + cdragonPbe.traitDescriptions
+            } else currentBundle.pbeTraitDescriptions
 
             val newSignature = TftNinjaCompsScraper.computeCompsSignature(resolvedLiveComps, resolvedPbeComps)
             val compsUpdated = currentBundle.compsSignature.isNotBlank() &&
@@ -539,26 +599,36 @@ class MetaRepository(
                 (resolvedLiveComps.isNotEmpty() || resolvedPbeComps.isNotEmpty())
             val newlyAddedComps = (resolvedLiveComps + resolvedPbeComps).filter { it.id !in existingCompIds }
 
+            val patchesFetchedFromNetwork = tftipsResult?.fetchedFromNetwork == true ||
+                riotPatchesResult?.fetchedFromNetwork == true
             val prevTopLive = currentBundle.livePatches.firstOrNull()
-            val incomingTopLive = tftipsResult?.livePatchRecords?.firstOrNull()
-            val newLivePatchDetected = tftipsResult?.fetchedFromNetwork == true && (
+            val incomingTopLive = mergedLivePatches.firstOrNull()
+            val newLivePatchDetected = patchesFetchedFromNetwork && incomingLivePatchesCombined.isNotEmpty() && (
                 !liveVersion.equals(prevLiveVer, ignoreCase = true) ||
                     (incomingTopLive != null &&
                         incomingTopLive.id != prevTopLive?.id &&
                         currentBundle.livePatches.none {
                             it.id == incomingTopLive.id || it.version.equals(incomingTopLive.version, ignoreCase = true)
-                        })
+                        }) ||
+                    (incomingTopLive != null &&
+                        prevTopLive != null &&
+                        incomingTopLive.version.equals(prevTopLive.version, ignoreCase = true) &&
+                        incomingTopLive.balanceChanges.size > prevTopLive.balanceChanges.size)
                 )
 
             val prevTopPbe = currentBundle.pbePatches.firstOrNull()
-            val incomingTopPbe = tftipsResult?.pbePatchRecords?.firstOrNull()
-            val newPbePatchDetected = tftipsResult?.fetchedFromNetwork == true && (
+            val incomingTopPbe = mergedPbePatches.firstOrNull()
+            val newPbePatchDetected = tftipsResult?.fetchedFromNetwork == true && incomingPbePatchesCombined.isNotEmpty() && (
                 !pbeVersion.equals(prevPbeVer, ignoreCase = true) ||
                     (incomingTopPbe != null &&
                         incomingTopPbe.id != prevTopPbe?.id &&
                         currentBundle.pbePatches.none {
                             it.id == incomingTopPbe.id || it.version.equals(incomingTopPbe.version, ignoreCase = true)
-                        })
+                        }) ||
+                    (incomingTopPbe != null &&
+                        prevTopPbe != null &&
+                        incomingTopPbe.version.equals(prevTopPbe.version, ignoreCase = true) &&
+                        incomingTopPbe.balanceChanges.size > prevTopPbe.balanceChanges.size)
                 )
 
             val updatedVersionInfo = LiveVersionInfo(
@@ -595,13 +665,37 @@ class MetaRepository(
                 liveAugmentIcons = resolvedLiveAugmentIcons,
                 liveChampionCosts = resolvedLiveChampCosts,
                 liveChampionTraits = resolvedLiveChampTraits,
+                liveTraitDescriptions = resolvedLiveTraitDescs,
                 pbeChampionIcons = resolvedPbeChampIcons,
                 pbeTraitIcons = resolvedPbeTraitIcons,
                 pbeItemIcons = resolvedPbeItemIcons,
                 pbeAugmentIcons = resolvedPbeAugmentIcons,
                 pbeChampionCosts = resolvedPbeChampCosts,
-                pbeChampionTraits = resolvedPbeChampTraits
+                pbeChampionTraits = resolvedPbeChampTraits,
+                pbeTraitDescriptions = resolvedPbeTraitDescs
             )
+
+            val iconsUpdated = resolvedLiveChampIcons != currentBundle.liveChampionIcons ||
+                resolvedLiveTraitIcons != currentBundle.liveTraitIcons ||
+                resolvedLiveItemIcons != currentBundle.liveItemIcons ||
+                resolvedLiveAugmentIcons != currentBundle.liveAugmentIcons ||
+                resolvedPbeChampIcons != currentBundle.pbeChampionIcons ||
+                resolvedPbeTraitIcons != currentBundle.pbeTraitIcons ||
+                resolvedPbeItemIcons != currentBundle.pbeItemIcons ||
+                resolvedPbeAugmentIcons != currentBundle.pbeAugmentIcons ||
+                ddragonVersion != currentBundle.ddragonVersion
+
+            val descriptionsOrCatalogUpdated = iconsUpdated ||
+                resolvedLiveTraitDescs != currentBundle.liveTraitDescriptions ||
+                resolvedPbeTraitDescs != currentBundle.pbeTraitDescriptions ||
+                (resolvedLiveCatalog != null && (
+                    resolvedLiveCatalog.champions != currentBundle.liveChampions ||
+                        resolvedLiveCatalog.items != currentBundle.liveItems ||
+                        resolvedLiveCatalog.augments != currentBundle.liveAugments
+                    )) ||
+                resolvedPbeChampions != currentBundle.pbeChampions ||
+                resolvedPbeItems != currentBundle.pbeItems ||
+                resolvedPbeAugments != currentBundle.pbeAugments
 
             val dataChanged = compsUpdated ||
                 newLivePatchDetected ||
@@ -610,19 +704,17 @@ class MetaRepository(
                 pbeSetName != currentBundle.liveVersionInfo.pbeSetName ||
                 mergedLivePatches != currentBundle.livePatches ||
                 mergedPbePatches != currentBundle.pbePatches ||
-                ddragonVersion != currentBundle.ddragonVersion ||
                 resolvedLiveComps != currentBundle.liveComps ||
                 resolvedPbeComps != currentBundle.pbeComps ||
-                (resolvedLiveCatalog != null && (
-                    resolvedLiveCatalog.champions != currentBundle.liveChampions ||
-                        resolvedLiveCatalog.items != currentBundle.liveItems ||
-                        resolvedLiveCatalog.augments != currentBundle.liveAugments
-                    )) ||
-                resolvedPbeChampions != currentBundle.pbeChampions ||
-                resolvedPbeItems != currentBundle.pbeItems ||
-                resolvedPbeAugments != currentBundle.pbeAugments ||
+                descriptionsOrCatalogUpdated ||
                 !cacheStore.hasPersistedCache() ||
                 (now - currentBundle.cachedAtMillis) >= 300_000L
+
+            // Clear Coil's image caches whenever icons or patches change so updated artwork paints immediately
+            // (including in-place artwork replacements at unchanged URLs when a new patch or Data Dragon version drops)
+            if (syncedFromNetwork && (iconsUpdated || newLivePatchDetected || newPbePatchDetected)) {
+                clearCoilImageCaches(clearDisk = newLivePatchDetected || newPbePatchDetected || ddragonVersion != currentBundle.ddragonVersion)
+            }
 
             if (syncedFromNetwork && (dataChanged || forceReplaceComps)) {
                 cacheStore.writeBundle(updatedBundle)
@@ -636,8 +728,18 @@ class MetaRepository(
                 newPbePatchDetected = newPbePatchDetected,
                 newlyAddedComps = newlyAddedComps,
                 compsUpdatedDetected = compsUpdated,
-                syncedFromNetwork = syncedFromNetwork
+                syncedFromNetwork = syncedFromNetwork,
+                catalogAssetsUpdated = descriptionsOrCatalogUpdated
             )
+        }
+    }
+
+    @OptIn(ExperimentalCoilApi::class)
+    private fun clearCoilImageCaches(clearDisk: Boolean) {
+        val loader = runCatching { appContext?.imageLoader }.getOrNull() ?: return
+        runCatching { loader.memoryCache?.clear() }
+        if (clearDisk) {
+            runCatching { loader.diskCache?.clear() }
         }
     }
 
@@ -666,7 +768,7 @@ class MetaRepository(
                 pbeVer = patchRecord.version
             }
         }
-        if (newComp != null) {
+        if (newComp != null && HybridMetaCompsMerger.isAllowedCompForEnvironment(newComp, newComp.environment)) {
             if (newComp.environment == TftEnvironment.LIVE) {
                 updatedLiveComps = TftNinjaCompsScraper.sortCompsTierSDown((listOf(newComp) + updatedLiveComps).distinctBy { it.id })
             } else {
@@ -680,7 +782,7 @@ class MetaRepository(
             liveVersionInfo = current.liveVersionInfo.copy(
                 livePatchVersion = liveVer,
                 pbePatchVersion = pbeVer,
-                source = "Patches: tftips.app/en/patches • LIVE: tft.ninja/comps • PBE: tft.ninja/comps?e=pbe",
+                source = "LIVE: MetaTFT + TFTAcademy • PBE: MetaTFT + Mobalytics • Patches: Riot & tftips",
                 checkedAtMillis = now
             ),
             liveComps = updatedLiveComps,
@@ -693,12 +795,60 @@ class MetaRepository(
         MetaCacheUpdates.notifyUpdated()
     }
 
-    private fun mergePatchLists(
+    internal fun mergeIncomingPatchSources(
+        primary: List<PatchUpdateRecord>,
+        secondary: List<PatchUpdateRecord>
+    ): List<PatchUpdateRecord> {
+        if (secondary.isEmpty()) return sortPatchesNewestFirst(primary)
+        if (primary.isEmpty()) return sortPatchesNewestFirst(secondary)
+        val mergedByVer = LinkedHashMap<String, PatchUpdateRecord>()
+        primary.forEach { rec ->
+            val key = "${rec.environment.name}_${RiotTftPatchNotesFetcher.normalizePatchVersionKey(rec.version)}"
+            mergedByVer[key] = rec
+        }
+        secondary.forEach { sec ->
+            val key = "${sec.environment.name}_${RiotTftPatchNotesFetcher.normalizePatchVersionKey(sec.version)}"
+            val existing = mergedByVer[key]
+            if (existing == null) {
+                mergedByVer[key] = sec
+            } else {
+                // Enrich existing patch card with official Riot highlights/changes if richer
+                val mergedChanges = if (existing.balanceChanges.size >= sec.balanceChanges.size) {
+                    val existingTargets = existing.balanceChanges.map { it.targetName.lowercase() }.toSet()
+                    val extraFromRiot = sec.balanceChanges.filter { it.targetName.lowercase() !in existingTargets }
+                    existing.balanceChanges + extraFromRiot
+                } else {
+                    val secTargets = sec.balanceChanges.map { it.targetName.lowercase() }.toSet()
+                    val extraFromPrimary = existing.balanceChanges.filter { it.targetName.lowercase() !in secTargets }
+                    sec.balanceChanges + extraFromPrimary
+                }
+                val mergedHighlights = (existing.highlights + sec.highlights).distinct().take(8)
+                mergedByVer[key] = existing.copy(
+                    releaseDate = if (existing.releaseDate.isBlank() || existing.releaseDate == "Live Release") sec.releaseDate else existing.releaseDate,
+                    headline = if (existing.headline.length >= sec.headline.length) existing.headline else sec.headline,
+                    highlights = mergedHighlights,
+                    balanceChanges = mergedChanges,
+                    sourceUrl = sec.sourceUrl.takeIf { it.contains("leagueoflegends.com", ignoreCase = true) }
+                        ?: existing.sourceUrl
+                )
+            }
+        }
+        return sortPatchesNewestFirst(mergedByVer.values.toList())
+    }
+
+    internal fun sortPatchesNewestFirst(patches: List<PatchUpdateRecord>): List<PatchUpdateRecord> {
+        return patches.sortedWith(
+            compareByDescending<PatchUpdateRecord> { RiotTftPatchNotesFetcher.parsePatchSortKey(it.version) }
+                .thenByDescending { it.balanceChanges.size }
+        )
+    }
+
+    internal fun mergePatchLists(
         incoming: List<PatchUpdateRecord>,
         existing: List<PatchUpdateRecord>
     ): List<PatchUpdateRecord> {
         fun normVersionKey(rec: PatchUpdateRecord): String =
-            "${rec.environment.name}_${rec.version.lowercase().replace(Regex("[^a-z0-9]"), "")}"
+            "${rec.environment.name}_${RiotTftPatchNotesFetcher.normalizePatchVersionKey(rec.version)}"
 
         val byVersionKey = LinkedHashMap<String, PatchUpdateRecord>()
         val seenIds = HashSet<String>()
@@ -710,7 +860,7 @@ class MetaRepository(
                     byVersionKey[verKey] = rec
                 }
             }
-            return byVersionKey.values.toList()
+            return sortPatchesNewestFirst(byVersionKey.values.toList())
         }
         incoming.forEach { rec ->
             val verKey = normVersionKey(rec)
@@ -720,7 +870,12 @@ class MetaRepository(
             }
         }
         existing
-            .filter { it.id.startsWith("tftips_") || it.sourceUrl.contains("tftips.app", ignoreCase = true) }
+            .filter {
+                it.id.startsWith("tftips_") ||
+                    it.id.startsWith("riot_") ||
+                    it.sourceUrl.contains("tftips.app", ignoreCase = true) ||
+                    it.sourceUrl.contains("leagueoflegends.com", ignoreCase = true)
+            }
             .forEach { old ->
                 val verKey = normVersionKey(old)
                 val idKey = old.id.trim().lowercase()
@@ -728,6 +883,6 @@ class MetaRepository(
                     byVersionKey[verKey] = old
                 }
             }
-        return byVersionKey.values.toList()
+        return sortPatchesNewestFirst(byVersionKey.values.toList())
     }
 }

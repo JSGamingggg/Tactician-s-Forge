@@ -3,6 +3,11 @@ package com.example.ui.viewmodel
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Build
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -25,6 +30,7 @@ import com.example.data.repository.MetaCacheUpdates
 import com.example.data.repository.MetaRepository
 import com.example.data.repository.OfflineMetaBundle
 import com.example.notifications.MetaUpdateNotifier
+import com.example.notifications.PatchMonitorWorker
 import com.example.prefetch.MetaPrefetchScheduler
 import com.example.prefetch.PrefetchScope
 import com.example.prefetch.PrefetchTelemetryStore
@@ -32,7 +38,10 @@ import com.example.data.teamplanner.TftTeamPlannerCodeEncoder
 import com.example.update.AppUpdateCoordinator
 import com.example.update.AppUpdateUiState
 import com.example.update.GitHubReleaseInfo
+import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.messaging.messaging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -81,6 +90,7 @@ class MainViewModel(
 
     private var activeSyncJob: Job? = null
     private var foregroundLiveSyncJob: Job? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var envPersistJob: Job? = null
     private var hasUserExplicitlySelectedEnv = false
     private val prefetchedEnvsInSession = mutableSetOf<TftEnvironment>()
@@ -126,6 +136,9 @@ class MainViewModel(
     private val _copiedCompId = MutableStateFlow<String?>(null)
     val copiedCompId: StateFlow<String?> = _copiedCompId.asStateFlow()
     private var copiedCompClearJob: Job? = null
+
+    private val _hasSessionPatchDelta = MutableStateFlow(false)
+    private var activeTabKey: String = "meta"
 
     val appUpdateState: StateFlow<AppUpdateUiState> = AppUpdateCoordinator.uiState
 
@@ -181,18 +194,22 @@ class MainViewModel(
 
     val favoritesState: StateFlow<UiState<List<FavoriteCompDoc>>> =
         if (currentUserId.isNullOrBlank()) {
-            localStore.localFavoritesFlow
-                .onEach { list -> localStore.publishOverlayPinnedComps(list) }
-                .map<List<FavoriteCompDoc>, UiState<List<FavoriteCompDoc>>> { UiState.Success(it) }
+            combine(localStore.localFavoritesFlow, _metaBundle) { list, bundle ->
+                val reconciled = reconcileFavoritesWithBundle(list, bundle)
+                localStore.publishOverlayPinnedComps(reconciled)
+                UiState.Success(reconciled) as UiState<List<FavoriteCompDoc>>
+            }
                 .stateIn(
                     scope = viewModelScope,
                     started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
                     initialValue = UiState.Loading
                 )
         } else {
-            firestoreRepo.observeFavorites(currentUserId)
-                .onEach { list -> localStore.publishOverlayPinnedComps(list) }
-                .map<List<FavoriteCompDoc>, UiState<List<FavoriteCompDoc>>> { UiState.Success(it) }
+            combine(firestoreRepo.observeFavorites(currentUserId), _metaBundle) { list, bundle ->
+                val reconciled = reconcileFavoritesWithBundle(list, bundle)
+                localStore.publishOverlayPinnedComps(reconciled)
+                UiState.Success(reconciled) as UiState<List<FavoriteCompDoc>>
+            }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
@@ -208,6 +225,30 @@ class MainViewModel(
                     initialValue = UiState.Loading
                 )
         }
+
+    val hasUnreadPatchUpdate: StateFlow<Boolean> = combine(
+        _metaBundle,
+        preferencesState,
+        _hasSessionPatchDelta
+    ) { bundle, prefs, sessionDelta ->
+        val latestLive = bundle.livePatches.firstOrNull()?.version
+            ?.ifBlank { bundle.liveVersionInfo.livePatchVersion }
+            ?: bundle.liveVersionInfo.livePatchVersion
+        val latestPbe = bundle.pbePatches.firstOrNull()?.version
+            ?.ifBlank { bundle.liveVersionInfo.pbePatchVersion }
+            ?: bundle.liveVersionInfo.pbePatchVersion
+        val liveUnread = latestLive.isNotBlank() &&
+            prefs.lastSeenLivePatch.isNotBlank() &&
+            !latestLive.equals(prefs.lastSeenLivePatch, ignoreCase = true)
+        val pbeUnread = latestPbe.isNotBlank() &&
+            prefs.lastSeenPbePatch.isNotBlank() &&
+            !latestPbe.equals(prefs.lastSeenPbePatch, ignoreCase = true)
+        sessionDelta || liveUnread || pbeUnread
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = false
+    )
 
     val metaComps: StateFlow<List<MetaComp>> = combine(_selectedEnvironment, _metaBundle) { env, bundle ->
         metaRepository.getComps(env, bundle)
@@ -347,12 +388,76 @@ class MainViewModel(
                 }
             }
             startForegroundLiveAutoSyncLoop()
+            registerConnectivityRecoveryCallback()
         }
     }
 
     fun onAppPaused() {
         foregroundLiveSyncJob?.cancel()
         foregroundLiveSyncJob = null
+        unregisterConnectivityRecoveryCallback()
+    }
+
+    override fun onCleared() {
+        onAppPaused()
+        super.onCleared()
+    }
+
+    private fun registerConnectivityRecoveryCallback() {
+        val ctx = appContext ?: return
+        if (networkCallback != null) return
+        val cm = runCatching {
+            ctx.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        }.getOrNull() ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                triggerAutoSyncOnConnectivityRegained()
+            }
+
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                val hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+                if (hasInternet) {
+                    triggerAutoSyncOnConnectivityRegained()
+                }
+            }
+        }
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        runCatching {
+            cm.registerNetworkCallback(request, callback)
+            networkCallback = callback
+        }
+    }
+
+    private fun unregisterConnectivityRecoveryCallback() {
+        val cb = networkCallback ?: return
+        networkCallback = null
+        val ctx = appContext ?: return
+        runCatching {
+            val cm = ctx.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            cm?.unregisterNetworkCallback(cb)
+        }
+    }
+
+    private fun triggerAutoSyncOnConnectivityRegained() {
+        if (!autoSyncCompsOnInitEnabled || activeSyncJob?.isActive == true) return
+        val lastChecked = _liveVersionInfo.value?.checkedAtMillis ?: 0L
+        val isStaleOrOffline = _isOfflineFallback.value ||
+            (System.currentTimeMillis() - lastChecked >= CONNECTIVITY_RECOVERY_MIN_INTERVAL_MS)
+        if (isStaleOrOffline) {
+            refreshPatchVersions(
+                notifyIfUpdated = true,
+                onlyNotifyOnChanges = true,
+                triggerPushAlerts = false,
+                forceReplaceComps = true
+            )
+            if (autoCheckAppUpdateOnInit && appContext != null) {
+                checkForAppUpdate(userInitiated = false, dispatchOsNotification = false)
+            }
+        }
     }
 
     private fun startForegroundLiveAutoSyncLoop() {
@@ -379,6 +484,152 @@ class MainViewModel(
                         (consecutiveOfflineCycles + 1).coerceAtMost(4)
                     } else {
                         0
+                    }
+                    if (!_isOfflineFallback.value && autoCheckAppUpdateOnInit && appContext != null) {
+                        checkForAppUpdate(userInitiated = false, dispatchOsNotification = false)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Automatically executes the respective maintenance/sync duties whenever the user
+     * lands on or switches to any bottom navigation tab (`meta`, `tiers`, `patches`, `about`).
+     */
+    fun onTabSelected(tabKey: String) {
+        activeTabKey = tabKey.lowercase()
+        val ctx = appContext
+        val lastChecked = _liveVersionInfo.value?.checkedAtMillis ?: 0L
+        val isDataStale = _isOfflineFallback.value ||
+            (System.currentTimeMillis() - lastChecked >= TAB_SWITCH_STALE_INTERVAL_MS)
+
+        when (activeTabKey) {
+            "meta", "tiers" -> {
+                if (autoSyncCompsOnInitEnabled && isDataStale && activeSyncJob?.isActive != true) {
+                    refreshPatchVersions(
+                        notifyIfUpdated = true,
+                        onlyNotifyOnChanges = true,
+                        triggerPushAlerts = false,
+                        forceReplaceComps = true
+                    )
+                }
+            }
+            "patches" -> {
+                markCurrentPatchesAsRead()
+                if (autoSyncCompsOnInitEnabled && isDataStale && activeSyncJob?.isActive != true) {
+                    refreshPatchVersions(
+                        notifyIfUpdated = true,
+                        onlyNotifyOnChanges = true,
+                        triggerPushAlerts = false,
+                        forceReplaceComps = true
+                    )
+                }
+            }
+            "about" -> {
+                if (ctx != null) {
+                    viewModelScope.launch {
+                        AppUpdateCoordinator.refreshSettingsSnapshot(ctx)
+                        syncNotificationTopicsAndMonitoring(
+                            prefs = preferencesState.value,
+                            appUpdateAlertsEnabled = AppUpdateCoordinator.uiState.value.appUpdateAlertsEnabled
+                        )
+                    }
+                    if (autoCheckAppUpdateOnInit) {
+                        checkForAppUpdate(userInitiated = false, dispatchOsNotification = false)
+                    }
+                }
+            }
+        }
+    }
+
+    fun markCurrentPatchesAsRead() {
+        _hasSessionPatchDelta.value = false
+        val bundle = _metaBundle.value
+        val latestLive = bundle.livePatches.firstOrNull()?.version
+            ?.ifBlank { bundle.liveVersionInfo.livePatchVersion }
+            ?: bundle.liveVersionInfo.livePatchVersion
+        val latestPbe = bundle.pbePatches.firstOrNull()?.version
+            ?.ifBlank { bundle.liveVersionInfo.pbePatchVersion }
+            ?: bundle.liveVersionInfo.pbePatchVersion
+        if (latestLive.isBlank() && latestPbe.isBlank()) return
+        viewModelScope.launch {
+            localStore.updatePreferences(
+                lastSeenLivePatch = latestLive.takeIf { it.isNotBlank() },
+                lastSeenPbePatch = latestPbe.takeIf { it.isNotBlank() }
+            )
+            if (!currentUserId.isNullOrBlank()) {
+                val p = preferencesState.value
+                firestoreRepo.upsertPreferences(
+                    themeMode = ThemeMode.fromRaw(p.themeMode),
+                    selectedEnvironment = TftEnvironment.fromRaw(p.selectedEnvironment),
+                    patchAlertsEnabled = p.patchAlertsEnabled,
+                    pbeAlertsEnabled = p.pbeAlertsEnabled,
+                    balanceAlertsEnabled = p.balanceAlertsEnabled,
+                    trendingAlertsEnabled = p.trendingAlertsEnabled,
+                    lastSeenLivePatch = latestLive.ifBlank { p.lastSeenLivePatch },
+                    lastSeenPbePatch = latestPbe.ifBlank { p.lastSeenPbePatch }
+                )
+            }
+        }
+    }
+
+    private fun reconcileFavoritesWithBundle(
+        favorites: List<FavoriteCompDoc>,
+        bundle: OfflineMetaBundle
+    ): List<FavoriteCompDoc> {
+        if (favorites.isEmpty()) return favorites
+        val liveById = bundle.liveComps.associateBy { it.id }
+        val pbeById = bundle.pbeComps.associateBy { it.id }
+        val liveByTitle = bundle.liveComps.associateBy { it.title.lowercase() }
+        val pbeByTitle = bundle.pbeComps.associateBy { it.title.lowercase() }
+        return favorites.map { fav ->
+            val lookupId = fav.compId.ifBlank { fav.id }
+            if (lookupId.startsWith("custom_")) return@map fav
+            val isPbe = fav.environment.equals(TftEnvironment.PBE.name, ignoreCase = true)
+            val matched = if (isPbe) {
+                pbeById[lookupId] ?: pbeByTitle[fav.title.lowercase()]
+            } else {
+                liveById[lookupId] ?: liveByTitle[fav.title.lowercase()]
+            } ?: return@map fav
+            fav.copy(
+                title = matched.title,
+                tier = matched.tier.name,
+                playstyle = matched.playstyle,
+                carryName = matched.carryName,
+                coreUnits = matched.coreUnits,
+                hexPositions = matched.hexPlacements.map { it.encode() },
+                notes = matched.notes.takeIf { it.isNotBlank() } ?: fav.notes
+            )
+        }
+    }
+
+    private fun syncNotificationTopicsAndMonitoring(
+        prefs: UserPreferencesDoc,
+        appUpdateAlertsEnabled: Boolean? = null
+    ) {
+        val ctx = appContext ?: return
+        runCatching {
+            PatchMonitorWorker.schedulePeriodicAndChainedBackgroundChecks(ctx)
+        }
+        runCatching {
+            if (FirebaseApp.getApps(ctx).isNotEmpty()) {
+                val messaging = Firebase.messaging
+                if (prefs.patchAlertsEnabled || prefs.pbeAlertsEnabled || prefs.balanceAlertsEnabled) {
+                    messaging.subscribeToTopic("tft_patches")
+                } else {
+                    messaging.unsubscribeFromTopic("tft_patches")
+                }
+                if (prefs.trendingAlertsEnabled) {
+                    messaging.subscribeToTopic("tft_trending_comps")
+                } else {
+                    messaging.unsubscribeFromTopic("tft_trending_comps")
+                }
+                if (appUpdateAlertsEnabled != null) {
+                    if (appUpdateAlertsEnabled) {
+                        messaging.subscribeToTopic("tft_app_updates")
+                    } else {
+                        messaging.unsubscribeFromTopic("tft_app_updates")
                     }
                 }
             }
@@ -425,6 +676,10 @@ class MainViewModel(
         val ctx = appContext ?: return
         viewModelScope.launch {
             AppUpdateCoordinator.setAppUpdateAlertsEnabled(ctx, enabled)
+            syncNotificationTopicsAndMonitoring(
+                prefs = preferencesState.value,
+                appUpdateAlertsEnabled = enabled
+            )
         }
     }
 
@@ -588,17 +843,26 @@ class MainViewModel(
                 }
 
                 if (appContext != null && sync.syncedFromNetwork) {
-                    val hasDelta = sync.newLivePatchDetected ||
-                        sync.newPbePatchDetected ||
+                    val patchChanged = sync.newLivePatchDetected || sync.newPbePatchDetected
+                    val hasDelta = patchChanged ||
                         sync.compsUpdatedDetected ||
-                        sync.newlyAddedComps.isNotEmpty()
+                        sync.newlyAddedComps.isNotEmpty() ||
+                        sync.catalogAssetsUpdated
                     viewModelScope.launch(Dispatchers.IO) {
                         MetaPrefetchScheduler.enqueuePrefetch(
                             context = appContext,
-                            scope = if (hasDelta) PrefetchScope.DELTA_SYNC else PrefetchScope.ALL,
+                            scope = if (patchChanged) PrefetchScope.ALL else if (hasDelta) PrefetchScope.DELTA_SYNC else PrefetchScope.ALL,
                             refreshSnapshot = false,
                             replaceExisting = hasDelta
                         )
+                    }
+                }
+
+                if (sync.newLivePatchDetected || sync.newPbePatchDetected) {
+                    if (activeTabKey == "patches") {
+                        markCurrentPatchesAsRead()
+                    } else {
+                        _hasSessionPatchDelta.value = true
                     }
                 }
 
@@ -695,15 +959,22 @@ class MainViewModel(
                 balanceAlertsEnabled = balanceAlertsEnabled,
                 trendingAlertsEnabled = trendingAlertsEnabled
             )
+            val updatedPrefs = preferencesState.value.copy(
+                patchAlertsEnabled = patchAlertsEnabled ?: preferencesState.value.patchAlertsEnabled,
+                pbeAlertsEnabled = pbeAlertsEnabled ?: preferencesState.value.pbeAlertsEnabled,
+                balanceAlertsEnabled = balanceAlertsEnabled ?: preferencesState.value.balanceAlertsEnabled,
+                trendingAlertsEnabled = trendingAlertsEnabled ?: preferencesState.value.trendingAlertsEnabled
+            )
+            syncNotificationTopicsAndMonitoring(updatedPrefs)
             if (!currentUserId.isNullOrBlank()) {
-                val p = preferencesState.value
+                val p = updatedPrefs
                 val result = firestoreRepo.upsertPreferences(
                     themeMode = ThemeMode.fromRaw(p.themeMode),
                     selectedEnvironment = TftEnvironment.fromRaw(p.selectedEnvironment),
-                    patchAlertsEnabled = patchAlertsEnabled ?: p.patchAlertsEnabled,
-                    pbeAlertsEnabled = pbeAlertsEnabled ?: p.pbeAlertsEnabled,
-                    balanceAlertsEnabled = balanceAlertsEnabled ?: p.balanceAlertsEnabled,
-                    trendingAlertsEnabled = trendingAlertsEnabled ?: p.trendingAlertsEnabled,
+                    patchAlertsEnabled = p.patchAlertsEnabled,
+                    pbeAlertsEnabled = p.pbeAlertsEnabled,
+                    balanceAlertsEnabled = p.balanceAlertsEnabled,
+                    trendingAlertsEnabled = p.trendingAlertsEnabled,
                     lastSeenLivePatch = p.lastSeenLivePatch,
                     lastSeenPbePatch = p.lastSeenPbePatch
                 )
@@ -928,6 +1199,8 @@ class MainViewModel(
     private companion object {
         const val TAG = "MainViewModel"
         const val STOP_TIMEOUT_MILLIS = 5000L
+        const val TAB_SWITCH_STALE_INTERVAL_MS = 60_000L
+        const val CONNECTIVITY_RECOVERY_MIN_INTERVAL_MS = 60_000L
         const val RESUME_COMP_REFRESH_INTERVAL_MS = 90_000L
         const val FOREGROUND_LIVE_SYNC_INTERVAL_MS = 120_000L
         const val FOREGROUND_MAX_BACKOFF_MS = 10L * 60L * 1000L

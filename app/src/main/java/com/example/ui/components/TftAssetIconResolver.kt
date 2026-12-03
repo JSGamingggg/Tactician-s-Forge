@@ -56,6 +56,7 @@ object TftAssetIconResolver {
     private var pbeAugmentImages: Map<String, String> = emptyMap()
     private var pbeChampionCosts: Map<String, Int> = emptyMap()
     private var pbeChampionTraits: Map<String, List<String>> = emptyMap()
+    private var pbeTraitDescriptions: Map<String, String> = emptyMap()
     private var liveCatalogChampions: List<CatalogChampionInfo> = emptyList()
     private var pbeCatalogChampions: List<CatalogChampionInfo> = emptyList()
     private var liveChampionAbilities: Map<String, Pair<String, String>> = emptyMap()
@@ -154,7 +155,10 @@ object TftAssetIconResolver {
         augmentDescriptions: Map<String, String> = emptyMap(),
         traitDescriptions: Map<String, String> = emptyMap()
     ) {
-        if (championIcons.isEmpty() && traitIcons.isEmpty() && itemIcons.isEmpty() && augmentIcons.isEmpty()) return
+        if (championIcons.isEmpty() && traitIcons.isEmpty() && itemIcons.isEmpty() && augmentIcons.isEmpty() &&
+            championAbilities.isEmpty() && itemDescriptions.isEmpty() && itemComponents.isEmpty() &&
+            augmentDescriptions.isEmpty() && traitDescriptions.isEmpty()
+        ) return
         val normChamps = HashMap<String, String>(championIcons.size * 2)
         championIcons.forEach { (k, v) ->
             if (v.isNotBlank() && !isPlaceholderIconUrl(v)) normChamps[normalizeLookupKey(k)] = v
@@ -290,9 +294,13 @@ object TftAssetIconResolver {
         championAbilities: Map<String, Pair<String, String>> = emptyMap(),
         itemDescriptions: Map<String, String> = emptyMap(),
         itemComponents: Map<String, List<String>> = emptyMap(),
-        augmentDescriptions: Map<String, String> = emptyMap()
+        augmentDescriptions: Map<String, String> = emptyMap(),
+        traitDescriptions: Map<String, String> = emptyMap()
     ) {
-        if (championIcons.isEmpty() && traitIcons.isEmpty() && itemIcons.isEmpty() && augmentIcons.isEmpty()) return
+        if (championIcons.isEmpty() && traitIcons.isEmpty() && itemIcons.isEmpty() && augmentIcons.isEmpty() &&
+            championAbilities.isEmpty() && itemDescriptions.isEmpty() && itemComponents.isEmpty() &&
+            augmentDescriptions.isEmpty() && traitDescriptions.isEmpty()
+        ) return
         val normChamps = HashMap<String, String>(championIcons.size * 2)
         championIcons.forEach { (k, v) ->
             if (v.isNotBlank() && !isPlaceholderIconUrl(v)) normChamps[normalizeLookupKey(k)] = v
@@ -333,6 +341,10 @@ object TftAssetIconResolver {
         augmentDescriptions.forEach { (k, v) ->
             if (v.isNotBlank()) normAugDescs[normalizeLookupKey(k)] = v
         }
+        val normTraitDescs = HashMap<String, String>(traitDescriptions.size * 2)
+        traitDescriptions.forEach { (k, v) ->
+            if (v.isNotBlank()) normTraitDescs[normalizeLookupKey(k)] = v
+        }
         var changed = !pbeCatalogLoaded
         if (normChamps.isNotEmpty() && normChamps != pbeChampionImages) {
             pbeChampionImages = normChamps
@@ -372,6 +384,10 @@ object TftAssetIconResolver {
         }
         if (normAugDescs.isNotEmpty() && normAugDescs != pbeAugmentDescriptions) {
             pbeAugmentDescriptions = normAugDescs
+            changed = true
+        }
+        if (normTraitDescs.isNotEmpty() && normTraitDescs != pbeTraitDescriptions) {
+            pbeTraitDescriptions = normTraitDescs
             changed = true
         }
         val builtPbeCatalog = LinkedHashMap<String, CatalogChampionInfo>()
@@ -938,18 +954,30 @@ object TftAssetIconResolver {
                 dynamicTraitImages.containsKey(k) ||
                 pbeTraitImages.containsKey(k) ||
                 liveSetTraitDescriptions.containsKey(k) ||
+                pbeTraitDescriptions.containsKey(k) ||
                 traitDescriptionCatalog.containsKey(k)
         }
     }
 
-    fun resolveTraitDescription(traitNameOrId: String): String? {
+    fun resolveTraitDescription(traitNameOrId: String, environment: TftEnvironment? = null): String? {
         val clean = traitNameOrId.replace(REGEX_LEADING_COUNT, "").trim()
         val norm = normalizeLookupKey(clean)
         val rawNorm = normalizeLookupKey(traitNameOrId)
-        val raw = liveSetTraitDescriptions[norm]
-            ?: liveSetTraitDescriptions[rawNorm]
-            ?: traitDescriptionCatalog[norm]
-            ?: traitDescriptionCatalog[rawNorm]
+        val raw = if (environment == TftEnvironment.PBE) {
+            pbeTraitDescriptions[norm]
+                ?: pbeTraitDescriptions[rawNorm]
+                ?: liveSetTraitDescriptions[norm]
+                ?: liveSetTraitDescriptions[rawNorm]
+                ?: traitDescriptionCatalog[norm]
+                ?: traitDescriptionCatalog[rawNorm]
+        } else {
+            liveSetTraitDescriptions[norm]
+                ?: liveSetTraitDescriptions[rawNorm]
+                ?: traitDescriptionCatalog[norm]
+                ?: traitDescriptionCatalog[rawNorm]
+                ?: pbeTraitDescriptions[norm]
+                ?: pbeTraitDescriptions[rawNorm]
+        }
         return raw?.let { sanitizeTftDescription(it) }?.takeIf { it.isNotBlank() }
     }
 

@@ -115,6 +115,7 @@ fun AboutScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var hasNotifPerm by remember { mutableStateOf(TftNotificationHelper.hasNotificationPermission(context)) }
+    var canDrawOverlay by remember { mutableStateOf(OverlayController.canDrawOverlays(context)) }
     var deniedPromptOnce by rememberSaveable { mutableStateOf(false) }
     var showPrivacyDialog by rememberSaveable { mutableStateOf(false) }
     var showClearLocalDialog by rememberSaveable { mutableStateOf(false) }
@@ -124,6 +125,7 @@ fun AboutScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasNotifPerm = TftNotificationHelper.hasNotificationPermission(context)
+                canDrawOverlay = OverlayController.canDrawOverlays(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -167,7 +169,7 @@ fun AboutScreen(
         }
     }
 
-    val canDrawOverlay = OverlayController.canDrawOverlays(context)
+    // canDrawOverlay is tracked reactively above and refreshed automatically on ON_RESUME
 
     val notificationsCard: @Composable (Modifier) -> Unit = { cardModifier ->
         HextechPanelCard(

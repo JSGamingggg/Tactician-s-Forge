@@ -141,6 +141,8 @@ internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 
 class MainActivity : ComponentActivity() {
     private var openAppUpdateSignal by mutableStateOf(false)
+    private var pendingTabSignal by mutableStateOf<String?>(null)
+    private var pendingEnvironmentSignal by mutableStateOf<String?>(null)
     private var displayManager: DisplayManager? = null
     private val displayRefreshListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
@@ -168,7 +170,13 @@ class MainActivity : ComponentActivity() {
             AppRoot(
                 initialTabKey = initialTab,
                 initialEnvironmentKey = initialEnv,
+                pendingTabKey = pendingTabSignal,
+                pendingEnvironmentKey = pendingEnvironmentSignal,
                 openAppUpdateOnLaunch = openAppUpdateSignal,
+                onConsumedNavigationSignal = {
+                    pendingTabSignal = null
+                    pendingEnvironmentSignal = null
+                },
                 onConsumedAppUpdateSignal = { openAppUpdateSignal = false }
             )
         }
@@ -194,6 +202,12 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        intent.getStringExtra(TftNotificationHelper.EXTRA_NAV_TAB)?.takeIf { it.isNotBlank() }?.let {
+            pendingTabSignal = it
+        }
+        intent.getStringExtra(TftNotificationHelper.EXTRA_ENVIRONMENT)?.takeIf { it.isNotBlank() }?.let {
+            pendingEnvironmentSignal = it
+        }
         if (intent.getBooleanExtra(TftNotificationHelper.EXTRA_OPEN_APP_UPDATE, false)) {
             openAppUpdateSignal = true
         }
@@ -204,7 +218,10 @@ class MainActivity : ComponentActivity() {
 fun AppRoot(
     initialTabKey: String?,
     initialEnvironmentKey: String?,
+    pendingTabKey: String? = null,
+    pendingEnvironmentKey: String? = null,
     openAppUpdateOnLaunch: Boolean = false,
+    onConsumedNavigationSignal: () -> Unit = {},
     onConsumedAppUpdateSignal: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -294,7 +311,10 @@ fun AppRoot(
                     localStore = localStore,
                     initialTabKey = initialTabKey,
                     initialEnvironmentKey = initialEnvironmentKey,
+                    pendingTabKey = pendingTabKey,
+                    pendingEnvironmentKey = pendingEnvironmentKey,
                     openAppUpdateOnLaunch = openAppUpdateOnLaunch,
+                    onConsumedNavigationSignal = onConsumedNavigationSignal,
                     onConsumedAppUpdateSignal = onConsumedAppUpdateSignal
                 )
             }
@@ -308,7 +328,10 @@ private fun AuthenticatedOrGuestWorkspace(
     localStore: LocalPreferencesStore,
     initialTabKey: String?,
     initialEnvironmentKey: String?,
+    pendingTabKey: String?,
+    pendingEnvironmentKey: String?,
     openAppUpdateOnLaunch: Boolean,
+    onConsumedNavigationSignal: () -> Unit,
     onConsumedAppUpdateSignal: () -> Unit
 ) {
     val context = LocalContext.current
@@ -350,6 +373,7 @@ private fun AuthenticatedOrGuestWorkspace(
     val snackbarMessage by mainViewModel.snackbarMessage.collectAsStateWithLifecycle()
     val copiedCompId by mainViewModel.copiedCompId.collectAsStateWithLifecycle()
     val appUpdateState by mainViewModel.appUpdateState.collectAsStateWithLifecycle()
+    val hasUnreadPatchUpdate by mainViewModel.hasUnreadPatchUpdate.collectAsStateWithLifecycle()
 
     val hasPendingAppUpdate = appUpdateState.status is AppUpdateStatus.UpdateAvailable ||
         appUpdateState.status is AppUpdateStatus.Downloading ||
@@ -359,6 +383,22 @@ private fun AuthenticatedOrGuestWorkspace(
 
     var currentTab by rememberSaveable {
         mutableStateOf(AppTab.fromKey(initialTabKey))
+    }
+
+    LaunchedEffect(currentTab) {
+        mainViewModel.onTabSelected(currentTab.key)
+    }
+
+    LaunchedEffect(pendingTabKey, pendingEnvironmentKey) {
+        if (!pendingTabKey.isNullOrBlank()) {
+            currentTab = AppTab.fromKey(pendingTabKey)
+        }
+        if (!pendingEnvironmentKey.isNullOrBlank()) {
+            mainViewModel.setEnvironment(TftEnvironment.fromRaw(pendingEnvironmentKey))
+        }
+        if (!pendingTabKey.isNullOrBlank() || !pendingEnvironmentKey.isNullOrBlank()) {
+            onConsumedNavigationSignal()
+        }
     }
 
 
@@ -472,7 +512,9 @@ private fun AuthenticatedOrGuestWorkspace(
                                         colors = navItemColors,
                                         icon = {
                                             val navIcon = if (selected) tab.selectedIcon else tab.unselectedIcon
-                                            if (tab == AppTab.ABOUT && hasPendingAppUpdate) {
+                                            val showTabBadge = (tab == AppTab.ABOUT && hasPendingAppUpdate) ||
+                                                (tab == AppTab.PATCHES && hasUnreadPatchUpdate)
+                                            if (showTabBadge) {
                                                 BadgedBox(badge = { Badge() }) {
                                                     Icon(
                                                         imageVector = navIcon,
@@ -526,7 +568,9 @@ private fun AuthenticatedOrGuestWorkspace(
                                     alwaysShowLabel = compactRailLabels,
                                     icon = {
                                         val railIcon = if (selected) tab.selectedIcon else tab.unselectedIcon
-                                        if (tab == AppTab.ABOUT && hasPendingAppUpdate) {
+                                        val showRailBadge = (tab == AppTab.ABOUT && hasPendingAppUpdate) ||
+                                            (tab == AppTab.PATCHES && hasUnreadPatchUpdate)
+                                        if (showRailBadge) {
                                             BadgedBox(badge = { Badge() }) {
                                                 Icon(
                                                     imageVector = railIcon,

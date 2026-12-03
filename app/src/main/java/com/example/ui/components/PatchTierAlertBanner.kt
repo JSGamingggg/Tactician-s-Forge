@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -23,18 +26,26 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.DeltaType
 import com.example.data.model.PatchUpdateRecord
 import com.example.data.model.TftEnvironment
 import com.example.ui.theme.LocalHextechColors
@@ -194,6 +205,53 @@ fun PatchTierDetailsDialog(
     onDismiss: () -> Unit
 ) {
     if (patch == null) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var selectedFilter by androidx.compose.runtime.remember(patch.id) {
+        androidx.compose.runtime.mutableStateOf("ALL")
+    }
+
+    val filterOptions = androidx.compose.runtime.remember(patch.balanceChanges) {
+        val changes = patch.balanceChanges
+        buildList {
+            add("ALL" to "All (${changes.size})")
+            val buffs = changes.count { it.deltaType == com.example.data.model.DeltaType.BUFF }
+            val nerfs = changes.count { it.deltaType == com.example.data.model.DeltaType.NERF }
+            val adjusts = changes.count {
+                it.deltaType == com.example.data.model.DeltaType.ADJUST ||
+                    it.deltaType == com.example.data.model.DeltaType.NEW
+            }
+            if (buffs > 0) add("BUFF" to "Buffs ($buffs)")
+            if (nerfs > 0) add("NERF" to "Nerfs ($nerfs)")
+            if (adjusts > 0) add("ADJUST" to "Adjust ($adjusts)")
+            val categories = listOf("Champion", "Trait", "Item", "Augment", "System")
+            categories.forEach { cat ->
+                val count = changes.count { it.category.contains(cat, ignoreCase = true) }
+                if (count > 0) add("CAT_$cat" to "${cat}s ($count)")
+            }
+        }
+    }
+
+    val visibleChanges = androidx.compose.runtime.remember(patch.balanceChanges, selectedFilter) {
+        when {
+            selectedFilter == "ALL" -> patch.balanceChanges
+            selectedFilter == "BUFF" -> patch.balanceChanges.filter { it.deltaType == com.example.data.model.DeltaType.BUFF }
+            selectedFilter == "NERF" -> patch.balanceChanges.filter { it.deltaType == com.example.data.model.DeltaType.NERF }
+            selectedFilter == "ADJUST" -> patch.balanceChanges.filter {
+                it.deltaType == com.example.data.model.DeltaType.ADJUST ||
+                    it.deltaType == com.example.data.model.DeltaType.NEW
+            }
+            selectedFilter.startsWith("CAT_") -> {
+                val cat = selectedFilter.removePrefix("CAT_")
+                patch.balanceChanges.filter { it.category.contains(cat, ignoreCase = true) }
+            }
+            else -> patch.balanceChanges
+        }
+    }
+
+    val officialSourceUrl = androidx.compose.runtime.remember(patch.sourceUrl) {
+        patch.sourceUrl.trim().takeIf { it.startsWith("https://", ignoreCase = true) }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -206,24 +264,31 @@ fun PatchTierDetailsDialog(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary
                 )
-                Text(
-                    text = patch.title.ifBlank { "Patch ${patch.version} Changes" },
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
+                Column {
+                    Text(
+                        text = patch.title.ifBlank { "Patch ${patch.version} Changes" },
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${patch.environment.label} ${patch.version} • ${patch.releaseDate}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
             }
         },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = 500.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = patch.headline,
+                    text = sanitizeExternalSourceMentions(patch.headline).ifBlank { patch.headline },
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.secondary
@@ -231,14 +296,15 @@ fun PatchTierDetailsDialog(
 
                 if (patch.highlights.isNotEmpty()) {
                     Text(
-                        text = "Summary by Category:",
+                        text = "Patch Highlights:",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     patch.highlights.forEach { h ->
+                        val clean = sanitizeExternalSourceMentions(h).ifBlank { h }
                         Text(
-                            text = "• $h",
+                            text = "• $clean",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -246,14 +312,35 @@ fun PatchTierDetailsDialog(
                 }
 
                 if (patch.balanceChanges.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "All Patch Balance Changes (${patch.balanceChanges.size}):",
+                        text = "Balance Changes (${visibleChanges.size} of ${patch.balanceChanges.size}):",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    patch.balanceChanges.forEach { bc ->
+                    if (filterOptions.size > 2) {
+                        androidx.compose.foundation.lazy.LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(filterOptions.size) { idx ->
+                                val (key, label) = filterOptions[idx]
+                                val isSelected = selectedFilter == key
+                                androidx.compose.material3.FilterChip(
+                                    selected = isSelected,
+                                    onClick = { selectedFilter = key },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    visibleChanges.forEach { bc ->
                         val prev = bc.previousValue.replace(Regex("\\s+"), " ").trim()
                         val next = bc.newValue.replace(Regex("\\s+"), " ").trim()
                         val diffText = when {
@@ -308,18 +395,14 @@ fun PatchTierDetailsDialog(
                                         text = diffText,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                                 if (cleanSummary.isNotBlank()) {
                                     Text(
                                         text = cleanSummary,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -328,12 +411,30 @@ fun PatchTierDetailsDialog(
                 }
             }
         },
+        dismissButton = if (officialSourceUrl != null) {
+            {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(officialSourceUrl)
+                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                ) {
+                    Text("Source Page")
+                }
+            }
+        } else null,
         confirmButton = {
             Button(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Got It", fontWeight = FontWeight.Bold)
+                Text("Close", fontWeight = FontWeight.Bold)
             }
         }
     )

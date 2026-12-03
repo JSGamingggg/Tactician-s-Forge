@@ -5217,7 +5217,93 @@ class ExampleRobolectricTest {
         )
         assertEquals("Gain a champion.", cleanedMacro)
     }
+
+    @Test
+    fun metaTftAndMobalyticsScrapersParseLiveAndPbePayloadsCleanly() {
+        val metaTftDataJson = """
+            {
+              "results": {
+                "data": {
+                  "cluster_details": {
+                    "c1": {
+                      "name": [{"name": "TFT19_Mixmaster", "type": "trait"}, {"name": "TFT19_Sona", "type": "unit"}],
+                      "units_string": "TFT19_Sona,TFT19_Garen,TFT19_Lux,TFT19_Ahri,TFT19_Vi",
+                      "levelling": "Fast 8",
+                      "builds": [
+                        {"unit": "TFT19_Sona", "buildName": ["TFT_Item_GuinsoosRageblade", "TFT_Item_SpearOfShojin"]}
+                      ],
+                      "augments": ["TFT19_Augment_PrismaticTicket"]
+                    }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val metaTftStatsJson = """
+            {
+              "results": [
+                {"cluster": "c1", "places": [22, 18, 16, 14, 10, 8, 7, 5]}
+              ]
+            }
+        """.trimIndent()
+
+        val metaTftScraper = com.example.data.network.MetaTftCompsScraper(urlFetcher = { url ->
+            when {
+                url.contains("comps_data") -> metaTftDataJson
+                url.contains("comps_stats") -> metaTftStatsJson
+                else -> null
+            }
+        })
+        val liveRes = metaTftScraper.fetchLiveComps(livePatchVersion = "19.1", defaultLiveSetNumber = 19)
+        assertTrue(liveRes.fetchedFromNetwork)
+        assertEquals(1, liveRes.comps.size)
+        val liveComp = liveRes.comps.first()
+        assertEquals(TftEnvironment.LIVE, liveComp.environment)
+        assertTrue(liveComp.sourceUrl.contains("metatft.com"))
+        // Weighted avg of [22,18,16,14,10,8,7,5] = (22+36+48+56+50+48+49+40)/100 = 3.49
+        assertEquals(3.49, liveComp.avgPlacement, 0.01)
+        assertEquals(70.0, liveComp.top4Rate, 0.1)
+        assertEquals(22.0, liveComp.winRate, 0.1)
+        assertTrue(liveComp.coreUnits.contains("Sona"))
+
+        val pbeRes = metaTftScraper.fetchPbeComps(pbePatchVersion = "19.2-PBE", defaultPbeSetNumber = 19)
+        assertTrue(pbeRes.fetchedFromNetwork)
+        assertEquals(TftEnvironment.PBE, pbeRes.comps.first().environment)
+        assertTrue(pbeRes.comps.first().sourceUrl.contains("metatft.com/pbe"))
+
+        val mobalyticsHtml = """
+            <html><body>
+              <script>window.__APOLLO_STATE__ = {
+                "Comp:1": {
+                  "title": "PBE Star Forger Sona",
+                  "slug": "pbe-star-forger-sona",
+                  "tier": "S",
+                  "playstyle": "Fast 9",
+                  "description": "Fast 9 PBE cap board built around Sona and frontline.",
+                  "champions": [
+                    {"name": "TFT19_Sona", "row": 3, "col": 0, "cost": 5, "isCarry": true, "items": ["TFT_Item_GuinsoosRageblade"]},
+                    {"name": "TFT19_Garen", "row": 0, "col": 3, "cost": 4},
+                    {"name": "TFT19_Lux", "row": 3, "col": 6, "cost": 3},
+                    {"name": "TFT19_Vi", "row": 0, "col": 2, "cost": 2}
+                  ],
+                  "augments": ["Prismatic Ticket"]
+                }
+              };</script>
+            </body></html>
+        """.trimIndent()
+
+        val mobalyticsScraper = com.example.data.network.MobalyticsPbeCompsScraper(urlFetcher = { mobalyticsHtml })
+        val mobaRes = mobalyticsScraper.fetchPbeComps(pbePatchVersion = "19.2-PBE", defaultPbeSetNumber = 19)
+        assertTrue(mobaRes.fetchedFromNetwork)
+        assertEquals(1, mobaRes.pbeComps.size)
+        val mobaComp = mobaRes.pbeComps.first()
+        assertEquals(TftEnvironment.PBE, mobaComp.environment)
+        assertEquals("PBE Star Forger Sona", mobaComp.title)
+        assertTrue(mobaComp.sourceUrl.contains("mobalytics.gg"))
+        assertTrue(mobaComp.coreUnits.contains("Sona"))
+    }
 }
+
 
 
 

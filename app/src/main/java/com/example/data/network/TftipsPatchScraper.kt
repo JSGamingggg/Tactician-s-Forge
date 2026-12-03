@@ -40,8 +40,23 @@ class TftipsPatchScraper(
         val parsedFromJson = parseNextDataPatches(mainHtml)
         val parsedCards = parseHtmlPatchCards(mainHtml)
 
+        // Always enrich top LIVE patches and top PBE patches (up to 6 total) so every recent patch is fully readable
+        val indicesToEnrich = buildSet {
+            var liveCount = 0
+            var pbeCount = 0
+            parsedCards.forEachIndexed { idx, card ->
+                if (card.sourceUrl.isBlank() || card.sourceUrl == TFTIPS_PATCHES_URL) return@forEachIndexed
+                if (card.environment == TftEnvironment.PBE && pbeCount < 2) {
+                    add(idx)
+                    pbeCount++
+                } else if (card.environment == TftEnvironment.LIVE && liveCount < 4) {
+                    add(idx)
+                    liveCount++
+                }
+            }
+        }
         val detailFutures = parsedCards.mapIndexed { index, cardRecord ->
-            if (index < 4 && cardRecord.sourceUrl.isNotBlank() && cardRecord.sourceUrl != TFTIPS_PATCHES_URL) {
+            if (index in indicesToEnrich) {
                 PATCH_DETAIL_POOL.submit(Callable {
                     val detailHtml = runCatching { fetchUrl(cardRecord.sourceUrl) }.getOrNull()
                     if (detailHtml != null) enrichPatchWithDetailHtml(cardRecord, detailHtml) else cardRecord
@@ -146,7 +161,7 @@ class TftipsPatchScraper(
                             if (normalizedPbeVer.contains("PBE", ignoreCase = true)) normalizedPbeVer else "$normalizedPbeVer-PBE"
                         }
                         targetSet != null -> "$targetSet.1-PBE"
-                        else -> "19.2-PBE"
+                        else -> inferNextPbeVersionFromHtml(html)
                     }
                 }
                 else -> {
@@ -457,7 +472,7 @@ class TftipsPatchScraper(
         val bestLines = rawLines.filter { it.contains("→") || it.contains("+") || it.contains("%") || it.contains("Trait") }
             .ifEmpty { rawLines }
 
-        val summary = bestLines.take(2).joinToString(" | ").take(130)
+        val summary = bestLines.take(4).joinToString(" • ").take(320)
             .ifBlank { "Balance adjustment in latest patch" }
 
         val compactOld = sanitizeCompactStatValue(firstOld.ifBlank { delVal })
@@ -518,10 +533,26 @@ class TftipsPatchScraper(
             targetName = targetName,
             category = detectCategoryFromHtml(snippet),
             deltaType = null,
-            summary = cleanText(summary).take(130),
+            summary = cleanText(summary).take(320),
             previousValue = sanitizeCompactStatValue(oldVal),
             newValue = sanitizeCompactStatValue(newVal.ifBlank { insVal })
         )
+    }
+
+    private fun inferNextPbeVersionFromHtml(html: String): String {
+        val highestLive = PATCH_VERSION_REGEX.findAll(html)
+            .map { it.value }
+            .filter { !it.contains("pbe", ignoreCase = true) }
+            .maxByOrNull { RiotTftPatchNotesFetcher.parsePatchSortKey(it) }
+        val match = highestLive?.let { Regex("""(\d+)\.(\d+)""").find(it) }
+        if (match != null) {
+            val major = match.groupValues[1].toIntOrNull()
+            val minor = match.groupValues[2].toIntOrNull()
+            if (major != null && minor != null) {
+                return "$major.${minor + 1}-PBE"
+            }
+        }
+        return "19.2-PBE"
     }
 
     private fun detectCategoryFromHtml(rawHtml: String): String {

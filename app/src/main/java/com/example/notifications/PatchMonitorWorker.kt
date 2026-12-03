@@ -55,15 +55,16 @@ class PatchMonitorWorker(
                 bundle = bundle
             )
 
-            // Warm local image disk cache for any newly synced comps, champions, items & augments
+            // Warm local image disk cache for any newly synced comps, champions, items, augments, icons & descriptions
             if (syncResult.syncedFromNetwork) {
-                val hasMetaDelta = syncResult.newLivePatchDetected ||
-                    syncResult.newPbePatchDetected ||
+                val patchChanged = syncResult.newLivePatchDetected || syncResult.newPbePatchDetected
+                val hasMetaDelta = patchChanged ||
                     syncResult.compsUpdatedDetected ||
-                    syncResult.newlyAddedComps.isNotEmpty()
+                    syncResult.newlyAddedComps.isNotEmpty() ||
+                    syncResult.catalogAssetsUpdated
                 MetaPrefetchScheduler.enqueuePrefetch(
                     context = applicationContext,
-                    scope = if (hasMetaDelta) PrefetchScope.DELTA_SYNC else PrefetchScope.ALL,
+                    scope = if (patchChanged) PrefetchScope.ALL else if (hasMetaDelta) PrefetchScope.DELTA_SYNC else PrefetchScope.ALL,
                     refreshSnapshot = false,
                     replaceExisting = hasMetaDelta
                 )

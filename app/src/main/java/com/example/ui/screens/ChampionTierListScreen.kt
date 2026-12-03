@@ -141,6 +141,15 @@ fun ChampionTierListScreen(
     var inspectedChampion by remember { mutableStateOf<Pair<String, Int?>?>(null) }
     var inspectedSynergyComp by remember { mutableStateOf<MetaComp?>(null) }
 
+    LaunchedEffect(comps) {
+        val active = inspectedSynergyComp ?: return@LaunchedEffect
+        if (!active.id.startsWith("custom_")) {
+            inspectedSynergyComp = comps.firstOrNull { it.id == active.id }
+                ?: comps.firstOrNull { it.title.equals(active.title, ignoreCase = true) && it.environment == active.environment }
+                ?: active
+        }
+    }
+
     val availableCosts = remember(champions) { extractChampionCosts(champions) }
     val availableTraitOptions = remember(champions, TftAssetIconResolver.catalogRevision) {
         extractChampionTraitOptions(champions)

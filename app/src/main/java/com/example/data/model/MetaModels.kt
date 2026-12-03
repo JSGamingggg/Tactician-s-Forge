@@ -63,7 +63,7 @@ data class MetaComp(
     val levelingGuide: String,
     val notes: String,
     val setName: String = environment.setName,
-    val sourceUrl: String = "https://tft.ninja/comps",
+    val sourceUrl: String = "https://www.metatft.com/comps",
     val teamPlannerCode: String = "",
     val levelGuideStages: List<LevelTransitionStage> = emptyList()
 )
@@ -169,6 +169,7 @@ data class MetaSyncResult(
     val newPbePatchDetected: Boolean = false,
     val newlyAddedComps: List<MetaComp> = emptyList(),
     val compsUpdatedDetected: Boolean = false,
-    val syncedFromNetwork: Boolean = false
+    val syncedFromNetwork: Boolean = false,
+    val catalogAssetsUpdated: Boolean = false
 )
 

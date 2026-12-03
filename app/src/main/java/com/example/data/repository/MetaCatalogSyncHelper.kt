@@ -2,10 +2,12 @@ package com.example.data.repository
 
 import com.example.data.model.AugmentTier
 import com.example.data.model.AugmentTierEntry
+import com.example.data.model.BalanceChangeEntry
 import com.example.data.model.ChampionTierEntry
 import com.example.data.model.ItemCategory
 import com.example.data.model.ItemTierEntry
 import com.example.data.model.MetaComp
+import com.example.data.model.PatchUpdateRecord
 import com.example.data.model.TftEnvironment
 import com.example.data.model.TierRank
 import com.example.data.network.CDragonSetCatalogSnapshot
@@ -43,38 +45,48 @@ object MetaCatalogSyncHelper {
         academyTiers: TftAcademyCatalogTiers?,
         ninjaChampRecommendations: Map<String, TftNinjaChampionRecommendation> = emptyMap(),
         previousSetNumber: Int? = null,
-        cdragonCatalog: CDragonSetCatalogSnapshot? = null
+        cdragonCatalog: CDragonSetCatalogSnapshot? = null,
+        latestPatch: PatchUpdateRecord? = null
     ): LiveCatalogRefreshResult {
         val setRolledOver = previousSetNumber != null && previousSetNumber != liveSetNumber
-        val updatedChampions = refreshLiveChampions(
-            existing = existingChampions,
-            liveComps = liveComps,
-            liveSetNumber = liveSetNumber,
-            ddragonChampJson = ddragonChampJson,
-            targetEnv = TftEnvironment.LIVE,
-            ninjaChampRecommendations = ninjaChampRecommendations,
-            setRolledOver = setRolledOver,
-            cdragonCatalog = cdragonCatalog
+        val updatedChampions = applyLatestPatchDeltasToChampions(
+            refreshLiveChampions(
+                existing = existingChampions,
+                liveComps = liveComps,
+                liveSetNumber = liveSetNumber,
+                ddragonChampJson = ddragonChampJson,
+                targetEnv = TftEnvironment.LIVE,
+                ninjaChampRecommendations = ninjaChampRecommendations,
+                setRolledOver = setRolledOver,
+                cdragonCatalog = cdragonCatalog
+            ),
+            latestPatch = latestPatch
         )
-        val updatedItems = refreshLiveItems(
-            existing = existingItems,
-            liveComps = liveComps,
-            liveSetNumber = liveSetNumber,
-            ddragonItemJson = ddragonItemJson,
-            academyTiers = academyTiers,
-            targetEnv = TftEnvironment.LIVE,
-            setRolledOver = setRolledOver,
-            cdragonCatalog = cdragonCatalog
+        val updatedItems = applyLatestPatchDeltasToItems(
+            refreshLiveItems(
+                existing = existingItems,
+                liveComps = liveComps,
+                liveSetNumber = liveSetNumber,
+                ddragonItemJson = ddragonItemJson,
+                academyTiers = academyTiers,
+                targetEnv = TftEnvironment.LIVE,
+                setRolledOver = setRolledOver,
+                cdragonCatalog = cdragonCatalog
+            ),
+            latestPatch = latestPatch
         )
-        val updatedAugments = refreshLiveAugments(
-            existing = existingAugments,
-            liveComps = liveComps,
-            liveSetNumber = liveSetNumber,
-            ddragonAugmentJson = ddragonAugmentJson,
-            academyTiers = academyTiers,
-            targetEnv = TftEnvironment.LIVE,
-            setRolledOver = setRolledOver,
-            cdragonCatalog = cdragonCatalog
+        val updatedAugments = applyLatestPatchDeltasToAugments(
+            refreshLiveAugments(
+                existing = existingAugments,
+                liveComps = liveComps,
+                liveSetNumber = liveSetNumber,
+                ddragonAugmentJson = ddragonAugmentJson,
+                academyTiers = academyTiers,
+                targetEnv = TftEnvironment.LIVE,
+                setRolledOver = setRolledOver,
+                cdragonCatalog = cdragonCatalog
+            ),
+            latestPatch = latestPatch
         )
         return LiveCatalogRefreshResult(
             champions = updatedChampions,
@@ -92,41 +104,51 @@ object MetaCatalogSyncHelper {
         ninjaChampRecommendations: Map<String, TftNinjaChampionRecommendation> = emptyMap(),
         pbeSetNumber: Int = 19,
         previousPbeSetNumber: Int? = null,
-        cdragonCatalog: CDragonSetCatalogSnapshot? = null
+        cdragonCatalog: CDragonSetCatalogSnapshot? = null,
+        latestPatch: PatchUpdateRecord? = null
     ): LiveCatalogRefreshResult {
-        if (pbeComps.isEmpty() && academyTiers == null && ninjaChampRecommendations.isEmpty() && cdragonCatalog == null) {
+        if (pbeComps.isEmpty() && academyTiers == null && ninjaChampRecommendations.isEmpty() && cdragonCatalog == null && latestPatch == null) {
             return LiveCatalogRefreshResult(existingChampions, existingItems, existingAugments)
         }
         val setRolledOver = previousPbeSetNumber != null && previousPbeSetNumber != pbeSetNumber
-        val updatedChampions = refreshLiveChampions(
-            existing = existingChampions,
-            liveComps = pbeComps,
-            liveSetNumber = pbeSetNumber,
-            ddragonChampJson = null,
-            targetEnv = TftEnvironment.PBE,
-            ninjaChampRecommendations = ninjaChampRecommendations,
-            setRolledOver = setRolledOver,
-            cdragonCatalog = cdragonCatalog
+        val updatedChampions = applyLatestPatchDeltasToChampions(
+            refreshLiveChampions(
+                existing = existingChampions,
+                liveComps = pbeComps,
+                liveSetNumber = pbeSetNumber,
+                ddragonChampJson = null,
+                targetEnv = TftEnvironment.PBE,
+                ninjaChampRecommendations = ninjaChampRecommendations,
+                setRolledOver = setRolledOver,
+                cdragonCatalog = cdragonCatalog
+            ),
+            latestPatch = latestPatch
         )
-        val updatedItems = refreshLiveItems(
-            existing = existingItems,
-            liveComps = pbeComps,
-            liveSetNumber = pbeSetNumber,
-            ddragonItemJson = null,
-            academyTiers = academyTiers,
-            targetEnv = TftEnvironment.PBE,
-            setRolledOver = setRolledOver,
-            cdragonCatalog = cdragonCatalog
+        val updatedItems = applyLatestPatchDeltasToItems(
+            refreshLiveItems(
+                existing = existingItems,
+                liveComps = pbeComps,
+                liveSetNumber = pbeSetNumber,
+                ddragonItemJson = null,
+                academyTiers = academyTiers,
+                targetEnv = TftEnvironment.PBE,
+                setRolledOver = setRolledOver,
+                cdragonCatalog = cdragonCatalog
+            ),
+            latestPatch = latestPatch
         )
-        val updatedAugments = refreshLiveAugments(
-            existing = existingAugments,
-            liveComps = pbeComps,
-            liveSetNumber = pbeSetNumber,
-            ddragonAugmentJson = null,
-            academyTiers = academyTiers,
-            targetEnv = TftEnvironment.PBE,
-            setRolledOver = setRolledOver,
-            cdragonCatalog = cdragonCatalog
+        val updatedAugments = applyLatestPatchDeltasToAugments(
+            refreshLiveAugments(
+                existing = existingAugments,
+                liveComps = pbeComps,
+                liveSetNumber = pbeSetNumber,
+                ddragonAugmentJson = null,
+                academyTiers = academyTiers,
+                targetEnv = TftEnvironment.PBE,
+                setRolledOver = setRolledOver,
+                cdragonCatalog = cdragonCatalog
+            ),
+            latestPatch = latestPatch
         )
         return LiveCatalogRefreshResult(
             champions = updatedChampions,
@@ -571,10 +593,10 @@ object MetaCatalogSyncHelper {
             if (norm.isBlank()) return@forEach
             val existingItem = byNormName[norm]
             if (existingItem != null) {
-                val upgradedDesc = rec.description.takeIf { it.isNotBlank() && !isGenericFallbackDescription(it) }
-                    ?.takeIf { isGenericFallbackDescription(existingItem.statsSummary) || existingItem.statsSummary.isBlank() }
-                    ?: existingItem.statsSummary
-                val upgradedComps = existingItem.components.ifEmpty { rec.components }
+                // Always apply authoritative CommunityDragon description & recipe updates so live buffs/nerfs/reworks propagate automatically
+                val freshDesc = rec.description.takeIf { it.isNotBlank() && !isGenericFallbackDescription(it) }
+                val upgradedDesc = freshDesc ?: existingItem.statsSummary
+                val upgradedComps = if (rec.components.isNotEmpty()) rec.components else existingItem.components
                 if (upgradedDesc != existingItem.statsSummary || upgradedComps != existingItem.components) {
                     byNormName[norm] = existingItem.copy(statsSummary = upgradedDesc, components = upgradedComps)
                 }
@@ -755,10 +777,12 @@ object MetaCatalogSyncHelper {
             if (norm.isBlank()) return@forEach
             val existingAug = byNormName[norm]
             if (existingAug != null) {
-                if (rec.description.isNotBlank() && !isGenericFallbackDescription(rec.description) &&
-                    (existingAug.description.isBlank() || isGenericFallbackDescription(existingAug.description))
-                ) {
-                    byNormName[norm] = existingAug.copy(description = rec.description)
+                // Always apply authoritative CommunityDragon description & rarity updates on patch/hotfix syncs
+                val freshDesc = rec.description.takeIf { it.isNotBlank() && !isGenericFallbackDescription(it) }
+                    ?: existingAug.description
+                val freshRank = academyTiers?.augmentRanksByKey?.get(norm) ?: rec.rarity
+                if (freshDesc != existingAug.description || freshRank != existingAug.augmentTier) {
+                    byNormName[norm] = existingAug.copy(description = freshDesc, augmentTier = freshRank)
                 }
                 return@forEach
             }
@@ -907,6 +931,121 @@ object MetaCatalogSyncHelper {
         """—\s*(?:Set\s*\d+\s*)?(?:live\s+|PBE\s+)?(?:item|augment)\.$""",
         RegexOption.IGNORE_CASE
     )
+
+    private fun buildPatchNoteLine(patchVersion: String, change: BalanceChangeEntry): String {
+        val diff = when {
+            change.previousValue.isNotBlank() && change.newValue.isNotBlank() ->
+                "${change.previousValue} → ${change.newValue}"
+            change.newValue.isNotBlank() -> change.newValue
+            else -> ""
+        }
+        val summary = change.summary.replace(Regex("\\s+"), " ").trim()
+        val body = when {
+            summary.isNotBlank() && diff.isNotBlank() && !summary.contains(diff, ignoreCase = true) ->
+                "$summary ($diff)"
+            summary.isNotBlank() -> summary
+            diff.isNotBlank() -> diff
+            else -> "${change.deltaType.label} in Patch $patchVersion"
+        }
+        return "$patchVersion: $body"
+    }
+
+    internal fun applyLatestPatchDeltasToChampions(
+        champions: List<ChampionTierEntry>,
+        latestPatch: PatchUpdateRecord?
+    ): List<ChampionTierEntry> {
+        val changes = latestPatch?.balanceChanges.orEmpty()
+        if (latestPatch == null || changes.isEmpty()) return champions
+        val champChanges = LinkedHashMap<String, BalanceChangeEntry>()
+        changes.forEach { bc ->
+            if (bc.category.contains("Champion", ignoreCase = true) ||
+                bc.category.contains("Unit", ignoreCase = true) ||
+                bc.category.contains("Patch Note", ignoreCase = true)
+            ) {
+                val key = normKey(formatChampionDisplayName(bc.targetName).ifBlank { bc.targetName })
+                if (key.isNotBlank()) champChanges.putIfAbsent(key, bc)
+            }
+        }
+        if (champChanges.isEmpty()) return champions
+        return champions.map { champ ->
+            val key = normKey(champ.name)
+            val matched = champChanges[key]
+            if (matched != null) {
+                champ.copy(
+                    patchDelta = matched.deltaType,
+                    patchNote = buildPatchNoteLine(latestPatch.version, matched)
+                )
+            } else if (champ.patchDelta != null || champ.patchNote.isNotBlank()) {
+                champ.copy(patchDelta = null, patchNote = "")
+            } else {
+                champ
+            }
+        }
+    }
+
+    internal fun applyLatestPatchDeltasToItems(
+        items: List<ItemTierEntry>,
+        latestPatch: PatchUpdateRecord?
+    ): List<ItemTierEntry> {
+        val changes = latestPatch?.balanceChanges.orEmpty()
+        if (latestPatch == null || changes.isEmpty()) return items
+        val itemChanges = LinkedHashMap<String, BalanceChangeEntry>()
+        changes.forEach { bc ->
+            if (bc.category.contains("Item", ignoreCase = true) ||
+                bc.category.contains("Patch Note", ignoreCase = true)
+            ) {
+                val key = normKey(formatRiotAssetLabel(bc.targetName).ifBlank { bc.targetName })
+                if (key.isNotBlank()) itemChanges.putIfAbsent(key, bc)
+            }
+        }
+        if (itemChanges.isEmpty()) return items
+        return items.map { item ->
+            val key = normKey(item.name)
+            val matched = itemChanges[key]
+            if (matched != null) {
+                item.copy(
+                    patchDelta = matched.deltaType,
+                    patchNote = buildPatchNoteLine(latestPatch.version, matched)
+                )
+            } else if (item.patchDelta != null || item.patchNote.isNotBlank()) {
+                item.copy(patchDelta = null, patchNote = "")
+            } else {
+                item
+            }
+        }
+    }
+
+    internal fun applyLatestPatchDeltasToAugments(
+        augments: List<AugmentTierEntry>,
+        latestPatch: PatchUpdateRecord?
+    ): List<AugmentTierEntry> {
+        val changes = latestPatch?.balanceChanges.orEmpty()
+        if (latestPatch == null || changes.isEmpty()) return augments
+        val augChanges = LinkedHashMap<String, BalanceChangeEntry>()
+        changes.forEach { bc ->
+            if (bc.category.contains("Augment", ignoreCase = true) ||
+                bc.category.contains("Patch Note", ignoreCase = true)
+            ) {
+                val key = normKey(formatRiotAssetLabel(bc.targetName).ifBlank { bc.targetName })
+                if (key.isNotBlank()) augChanges.putIfAbsent(key, bc)
+            }
+        }
+        if (augChanges.isEmpty()) return augments
+        return augments.map { aug ->
+            val key = normKey(aug.name)
+            val matched = augChanges[key]
+            if (matched != null) {
+                aug.copy(
+                    patchDelta = matched.deltaType,
+                    patchNote = buildPatchNoteLine(latestPatch.version, matched)
+                )
+            } else if (aug.patchDelta != null || aug.patchNote.isNotBlank()) {
+                aug.copy(patchDelta = null, patchNote = "")
+            } else {
+                aug
+            }
+        }
+    }
 
     private fun normKey(raw: String): String =
         raw.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")

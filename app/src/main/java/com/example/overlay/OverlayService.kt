@@ -156,6 +156,8 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.MainActivity
 import com.example.R
+import com.example.prefetch.MetaPrefetchScheduler
+import com.example.prefetch.PrefetchScope
 import com.example.data.model.ChampionTierEntry
 import com.example.data.model.FavoriteCompDoc
 import com.example.data.model.HexUnitPlacement
@@ -796,9 +798,13 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
 
     private fun startOverlayAutoSyncLoop() {
         serviceScope.launch {
+            val cachedAt = metaRepository.peekOfflineBundle().cachedAtMillis
+            if (System.currentTimeMillis() - cachedAt >= ACTIVE_OVERLAY_SYNC_INTERVAL_MS * 2) {
+                syncOverlayMetaFromNetwork(forceReplaceComps = true)
+            }
             while (isActive) {
                 delay(ACTIVE_OVERLAY_SYNC_INTERVAL_MS)
-                syncOverlayMetaFromNetwork(forceReplaceComps = false)
+                syncOverlayMetaFromNetwork(forceReplaceComps = true)
             }
         }
     }
@@ -812,6 +818,21 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                 TftNinjaCompsScraper.sortCompsTierSDown(bundle.pbeComps)
             allChampionsState.value = bundle.liveChampions + bundle.pbeChampions
             allItemsState.value = bundle.liveItems + bundle.pbeItems
+            if (sync.syncedFromNetwork && (
+                sync.newLivePatchDetected ||
+                    sync.newPbePatchDetected ||
+                    sync.compsUpdatedDetected ||
+                    sync.newlyAddedComps.isNotEmpty() ||
+                    sync.catalogAssetsUpdated
+                )
+            ) {
+                MetaPrefetchScheduler.enqueuePrefetch(
+                    context = applicationContext,
+                    scope = if (sync.newLivePatchDetected || sync.newPbePatchDetected) PrefetchScope.ALL else PrefetchScope.DELTA_SYNC,
+                    refreshSnapshot = false,
+                    replaceExisting = true
+                )
+            }
             MetaUpdateNotifier.dispatchNotifications(
                 context = applicationContext,
                 syncResult = sync,

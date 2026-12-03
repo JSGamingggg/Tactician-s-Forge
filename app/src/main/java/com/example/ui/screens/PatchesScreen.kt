@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,12 +76,19 @@ fun PatchesScreen(
     }
     val chunkedPatches = remember(uniquePatches) { uniquePatches.chunked(2) }
     val latestPatch = uniquePatches.firstOrNull()
-    var showPatchDetailsDialog by remember { mutableStateOf(false) }
+    var inspectedPatch by remember { mutableStateOf<PatchUpdateRecord?>(null) }
 
-    if (showPatchDetailsDialog) {
+    LaunchedEffect(uniquePatches) {
+        val active = inspectedPatch ?: return@LaunchedEffect
+        inspectedPatch = uniquePatches.firstOrNull {
+            it.id == active.id || (it.environment == active.environment && it.version.equals(active.version, ignoreCase = true))
+        }
+    }
+
+    inspectedPatch?.let { activePatch ->
         PatchTierDetailsDialog(
-            patch = latestPatch,
-            onDismiss = { showPatchDetailsDialog = false }
+            patch = activePatch,
+            onDismiss = { inspectedPatch = null }
         )
     }
 
@@ -139,8 +147,8 @@ fun PatchesScreen(
                         }
                         Text(
                             text = liveVersionInfo?.let {
-                                "LIVE ${it.livePatchVersion} • PBE ${it.pbePatchVersion}"
-                            } ?: "LIVE & PBE patch notes and balance changes",
+                                "Auto-updating • LIVE ${it.livePatchVersion} • PBE ${it.pbePatchVersion}"
+                            } ?: "Auto-updating LIVE & PBE patch notes and balance changes",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.secondary
                         )
@@ -177,7 +185,7 @@ fun PatchesScreen(
                     PatchTierAlertBanner(
                         latestPatch = latestPatch,
                         environment = environment,
-                        onOpenDetails = { showPatchDetailsDialog = true }
+                        onOpenDetails = { inspectedPatch = latestPatch }
                     )
                 }
             }
@@ -220,6 +228,7 @@ fun PatchesScreen(
                         rowPatches.forEach { patch ->
                             PatchUpdateCard(
                                 patch = patch,
+                                onReadFullNotes = { inspectedPatch = patch },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -233,7 +242,10 @@ fun PatchesScreen(
                     items = uniquePatches,
                     key = { index, patch -> "${patch.id}_$index" }
                 ) { _, patch ->
-                    PatchUpdateCard(patch = patch)
+                    PatchUpdateCard(
+                        patch = patch,
+                        onReadFullNotes = { inspectedPatch = patch }
+                    )
                 }
             }
 
@@ -245,6 +257,7 @@ fun PatchesScreen(
 @Composable
 internal fun PatchUpdateCard(
     patch: PatchUpdateRecord,
+    onReadFullNotes: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val cleanReleaseDate = remember(patch.releaseDate) {
@@ -256,7 +269,10 @@ internal fun PatchUpdateCard(
     val cleanHighlights = remember(patch.highlights) {
         patch.highlights.map { sanitizeExternalSourceMentions(it) }.filter { it.isNotBlank() }
     }
-    HextechPanelCard(modifier = modifier) {
+    HextechPanelCard(
+        onClick = onReadFullNotes,
+        modifier = modifier
+    ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -450,6 +466,27 @@ internal fun PatchUpdateCard(
                             fontWeight = FontWeight.Bold
                         )
                     }
+                }
+            }
+
+            if (onReadFullNotes != null) {
+                FilledTonalButton(
+                    onClick = onReadFullNotes,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("read_full_patch_notes_${patch.id}")
+                ) {
+                    Text(
+                        text = if (patch.balanceChanges.isNotEmpty()) {
+                            "Read Full Patch Notes (${patch.balanceChanges.size} changes)"
+                        } else {
+                            "Read Full Patch Notes"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +19,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -78,6 +82,59 @@ private val PointyHexShape = GenericShape { size, _ ->
     lineTo(0f, h * 0.75f)
     lineTo(0f, h * 0.25f)
     close()
+}
+
+internal data class HexBoardLayoutMetrics(
+    val hexWidthDp: Float,
+    val hexHeightDp: Float,
+    val gapDp: Float,
+    val sideMarginDp: Float,
+    val rowStepYDp: Float,
+    val itemIconSizeDp: Float,
+    val namePillHeightDp: Float,
+    val totalBoardWidthDp: Float,
+    val totalBoardHeightDp: Float
+)
+
+/**
+ * Computes responsive staggered 4x7 hex board dimensions with dedicated vertical clearance
+ * so foreground unclipped item trays and high-contrast champion name pills never overlap
+ * lower hex rows or get chopped by the pointy-top hexagon edges.
+ */
+internal fun computeHexBoardLayoutMetrics(
+    maxWidthDp: Float,
+    compact: Boolean
+): HexBoardLayoutMetrics {
+    val gapDp = if (compact) 2.5f else 4f
+    val sideMarginDp = if (compact) 5f else 7f
+    val usableWidth = (maxWidthDp - sideMarginDp * 2f - gapDp * 7f).coerceAtLeast(180f)
+    val hexWidthDp = (usableWidth / 7.5f).coerceIn(
+        if (compact) 28f else 36f,
+        if (compact) 50f else 60f
+    )
+    val hexHeightDp = hexWidthDp * 1.12f
+    val itemIconSizeDp = ((hexWidthDp + 8f - 6f) / 3f).coerceIn(
+        if (compact) 12f else 14.5f,
+        if (compact) 16f else 19f
+    )
+    val namePillHeightDp = if (compact) 13.5f else 16f
+    // Provide clear vertical room below each hex so item tray + name pill sit cleanly
+    // above the next row's portrait while preserving the staggered TFT hex silhouette.
+    val rowStepYDp = hexHeightDp + if (compact) 13.5f else 17.5f
+    val totalBoardWidthDp = sideMarginDp * 2f + hexWidthDp * 7.5f + gapDp * 7f
+    val bottomClearanceDp = if (compact) 21f else 26f
+    val totalBoardHeightDp = hexHeightDp + rowStepYDp * (TFT_HEX_ROWS - 1) + bottomClearanceDp
+    return HexBoardLayoutMetrics(
+        hexWidthDp = hexWidthDp,
+        hexHeightDp = hexHeightDp,
+        gapDp = gapDp,
+        sideMarginDp = sideMarginDp,
+        rowStepYDp = rowStepYDp,
+        itemIconSizeDp = itemIconSizeDp,
+        namePillHeightDp = namePillHeightDp,
+        totalBoardWidthDp = totalBoardWidthDp,
+        totalBoardHeightDp = totalBoardHeightDp
+    )
 }
 
 /**
@@ -191,10 +248,12 @@ internal fun moveOrSwapHexUnit(
  *
  * Features:
  * - True staggered 4-row x 7-column pointy-top hexagonal TFT arena grid.
- * - Cost-colored glowing borders, star level badges, carry halo, and equipped BIS item icons.
+ * - Two-pass rendering: base hex tiles & portraits first, then unclipped foreground item trays
+ *   and high-contrast champion name pills on top so names and items are always crisp and legible.
  * - Interactive tap-to-select & tap-to-move/swap positioning, Mirror Board (flip left/right),
- *   Reset positioning, and direct champion inspection.
+ *   Reset positioning, selected-unit visual item bar, and direct champion inspection.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TftInteractiveHexBoard(
     comp: MetaComp,
@@ -227,6 +286,21 @@ fun TftInteractiveHexBoard(
         boardPlacements.associateBy { it.row to it.col }
     }
     val selectedUnit = selectedCoord?.let { unitByCoord[it] }
+
+    fun handleCellTap(coord: Pair<Int, Int>, unit: HexUnitPlacement?) {
+        val active = selectedCoord
+        if (active == null) {
+            if (unit != null) {
+                selectedCoord = coord
+            }
+        } else if (active == coord) {
+            selectedCoord = null
+        } else {
+            boardPlacements = moveOrSwapHexUnit(boardPlacements, active, coord)
+            selectedCoord = null
+            isCustomized = true
+        }
+    }
 
     Surface(
         shape = RoundedCornerShape(if (compact) 12.dp else 14.dp),
@@ -261,7 +335,7 @@ fun TftInteractiveHexBoard(
                         text = if (selectedUnit != null) {
                             "Tap any hex to move/swap ${selectedUnit.unitName}"
                         } else {
-                            "Frontline (top) → Backline (bottom) • Tap unit to move"
+                            "Frontline (top) → Backline (bottom) • Tap unit to move or view items"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         fontSize = if (compact) 9.sp else 10.sp,
@@ -343,30 +417,33 @@ fun TftInteractiveHexBoard(
                 }
             }
 
-            // Responsive 4x7 staggered hexagonal TFT board
+            // Responsive 4x7 staggered hexagonal TFT board with two-pass rendering
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                Color(0xFF0A1424).copy(alpha = 0.9f),
-                                Color(0xFF0D1B2E).copy(alpha = 0.95f)
+                                Color(0xFF0A1424).copy(alpha = 0.92f),
+                                Color(0xFF0D1B2E).copy(alpha = 0.96f)
                             )
                         ),
                         RoundedCornerShape(10.dp)
                     )
                     .border(1.dp, outline.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = if (compact) 4.dp else 8.dp, vertical = if (compact) 6.dp else 10.dp)
+                    .padding(horizontal = if (compact) 4.dp else 6.dp, vertical = if (compact) 6.dp else 10.dp)
             ) {
-                val gapDp = if (compact) 2.5.dp else 4.dp
-                // 7 columns + 0.5 column stagger on odd rows = 7.5 hex widths + 7 gaps
-                val rawHexW = (maxWidth - gapDp * 7) / 7.5f
-                val hexW = rawHexW.coerceIn(if (compact) 26.dp else 32.dp, if (compact) 48.dp else 56.dp)
-                val hexH = hexW * 1.12f
-                val rowStepY = hexH * 0.80f
-                val totalBoardW = hexW * 7.5f + gapDp * 7
-                val totalBoardH = hexH + rowStepY * (TFT_HEX_ROWS - 1) + if (compact) 8.dp else 12.dp
+                val metrics = remember(maxWidth, compact) {
+                    computeHexBoardLayoutMetrics(maxWidthDp = maxWidth.value, compact = compact)
+                }
+                val hexW = metrics.hexWidthDp.dp
+                val hexH = metrics.hexHeightDp.dp
+                val gapDp = metrics.gapDp.dp
+                val sideMargin = metrics.sideMarginDp.dp
+                val rowStepY = metrics.rowStepYDp.dp
+                val itemIconSize = metrics.itemIconSizeDp.dp
+                val totalBoardW = metrics.totalBoardWidthDp.dp
+                val totalBoardH = metrics.totalBoardHeightDp.dp
 
                 Box(
                     modifier = Modifier
@@ -374,6 +451,7 @@ fun TftInteractiveHexBoard(
                         .height(totalBoardH)
                         .align(Alignment.Center)
                 ) {
+                    // PASS 1: Draw all 4x7 hex tiles (empty tiles + champion portraits + cost borders + star badges)
                     for (row in 0 until TFT_HEX_ROWS) {
                         val staggerX = if (row % 2 == 1) (hexW + gapDp) * 0.5f else 0.dp
                         val offsetY = rowStepY * row
@@ -381,9 +459,9 @@ fun TftInteractiveHexBoard(
                             val coord = row to col
                             val unit = unitByCoord[coord]
                             val isSelected = selectedCoord == coord
-                            val offsetX = staggerX + (hexW + gapDp) * col
+                            val offsetX = sideMargin + staggerX + (hexW + gapDp) * col
 
-                            TftHexCell(
+                            TftHexTileCell(
                                 row = row,
                                 col = col,
                                 unit = unit,
@@ -393,31 +471,41 @@ fun TftInteractiveHexBoard(
                                 hexWidth = hexW,
                                 hexHeight = hexH,
                                 compact = compact,
-                                onClick = {
-                                    val active = selectedCoord
-                                    if (active == null) {
-                                        if (unit != null) {
-                                            selectedCoord = coord
-                                        }
-                                    } else if (active == coord) {
-                                        // Second tap on same unit deselects
-                                        selectedCoord = null
-                                    } else {
-                                        boardPlacements = moveOrSwapHexUnit(boardPlacements, active, coord)
-                                        selectedCoord = null
-                                        isCustomized = true
-                                    }
-                                },
+                                onClick = { handleCellTap(coord, unit) },
                                 modifier = Modifier
                                     .offset(x = offsetX, y = offsetY)
                                     .testTag("hex_cell_${row}_$col")
                             )
                         }
                     }
+
+                    // PASS 2: Draw unclipped item trays and high-contrast name pills STRICTLY ABOVE all hex tiles
+                    for (row in 0 until TFT_HEX_ROWS) {
+                        val staggerX = if (row % 2 == 1) (hexW + gapDp) * 0.5f else 0.dp
+                        val offsetY = rowStepY * row
+                        for (col in 0 until TFT_HEX_COLS) {
+                            val coord = row to col
+                            val unit = unitByCoord[coord] ?: continue
+                            val isSelected = selectedCoord == coord
+                            val offsetX = sideMargin + staggerX + (hexW + gapDp) * col
+
+                            TftHexUnitBadgesOverlay(
+                                unit = unit,
+                                environment = comp.environment,
+                                isSelected = isSelected,
+                                hexWidth = hexW,
+                                hexHeight = hexH,
+                                itemIconSize = itemIconSize,
+                                compact = compact,
+                                onClick = { handleCellTap(coord, unit) },
+                                modifier = Modifier.offset(x = offsetX, y = offsetY)
+                            )
+                        }
+                    }
                 }
             }
 
-            // Interactive action bar for the currently selected unit
+            // Interactive action bar for the currently selected unit (with clear item icons & labels)
             if (selectedUnit != null) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -427,63 +515,117 @@ fun TftInteractiveHexBoard(
                         .fillMaxWidth()
                         .testTag("hex_board_selected_bar")
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = "${selectedUnit.unitName} • ${selectedUnit.cost}g • Row ${selectedUnit.row + 1}, Col ${selectedUnit.col + 1}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = onSurface,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (selectedUnit.items.isNotEmpty()) {
-                                Text(
-                                    text = "Items: ${selectedUnit.items.joinToString(", ")}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        if (onChampionClick != null) {
-                            Spacer(Modifier.width(8.dp))
-                            Surface(
-                                onClick = {
-                                    onChampionClick(selectedUnit.unitName, selectedUnit.cost)
-                                },
-                                shape = RoundedCornerShape(8.dp),
-                                color = primary.copy(alpha = 0.2f),
-                                border = BorderStroke(1.dp, primary.copy(alpha = 0.75f)),
-                                modifier = Modifier.testTag("hex_board_inspect_unit")
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Info,
-                                        contentDescription = "Inspect ${selectedUnit.unitName}",
-                                        tint = primary,
-                                        modifier = Modifier.size(14.dp)
+                                TftChampionAvatar(
+                                    name = selectedUnit.unitName,
+                                    cost = selectedUnit.cost,
+                                    isCarry = selectedUnit.isCarry,
+                                    size = if (compact) 28.dp else 34.dp,
+                                    environment = comp.environment,
+                                    showBadge = false
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        text = selectedUnit.unitName,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selectedUnit.isCarry) Color(0xFFFFD86B) else onSurface,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Inspect",
+                                        text = "${selectedUnit.cost}g • ${"★".repeat(selectedUnit.stars.coerceIn(1, 3))} • Row ${selectedUnit.row + 1}, Col ${selectedUnit.col + 1}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = primary,
-                                        fontWeight = FontWeight.Bold
+                                        color = onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                            }
+                            if (onChampionClick != null) {
+                                Spacer(Modifier.width(8.dp))
+                                Surface(
+                                    onClick = {
+                                        onChampionClick(selectedUnit.unitName, selectedUnit.cost)
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = primary.copy(alpha = 0.2f),
+                                    border = BorderStroke(1.dp, primary.copy(alpha = 0.75f)),
+                                    modifier = Modifier.testTag("hex_board_inspect_unit")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Info,
+                                            contentDescription = "Inspect ${selectedUnit.unitName}",
+                                            tint = primary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "Inspect",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = primary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (selectedUnit.items.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("hex_board_selected_items")
+                            ) {
+                                selectedUnit.items.forEach { rawItem ->
+                                    val cleanItem = formatRiotAssetLabel(rawItem)
+                                    Surface(
+                                        shape = RoundedCornerShape(7.dp),
+                                        color = Color(0xFF0A1424).copy(alpha = 0.92f),
+                                        border = BorderStroke(1.dp, secondary.copy(alpha = 0.45f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            TftItemIcon(
+                                                itemName = cleanItem,
+                                                size = if (compact) 15.dp else 18.dp,
+                                                environment = comp.environment
+                                            )
+                                            Text(
+                                                text = cleanItem,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = if (compact) 10.sp else 11.sp,
+                                                color = onSurface,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -495,7 +637,7 @@ fun TftInteractiveHexBoard(
 }
 
 @Composable
-private fun TftHexCell(
+private fun TftHexTileCell(
     row: Int,
     col: Int,
     unit: HexUnitPlacement?,
@@ -535,110 +677,167 @@ private fun TftHexCell(
     }
 
     val cellDescription = if (unit != null) {
-        "${unit.unitName} at row ${row + 1} column ${col + 1}"
+        val itemsSuffix = if (unit.items.isNotEmpty()) ", items: ${unit.items.joinToString(", ")}" else ""
+        "${unit.unitName} at row ${row + 1} column ${col + 1}$itemsSuffix"
     } else {
         "Empty hex at row ${row + 1} column ${col + 1}"
     }
 
     Box(
         modifier = modifier
-            .width(hexWidth)
-            .height(hexHeight + if (compact) 9.dp else 12.dp)
-            .semantics { contentDescription = cellDescription },
-        contentAlignment = Alignment.TopCenter
+            .size(width = hexWidth, height = hexHeight)
+            .semantics { contentDescription = cellDescription }
+            .clip(PointyHexShape)
+            .background(fillColor)
+            .drawWithCache {
+                val path = Path().apply {
+                    moveTo(size.width * 0.5f, 0f)
+                    lineTo(size.width, size.height * 0.25f)
+                    lineTo(size.width, size.height * 0.75f)
+                    lineTo(size.width * 0.5f, size.height)
+                    lineTo(0f, size.height * 0.75f)
+                    lineTo(0f, size.height * 0.25f)
+                    close()
+                }
+                onDrawWithContent {
+                    drawContent()
+                    drawPath(path = path, color = borderColor, style = Stroke(width = strokePx))
+                }
+            }
+            .clickable(
+                enabled = unit != null || hasSelectionActive,
+                role = Role.Button,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
     ) {
-        // Pointy-top hex tile
-        Box(
-            modifier = Modifier
-                .size(width = hexWidth, height = hexHeight)
-                .clip(PointyHexShape)
-                .background(fillColor)
-                .drawWithCache {
-                    val path = Path().apply {
-                        moveTo(size.width * 0.5f, 0f)
-                        lineTo(size.width, size.height * 0.25f)
-                        lineTo(size.width, size.height * 0.75f)
-                        lineTo(size.width * 0.5f, size.height)
-                        lineTo(0f, size.height * 0.75f)
-                        lineTo(0f, size.height * 0.25f)
-                        close()
-                    }
-                    onDrawWithContent {
-                        drawContent()
-                        drawPath(path = path, color = borderColor, style = Stroke(width = strokePx))
-                    }
+        if (unit != null) {
+            val urls = remember(unit.unitName, environment, catalogRev) {
+                val square = TftAssetIconResolver.resolveSquareChampionPortraitUrl(unit.unitName, environment)
+                val fallbacks = TftAssetIconResolver.resolveChampionIconFallbackUrls(unit.unitName, environment)
+                (listOfNotNull(square) + fallbacks).distinct()
+            }
+            var urlIndex by remember(urls) { mutableIntStateOf(0) }
+            val activeUrl = urls.getOrNull(urlIndex)
+
+            if (activeUrl != null) {
+                val request = remember(activeUrl, context) {
+                    ImageRequest.Builder(context)
+                        .data(activeUrl)
+                        .scale(Scale.FILL)
+                        .crossfade(false)
+                        .build()
                 }
-                .clickable(
-                    enabled = unit != null || hasSelectionActive,
-                    role = Role.Button,
-                    onClick = onClick
+                AsyncImage(
+                    model = request,
+                    contentDescription = unit.unitName,
+                    contentScale = ContentScale.Crop,
+                    onError = { if (urlIndex + 1 < urls.size) urlIndex++ },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text(
+                    text = championMonogram(unit.unitName),
+                    fontSize = if (compact) 9.sp else 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
+
+            // Star badge at top apex
+            if (unit.stars >= 2) {
+                val starColor = if (unit.stars >= 3) Color(0xFFFFD166) else Color(0xFFF1F5F9)
+                Text(
+                    text = if (unit.stars >= 3) "★★★" else "★★",
+                    fontSize = if (compact) 6.5.sp else 7.5.sp,
+                    lineHeight = if (compact) 7.sp else 8.sp,
+                    color = starColor,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = if (compact) 2.dp else 3.dp)
+                        .background(Color(0xCC060C18), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 3.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Foreground overlay rendered in Pass 2 strictly above all hex tiles so equipped item icons
+ * and champion name pills are NEVER clipped by the pointy hex edges or buried under lower rows.
+ */
+@Composable
+private fun TftHexUnitBadgesOverlay(
+    unit: HexUnitPlacement,
+    environment: TftEnvironment,
+    isSelected: Boolean,
+    hexWidth: Dp,
+    hexHeight: Dp,
+    itemIconSize: Dp,
+    compact: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val overlayWidth = hexWidth + if (compact) 10.dp else 14.dp
+    val horizontalOverhang = (overlayWidth - hexWidth) * 0.5f
+    val hasItems = unit.items.isNotEmpty()
+    val pillBorderColor = when {
+        isSelected -> Color(0xFF00E5FF)
+        unit.isCarry -> Color(0xFFFFD86B).copy(alpha = 0.85f)
+        else -> championCostColor(unit.cost).copy(alpha = 0.7f)
+    }
+    val nameTextColor = when {
+        isSelected -> Color(0xFF00E5FF)
+        unit.isCarry -> Color(0xFFFFE082)
+        else -> Color(0xFFF8FAFF)
+    }
+    val itemTrayTopY = hexHeight - itemIconSize * 0.92f
+    val namePillTopY = if (hasItems) {
+        itemTrayTopY + itemIconSize + (if (compact) 3.5.dp else 4.dp)
+    } else {
+        hexHeight - (if (compact) 2.dp else 2.5.dp)
+    }
+
+    Box(
+        modifier = modifier
+            .offset(x = -horizontalOverhang)
+            .width(overlayWidth)
+    ) {
+        // Unclipped high-visibility item tray straddling the lower rim of the hex
+        if (hasItems) {
+            Surface(
+                shape = RoundedCornerShape(5.dp),
+                color = Color(0xF2060B16),
+                border = BorderStroke(
+                    width = if (unit.isCarry || isSelected) 1.dp else 0.8.dp,
+                    color = pillBorderColor
                 ),
-            contentAlignment = Alignment.Center
-        ) {
-            if (unit != null) {
-                val urls = remember(unit.unitName, environment, catalogRev) {
-                    val square = TftAssetIconResolver.resolveSquareChampionPortraitUrl(unit.unitName, environment)
-                    val fallbacks = TftAssetIconResolver.resolveChampionIconFallbackUrls(unit.unitName, environment)
-                    (listOfNotNull(square) + fallbacks).distinct()
-                }
-                var urlIndex by remember(urls) { mutableIntStateOf(0) }
-                val activeUrl = urls.getOrNull(urlIndex)
-
-                if (activeUrl != null) {
-                    val request = remember(activeUrl, context) {
-                        ImageRequest.Builder(context)
-                            .data(activeUrl)
-                            .scale(Scale.FILL)
-                            .crossfade(false)
-                            .build()
-                    }
-                    AsyncImage(
-                        model = request,
-                        contentDescription = unit.unitName,
-                        contentScale = ContentScale.Crop,
-                        onError = { if (urlIndex + 1 < urls.size) urlIndex++ },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Text(
-                        text = championMonogram(unit.unitName),
-                        fontSize = if (compact) 9.sp else 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                }
-
-                // Star badge at top apex
-                if (unit.stars >= 2) {
-                    val starColor = if (unit.stars >= 3) Color(0xFFFFD166) else Color(0xFFE2E8F0)
-                    Text(
-                        text = if (unit.stars >= 3) "★★★" else "★★",
-                        fontSize = if (compact) 6.5.sp else 7.5.sp,
-                        lineHeight = if (compact) 7.sp else 8.sp,
-                        color = starColor,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = if (compact) 2.dp else 3.dp)
-                            .background(Color(0xAA070E1A), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 3.dp)
-                    )
-                }
-
-                // Equipped mini item icons along bottom edge of hex
-                if (unit.items.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = if (compact) 3.dp else 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(1.5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val iconDp = if (compact) 10.dp else 12.dp
-                        unit.items.take(3).forEach { itemName ->
+                shadowElevation = 3.dp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = itemTrayTopY)
+                    .clickable(onClick = onClick)
+                    .testTag("hex_unit_items_${unit.row}_${unit.col}")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(1.5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    unit.items.take(3).forEach { rawItem ->
+                        Box(
+                            modifier = Modifier
+                                .size(itemIconSize)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(Color(0xFF101C30))
+                                .border(0.6.dp, Color(0x55FFFFFF), RoundedCornerShape(3.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
                             TftItemIcon(
-                                itemName = itemName,
-                                size = iconDp,
+                                itemName = rawItem,
+                                size = itemIconSize,
                                 environment = environment
                             )
                         }
@@ -647,20 +846,33 @@ private fun TftHexCell(
             }
         }
 
-        // Compact champion name label right below the hex
-        if (unit != null) {
+        // High-contrast dark capsule name pill directly below the hex / item tray
+        Surface(
+            shape = RoundedCornerShape(5.dp),
+            color = Color(0xF0060B16),
+            border = BorderStroke(
+                width = if (unit.isCarry || isSelected) 1.dp else 0.75.dp,
+                color = pillBorderColor
+            ),
+            shadowElevation = 2.dp,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = namePillTopY)
+                .wrapContentWidth(unbounded = false)
+                .widthIn(min = hexWidth * 0.78f, max = overlayWidth)
+                .clickable(onClick = onClick)
+                .testTag("hex_unit_name_${unit.row}_${unit.col}")
+        ) {
             Text(
                 text = unit.unitName,
-                fontSize = if (compact) 7.5.sp else 8.5.sp,
-                lineHeight = if (compact) 8.5.sp else 9.5.sp,
-                color = if (unit.isCarry) Color(0xFFFFD166) else Color(0xFFE2E8F0),
-                fontWeight = if (unit.isCarry || isSelected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = if (compact) 8.sp else 9.5.sp,
+                lineHeight = if (compact) 9.5.sp else 11.sp,
+                color = nameTextColor,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
+                modifier = Modifier.padding(horizontal = if (compact) 3.dp else 4.dp, vertical = 1.5.dp)
             )
         }
     }

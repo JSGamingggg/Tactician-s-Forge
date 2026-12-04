@@ -1171,6 +1171,21 @@ class ExampleUnitTest {
         assertTrue(refreshed.augments.any { it.name == "Prismatic Ticket" })
         assertTrue(refreshed.augments.any { it.name == "KDA Crest" })
     }
+
+    @Test
+    fun `hex board layout metrics guarantee clear item icon size and non-overlapping row spacing`() {
+        val phoneFull = com.example.ui.components.computeHexBoardLayoutMetrics(maxWidthDp = 340f, compact = false)
+        assertTrue("Full item icon size should be >= 14.5dp", phoneFull.itemIconSizeDp >= 14.5f)
+        assertTrue("Row step must exceed hex height so name pills sit clear of lower rows", phoneFull.rowStepYDp > phoneFull.hexHeightDp + 15f)
+        val fullRow3NameBottom = phoneFull.rowStepYDp * 3f + phoneFull.hexHeightDp - phoneFull.itemIconSizeDp * 0.92f + phoneFull.itemIconSizeDp + 4f + phoneFull.namePillHeightDp
+        assertTrue("Bottom row name pill must fit cleanly inside board height", fullRow3NameBottom <= phoneFull.totalBoardHeightDp)
+
+        val overlayCompact = com.example.ui.components.computeHexBoardLayoutMetrics(maxWidthDp = 280f, compact = true)
+        assertTrue("Compact item icon size should be >= 12dp", overlayCompact.itemIconSizeDp >= 12f)
+        assertTrue("Compact row step must exceed hex height", overlayCompact.rowStepYDp > overlayCompact.hexHeightDp + 12f)
+        val compactRow3NameBottom = overlayCompact.rowStepYDp * 3f + overlayCompact.hexHeightDp - overlayCompact.itemIconSizeDp * 0.92f + overlayCompact.itemIconSizeDp + 3.5f + overlayCompact.namePillHeightDp
+        assertTrue("Compact bottom row name pill must fit cleanly inside board height", compactRow3NameBottom <= overlayCompact.totalBoardHeightDp)
+    }
 }
 
 

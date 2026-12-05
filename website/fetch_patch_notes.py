@@ -166,6 +166,12 @@ def parse_notes(html_text, url):
             blocks = []
             for ch in blade.get("characters", []):
                 for c in ch.get("changes", []):
+                    # The site never names third-party feed/tool sites in
+                    # visible text (stats are "Community Data"), so Riot's
+                    # "3RD PARTY FRIENDS" link list is dropped here — the
+                    # rest of the official notes is rendered in full.
+                    if (c.get("title") or "").strip().upper() == "3RD PARTY FRIENDS":
+                        continue
                     body = sanitize((c.get("description") or {}).get("body") or "")
                     if not body and not c.get("title"):
                         continue

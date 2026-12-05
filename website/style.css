@@ -432,3 +432,23 @@ button.unit{padding:0; text-align:left; width:100%}
   .browse-wrap.split .browse-content{overflow:visible; opacity:1; transform:none}
   .browse-back{display:inline-block}
 }
+
+/* --- Phase 2 (5 Dec 2026): guides, tools, diffs, share card --- */
+/* Data tables (unlocks, XP, econ, patch diffs, PBE-vs-LIVE). Wrap on
+   phones instead of widening the page — main keeps overflow-x:clip. */
+.dtable{width:100%; border-collapse:collapse; font-size:13.5px; margin:6px 0 12px; display:block; overflow-x:auto}
+.dtable thead,.dtable tbody,.dtable tr{display:table; width:100%; table-layout:fixed}
+.dtable th,.dtable td{padding:7px 8px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; overflow-wrap:anywhere}
+.dtable th{color:var(--muted); font-size:11px; letter-spacing:.5px; text-transform:uppercase}
+.dtable tr:last-child td{border-bottom:none}
+/* Tool forms: two columns on desktop, one on phones. */
+.tool-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px}
+.tool-grid label{display:block; font-size:13px; color:var(--muted)}
+.tool-grid label .sel,.tool-grid label .search{margin-top:4px}
+@media (max-width:640px){.tool-grid{grid-template-columns:1fr}}
+/* "What do I build" selected components. */
+.item-chip.have-on{border-color:var(--gold); background:rgba(242,176,30,.14)}
+/* Share card on comp detail — the prominent copy/share block. */
+.share-card{border-color:rgba(242,176,30,.55)}
+.share-card h3{color:var(--gold)}
+.btn.block{display:block; width:100%; text-align:center}

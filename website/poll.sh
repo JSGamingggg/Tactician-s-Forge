@@ -6,15 +6,27 @@
 # What it does:
 #   1. Checks the GitHub repo HEAD with `git ls-remote` (no clone, no auth —
 #      the repo is public). If HEAD is unchanged, it logs one line and exits.
-#   2. On a new commit: pulls the repo, then runs build.sh. The build stages
-#      the new site, validates the data + JS, and only then swaps it into the
-#      live Caddy directory. If the build fails, the live site is untouched.
+#   2. On a new commit: pulls the repo, syncs the checked-out website/
+#      into this source dir (the DEPLOY GAP fix, 5 Dec 2026 — before this,
+#      build.sh rebuilt from the stale /root/tft-website source, so a push
+#      "deployed" while the live site still served old files), then runs
+#      build.sh. The build stages the new site, validates the data + JS,
+#      and only then swaps it into the live Caddy directory. If the build
+#      fails, the live site is untouched.
 #   3. A commit that fails to build is recorded and NOT retried every 5 min
 #      (avoids log spam); a newer commit re-triggers the attempt, so a fix
 #      pushed by Jordon heals it automatically.
 #
-# It NEVER touches Postiz, the clipper, or any Caddy route outside /tft/.
-# It never changes the site code — only the data JSONs come from the repo.
+# The sync copies website/ over this dir EXCEPT: firebase-config.js (never
+# touched — it holds the Firebase web app config and is not managed by the
+# repo sync), assets/ (the binary icon cache, not in git), the poller's own
+# state (update.log, last-commit.txt, last-failed-commit.txt, poll.lock),
+# and poll.sh itself (a running script must not be replaced under its own
+# feet — a poll.sh change needs a one-time manual copy to the VPS).
+# Everything else — index.html, style.css, app.js, auth.js, build.sh,
+# fetch_*.py, data/*.json, manifest.webmanifest, sw.js — deploys from the
+# repo on every new commit. Verify after any push: served file SHAs must
+# match the local files (see README "Verify a deploy").
 # Log: /root/tft-website/update.log (this file).
 #
 # *** APPROVAL: granted 5 Dec 2026 (Jordon: "Ensure the website updates
@@ -71,6 +83,41 @@ else
   git -C "$REPO_DIR" reset --hard "origin/$BRANCH" >>"$LOG" 2>&1 \
     || { log "ERROR: reset failed"; exit 1; }
 fi
+
+# --- DEPLOY GAP FIX (5 Dec 2026) -----------------------------------------
+# Before this, build.sh rebuilt from $SRC_DIR (/root/tft-website) while the
+# repo checkout sat in $REPO_DIR — so a push changed nothing the site
+# served. Sync the checked-out website/ into the source dir FIRST, so the
+# build below runs on the pushed code. Exclusions (see header): the
+# Firebase config, the binary icon cache, poller state, and poll.sh itself.
+WEBSITE_DIR="$REPO_DIR/website"
+if [ ! -d "$WEBSITE_DIR" ]; then
+  log "ERROR: $WEBSITE_DIR missing after pull — live site untouched"
+  exit 1
+fi
+SYNC_EXCLUDES=(firebase-config.js poll.sh assets/ update.log last-commit.txt last-failed-commit.txt poll.lock __pycache__/ .muse-github-snapshot-sync.json)
+if command -v rsync >/dev/null 2>&1; then
+  # --checksum: rsync's default size+mtime quick check once skipped a
+  # changed file whose size and mtime happened to match (reproduced in a
+  # local test, 5 Dec 2026) — checksums make the sync exact. The site is
+  # small, so the cost every 5 min is negligible.
+  RSYNC_ARGS=(-a --checksum --delete)
+  for e in "${SYNC_EXCLUDES[@]}"; do RSYNC_ARGS+=(--exclude "$e"); done
+  rsync "${RSYNC_ARGS[@]}" "$WEBSITE_DIR/" "$SRC_DIR/" >>"$LOG" 2>&1 \
+    || { log "ERROR: website sync (rsync) failed"; exit 1; }
+else
+  # No rsync on the host: tar pipeline (no deletion of stale files — a
+  # file removed from the repo stays until rsync is available or it is
+  # removed by hand; the build validates what it copies, so a stale file
+  # cannot reach the live site unless build.sh copies it).
+  (cd "$WEBSITE_DIR" && tar --exclude='firebase-config.js' --exclude='poll.sh' \
+      --exclude='assets' --exclude='update.log' --exclude='last-commit.txt' \
+      --exclude='last-failed-commit.txt' --exclude='poll.lock' \
+      --exclude='__pycache__' --exclude='.muse-github-snapshot-sync.json' \
+      -cf - .) | (cd "$SRC_DIR" && tar -xf -) >>"$LOG" 2>&1 \
+    || { log "ERROR: website sync (tar) failed"; exit 1; }
+fi
+log "website/ synced into $SRC_DIR (commit $short)"
 
 if "$SRC_DIR/build.sh" "$REPO_DIR" /root/tft; then
   echo "$remote_head" > "$HEAD_FILE"

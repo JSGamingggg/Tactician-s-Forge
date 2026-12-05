@@ -585,6 +585,7 @@ def cluster_comp(cat, cid, obj, stats, env):
         "title": title, "metaTitle": "",
         "tier": tier, "playstyle": playstyle,
         "avgPlacement": avg, "top4Rate": top4, "winRate": win, "pickRate": pick,
+        "games": count,  # real ranked games behind this cluster's stats (from the places histogram)
         "carryName": carry,
         "traits": cluster_traits(cat, obj, units),
         "coreUnits": units,
@@ -649,6 +650,8 @@ def merge_live(guides, clusters):
             merged["top4Rate"] = best["top4Rate"]
             merged["winRate"] = best["winRate"]
             merged["pickRate"] = best["pickRate"]
+            if best.get("games"):
+                merged["games"] = best["games"]
             so = (TIER_ORDER[g["tier"]] + TIER_ORDER[best["tier"]]) / 2.0
             merged["tier"] = sorted(TIER_ORDER, key=lambda t: TIER_ORDER[t])[round(so)]
             if not merged["traits"]:
@@ -916,6 +919,30 @@ def main():
                  key=lambda c: (TIER_ORDER[c["tier"]], c["avgPlacement"],
                                 -c["top4Rate"], c["title"].lower()))
 
+    # ---- trend vs the previous fetch + total games counted --------------
+    # The feeds carry no "vs yesterday" field and no daily history, so the
+    # trend is the honest version: this run's avg placement minus the
+    # previous written file's, per comp id (negative = placing better).
+    # A comp with no previous entry gets trend None ("new"). gamesTotal is
+    # the sum of the real game counts behind the comps that carry one —
+    # guide-only comps have no cluster behind them, so they contribute no
+    # games and the site shows "—" for their sample size, never a guess.
+    prev_by_id = {}
+    try:
+        with open(out_path, encoding="utf-8") as fh:
+            _prev = json.load(fh)
+        for _c in (_prev.get("live") or []) + (_prev.get("pbe") or []):
+            prev_by_id[_c.get("id")] = _c
+    except Exception:
+        prev_by_id = {}
+    for _c in live + pbe:
+        _p = prev_by_id.get(_c.get("id"))
+        if _p and isinstance(_p.get("avgPlacement"), (int, float)):
+            _c["trend"] = round(_c["avgPlacement"] - _p["avgPlacement"], 2)
+        else:
+            _c["trend"] = None
+    games_total = sum(int(_c["games"]) for _c in live + pbe if _c.get("games"))
+
     # ---- team planner codes: the app's "Code" button copies these --------
     lookups = load_team_planner_lookups(site_dir, log)
     for comp in live:
@@ -938,6 +965,7 @@ def main():
         "set": 19,
         "setName": "Set 19: Prismatic Tour",
         "updatedAt": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "gamesTotal": games_total,
         "live": live,
         "pbe": pbe,
     }

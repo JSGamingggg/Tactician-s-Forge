@@ -1,0 +1,43 @@
+/* TFT's Helper — service worker. Offline cache of the current patch's
+   shell + data (champions, items, comps, guides, patch notes). No ads,
+   no tracking, no third-party requests: everything cached is same-origin.
+   Strategy: navigation + data JSONs = network-first with cache fallback
+   (fresh when online, last copy when offline); icons/assets = cache-first.
+   Bump CACHE when the shell changes. */
+const CACHE = "tfh-v3";
+const CORE = [
+  "./", "index.html", "style.css", "app.js", "auth.js",
+  "manifest.webmanifest", "icon-192.png", "icon-512.png",
+  "apple-touch-icon.png", "favicon.ico",
+  "data/set19_pbe_catalog_preload.json", "data/set19_comps.json",
+  "data/set19_guides.json", "data/patch_notes.json"
+];
+self.addEventListener("install", e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
+});
+self.addEventListener("activate", e => {
+  e.waitUntil(caches.keys().then(keys => Promise.all(
+    keys.filter(k => k !== CACHE).map(k => caches.delete(k))
+  )).then(() => self.clients.claim()));
+});
+self.addEventListener("fetch", e => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== "GET" || url.origin !== self.location.origin) return;
+  const isData = url.pathname.includes("/data/");
+  const isNav = e.request.mode === "navigate";
+  if (isData || isNav) {
+    /* Network first, cache fallback — data must be fresh when online. */
+    e.respondWith(fetch(e.request).then(res => {
+      const copy = res.clone();
+      caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {});
+      return res;
+    }).catch(() => caches.match(e.request).then(r => r || caches.match("index.html"))));
+    return;
+  }
+  /* Assets + icons: cache first, network fills the cache. */
+  e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(res => {
+    const copy = res.clone();
+    caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {});
+    return res;
+  })));
+});

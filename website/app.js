@@ -35,8 +35,9 @@ const DD_VERSION = "16.23.1"; /* Data Dragon version the Set 19 data was verifie
 const OFFICIAL_191_URL = "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-19-1";
 
 let D19 = null;
-let COMPS = null; /* { live: [...], pbe: [...], updatedAt } from set19_comps.json */
+let COMPS = null; /* { live: [...], pbe: [...], updatedAt, gamesTotal } from set19_comps.json */
 let PATCH_NOTES = null; /* { patches: { "19.1": {...}, ... } } from patch_notes.json (build-time fetch of Riot's notes) */
+let GUIDES = null; /* { unlocks, prismaticQuests, collab, shopOdds, xpTable, econ, leveling, patchDiffs } from set19_guides.json — hand-built from verified sources (see the file's "sources" key) */
 let loaded = false, loadError = null;
 
 /* ---------- browse two-pane state ----------
@@ -226,6 +227,11 @@ async function loadData() {
   try {
     PATCH_NOTES = await fetch("data/patch_notes.json").then(r => { if (!r.ok) throw new Error("notes " + r.status); return r.json(); });
   } catch (e) { PATCH_NOTES = null; }
+  /* Guides data (unlocks, quests, shop odds, econ, patch diffs) is a static
+     file built from verified sources — the client never fetches it live. */
+  try {
+    GUIDES = await fetch("data/set19_guides.json").then(r => { if (!r.ok) throw new Error("guides " + r.status); return r.json(); });
+  } catch (e) { GUIDES = null; }
 }
 
 /* ---------- mobile back button ----------
@@ -295,6 +301,14 @@ function route() {
   if (page === "contact") return renderContact();
   if (page === "favs") return renderFavs();
   if (page === "about") return renderAbout();
+  if (page === "guides") return renderGuides();
+  if (page === "unlocks") return renderUnlocks();
+  if (page === "quests") return renderQuests();
+  if (page === "collab") return renderCollab();
+  if (page === "leveling") return renderLeveling();
+  if (page === "econ") return renderEcon();
+  if (page === "tools") return renderTools();
+  if (page === "player") return renderPlayer();
   renderHome();
 }
 /* A detail sheet is a modal over the current page: when the user actually
@@ -334,6 +348,16 @@ function fallbackCopy(text, done, fail) {
     ok ? done() : fail();
   } catch (e) { fail(); }
 }
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-sharelink]");
+  if (!b) return;
+  const url = "https://js-tft.co.uk/#/comp/" + encodeURIComponent(b.dataset.sharelink);
+  const done = () => toast("Share link copied — send it to anyone.");
+  const fail = () => toast("Copy failed — your browser blocked it.");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(done, () => fallbackCopy(url, done, fail));
+  } else fallbackCopy(url, done, fail);
+});
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-copycode]");
   if (!b) return;
@@ -515,7 +539,7 @@ function renderHome() {
         <span class="home-half-text"><b>COMPOSITIONS</b><i>${liveN} live comps · ${pbeN} PBE comps</i><em>Find your next comp →</em></span>
       </a>
     </div>
-    <p class="home-foot">Unofficial companion — not endorsed by Riot Games. <a href="#/about">About this site</a> · <a href="#/contact">Contact us</a> · <a href="#/patches">Patches</a> · <a href="#/favs">My favorites</a></p>
+    <p class="home-foot">Unofficial companion — not endorsed by Riot Games. No ads · fast · works offline once installed. <a href="#/about">About this site</a> · <a href="#/contact">Contact us</a> · <a href="#/patches">Patches</a> · <a href="#/favs">My favorites</a><br><a href="#/guides">Guides</a> · <a href="#/unlocks">Unlocks</a> · <a href="#/tools">Roll calculator &amp; item builder</a> · <a href="#/player">Player lookup</a></p>
   </section>`;
 }
 
@@ -907,7 +931,67 @@ document.addEventListener("click", e => {
 });
 
 /* ---------- COMPS ---------- */
-const compUI = { q: "", tier: "all", favOnly: false };
+const compUI = { q: "", tier: "all", favOnly: false, sort: "tier" };
+/* "Updated HH:MM · n games" line for the Comps page. The time is the
+   comps file's last real change (fetch_comps.py keeps the previous file
+   when nothing changed, so the stamp means "last real change", not "last
+   fetch"). gamesTotal is the sum of the real game counts behind the
+   comps that carry one — guide-only comps contribute no games. */
+function fmtNum(n) { return Number(n || 0).toLocaleString("en-GB"); }
+function compsUpdatedLine() {
+  if (!COMPS || !COMPS.updatedAt) return "Stats: Community Data";
+  let t = "";
+  try { t = new Date(COMPS.updatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); } catch (e) {}
+  const g = COMPS.gamesTotal ? " · " + fmtNum(COMPS.gamesTotal) + " games counted" : "";
+  return "Updated " + t + g + " · Community Data";
+}
+function trendHtml(c) {
+  if (c.trend == null) return `<span class="muted">trend — new</span>`;
+  const d = Number(c.trend);
+  if (Math.abs(d) < 0.005) return `<span class="muted">trend — steady</span>`;
+  /* Trend is avg-placement change vs the last data update: negative is
+     better (placing higher), so a down arrow is good here. */
+  return d < 0
+    ? `<span style="color:var(--teal)">▼ ${Math.abs(d).toFixed(2)} better</span>`
+    : `<span style="color:#f472b6">▲ ${d.toFixed(2)} worse</span>`;
+}
+function gamesHtml(c) {
+  return c.games ? fmtNum(c.games) + " games" : "— games";
+}
+/* Contestedness, honestly: the feeds carry no lobby count, so the band is
+   derived from pick rate and labelled as such — never presented as a
+   measured "players per lobby" number. */
+function contestedBand(c) {
+  const p = Number(c.pickRate || 0);
+  if (p >= 5) return "Very contested";
+  if (p >= 2) return "Contested";
+  if (p >= 0.8) return "Somewhat contested";
+  return "Quiet";
+}
+function trendText(c) {
+  if (c.trend == null) return "— new";
+  const d = Number(c.trend);
+  if (Math.abs(d) < 0.005) return "— steady";
+  return (d < 0 ? "▼ " : "▲ ") + Math.abs(d).toFixed(2);
+}
+/* Pivot options, derived from the data — never invented: other comps in
+   the same environment that share this comp's carry, or share 4+ core
+   units, so switching to them keeps most of the board. Sorted by shared
+   units, then by avg place. */
+function pivotOptions(c) {
+  const others = compsForEnv().filter(o => o.id !== c.id);
+  const mine = new Set(c.coreUnits || []);
+  const scored = others.map(o => {
+    const shared = (o.coreUnits || []).filter(u => mine.has(u)).length;
+    return { o, shared, sameCarry: o.carryName && c.carryName && o.carryName === c.carryName };
+  }).filter(x => x.sameCarry || x.shared >= 4)
+    .sort((a, b) => (b.shared - a.shared) || (a.o.avgPlacement - b.o.avgPlacement))
+    .slice(0, 3);
+  if (!scored.length) return "";
+  return `<h2>Pivot options — if this comp is taken</h2>
+    <p class="muted small" style="margin-bottom:8px">Comps that share this carry or most of this board, so the switch costs the fewest units:</p>
+    ${scored.map(({ o, shared, sameCarry }) => `<a class="row" href="#/comp/${encodeURIComponent(o.id)}">${faceHtml(champIcon19(o.carryName || (o.coreUnits || [])[0]), o.title)}<span class="body"><b>${esc(o.title)}</b><span>${esc(o.tier)}-tier · avg ${esc(String(o.avgPlacement))} · ${sameCarry ? "same carry (" + esc(o.carryName) + ")" : shared + " shared units"}</span></span><span class="chev">›</span></a>`).join("")}`;
+}
 /* root: optional container (Browse right pane does not use comps, but the
    same pattern keeps the full-page and pane renders identical). */
 function renderComps(root) {
@@ -922,10 +1006,14 @@ function renderComps(root) {
   <section class="comps-view">
     ${root ? "" : `<p><a href="#/">← Home</a></p>`}
     <h1>Meta comps — ${env === "pbe" ? "PBE" : "LIVE"}</h1>
-    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · ${list.length} comps · tiers from ranked games · updated ${COMPS && COMPS.updatedAt ? esc(COMPS.updatedAt.slice(0, 10)) : "recently"}</p>
+    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · ${list.length} comps · ${esc(compsUpdatedLine())}</p>
     ${envToggleHtml()}
     ${env === "pbe" ? `<p class="muted small" style="margin-bottom:10px">PBE comps carry PBE stats — the boards are the same as LIVE (that is what the PBE feed returns), the numbers come from PBE games.</p>` : ""}
+    <p class="muted small" style="margin-bottom:10px">Avg Place, Win %, Top 4 % and Pick Rate are ranked-game stats from the community data behind each comp; Games is the real sample size for that comp (guide-only comps show "— games" — they have no ranked cluster behind them yet). Trend is avg-place change vs the last data update. The feeds publish no rank split (Diamond+/Platinum+) or day window (3/7/14 days), so no such filter is shown — a filter with invented numbers would be worse than none.</p>
     <input class="search" id="compq" type="search" placeholder="Search comps, units or traits…" value="${esc(compUI.q)}" autocomplete="off">
+    <div class="chips" id="compSortChips">
+      ${[["tier", "Sort: Tier"], ["avg", "Sort: Avg place"], ["win", "Sort: Win %"], ["top4", "Sort: Top 4 %"], ["pick", "Sort: Pick rate"], ["games", "Sort: Games"]].map(([k, l]) => `<button class="chip ${compUI.sort === k ? "on" : ""}" data-sort="${k}">${l}</button>`).join("")}
+    </div>
     <div class="chips" id="compTierChips">
       <button class="chip ${compUI.tier === "all" ? "on" : ""}" data-tier="all">All tiers</button>
       ${tiers.map(t => `<button class="chip ${compUI.tier === t ? "on" : ""}" data-tier="${t}">${t}-tier</button>`).join("")}
@@ -935,6 +1023,7 @@ function renderComps(root) {
     <p class="muted small" style="margin-top:10px">Comp data: curated guides + ranked-game stats, merged the same way as the app. Tiers: S ≤ 4.15 avg · A ≤ 4.42 · B ≤ 4.68 · else C. Tap a comp for the hex board, level guide and items.</p>
   </section>`;
   view.querySelector("#compq").addEventListener("input", e => { compUI.q = e.target.value; renderCompList(view); });
+  $$("#compSortChips .chip", view).forEach(b => b.addEventListener("click", () => { compUI.sort = b.dataset.sort; renderComps(root); }));
   $$("#compTierChips .chip", view).forEach(b => b.addEventListener("click", () => {
     if (b.dataset.favonly) { compUI.favOnly = !compUI.favOnly; }
     else { compUI.tier = b.dataset.tier; }
@@ -954,18 +1043,26 @@ function renderCompList(scope) {
     (c.playstyle || "").toLowerCase().includes(q));
   const el = (scope || document).querySelector("#compList");
   if (!list.length) { el.innerHTML = `<div class="empty">${compsForEnv().length ? "No comps match that filter." : "Comp data has not loaded yet — check back after the next site build."}</div>`; return; }
+  const cardHtml = c => `
+      <a class="comp-card" href="#/comp/${encodeURIComponent(c.id)}">
+        <div class="comp-top"><b>${esc(c.title)}</b>${tierPill(c.tier)}</div>
+        <div class="comp-meta">${esc(c.playstyle || "")} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")} · avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}% · win ${esc(String(c.winRate))}% · pick ${esc(String(c.pickRate))}%</div>
+        <div class="comp-meta">${esc(gamesHtml(c))} · ${trendHtml(c)}</div>
+        <div class="comp-traits">${(c.traits || []).slice(0, 4).map(t => `<span class="pill">${esc(t)}</span>`).join("")}</div>
+        <div class="roster">${(c.hex || []).slice(0, 9).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[D19.championCosts && D19.championCosts[h.unit] || h.cost] || "c1", h.items)).join("")}</div>
+        <div class="comp-src">${isFav("comps", c.id) ? "★ Saved · " : ""}${esc(c.sourceLabel || "")}</div>
+      </a>`;
+  if (compUI.sort !== "tier") {
+    const key = { avg: c => c.avgPlacement, win: c => -c.winRate, top4: c => -c.top4Rate, pick: c => -c.pickRate, games: c => -(c.games || 0) }[compUI.sort] || (c => c.avgPlacement);
+    list = list.slice().sort((a, b) => key(a) - key(b));
+    el.innerHTML = `<div class="comp-grid">${list.map(cardHtml).join("")}</div>`;
+    return;
+  }
   el.innerHTML = ["S", "A", "B", "C", "X"].map(tier => {
     const group = list.filter(c => c.tier === tier);
     if (!group.length) return "";
     return `<div class="tier-head">${tierPill(tier)}<span class="bar"></span><span class="muted small">${group.length}</span></div>
-    <div class="comp-grid">${group.map(c => `
-      <a class="comp-card" href="#/comp/${encodeURIComponent(c.id)}">
-        <div class="comp-top"><b>${esc(c.title)}</b>${tierPill(c.tier)}</div>
-        <div class="comp-meta">${esc(c.playstyle || "")} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")} · avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}%</div>
-        <div class="comp-traits">${(c.traits || []).slice(0, 4).map(t => `<span class="pill">${esc(t)}</span>`).join("")}</div>
-        <div class="roster">${(c.hex || []).slice(0, 9).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[D19.championCosts && D19.championCosts[h.unit] || h.cost] || "c1", h.items)).join("")}</div>
-        <div class="comp-src">${isFav("comps", c.id) ? "★ Saved · " : ""}${esc(c.sourceLabel || "")}</div>
-      </a>`).join("")}</div>`;
+    <div class="comp-grid">${group.map(cardHtml).join("")}</div>`;
   }).join("");
 }
 function hexBoardHtml(comp) {
@@ -1001,7 +1098,9 @@ function renderCompDetail(id) {
     <h1>${esc(c.title)}</h1>
     <p class="sub">${esc(c.metaTitle || "")}</p>
     <div class="tag-row">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE · " + PBE_PATCH : "LIVE · " + LIVE_PATCH)}</span><span class="pill">${esc(c.playstyle || "")}</span>${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
-    ${statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["PICK", String(c.pickRate) + "%", ""]])}
+    ${statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["PICK", String(c.pickRate) + "%", ""], ["GAMES", c.games ? fmtNum(c.games) : "—", ""], ["TREND", trendText(c), ""]])}
+    <p class="muted small" style="margin-bottom:10px">${esc(compsUpdatedLine())} · Trend is avg-place change vs the last data update (▼ better). ${c.games ? "Games is the real sample size for this comp." : "This comp has no ranked cluster behind it yet, so no sample size is shown — its stats are the guide's tier defaults, not measured games."}</p>
+    <p class="muted small" style="margin-bottom:10px">Contested: <b>${esc(contestedBand(c))}</b> (from pick rate ${esc(String(c.pickRate))}% — the feeds carry no lobby count, so pick rate is the honest proxy) · Difficulty: <b>${esc(c.difficulty || "Not stated")}</b></p>
     <div class="comp-layout">
       <div>
         <h2>Hex board — frontline top, backline bottom</h2>
@@ -1023,6 +1122,14 @@ function renderCompDetail(id) {
         ${(c.augments || []).length ? collapsibleHtml("Augments", c.augments.length + " augments", `<div class="tag-row">${c.augments.map(n => `<button type="button" class="item-chip" data-pop="aug:${esc(n)}">${augThumbHtml(n)}${esc(n)}</button>`).join("")}</div>`) : ""}
         ${(c.carousel || []).length ? collapsibleHtml("Carousel priority", c.carousel.length + " items", `<div class="tag-row">${c.carousel.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>`) : ""}
         ${(c.tips || []).length ? collapsibleHtml("Tips", c.tips.length + " tips", `<ul class="tips">${c.tips.map(t => `<li><b>${esc(t.stage)}:</b> ${esc(t.tip)}</li>`).join("")}</ul>`) : ""}
+        ${pivotOptions(c)}
+        <div class="card share-card">
+          <h3 style="margin-bottom:6px">Share this comp</h3>
+          <p class="meta" style="margin-bottom:10px">Copy the Team Planner code to paste in TFT, or copy the link to this comp page.</p>
+          ${c.teamPlannerCode ? `<button class="btn gold block" data-copycode="${esc(c.id)}" style="margin-bottom:8px">⧉ Copy Team Planner code (${esc(String(c.teamPlannerUnits || (c.hex || []).length))} units${(c.teamPlannerSkipped || []).length ? " · skips " + esc(c.teamPlannerSkipped.join(", ")) : ""})</button>` : ""}
+          <button class="btn teal-o block" data-sharelink="${esc(c.id)}">🔗 Copy share link</button>
+          <p class="muted small" style="margin-top:8px; overflow-wrap:anywhere">https://js-tft.co.uk/#/comp/${esc(c.id)}</p>
+        </div>
         <div style="margin-top:14px">${favStarBtn("comps", c.id, "Save comp")}</div>
         <p class="muted small" style="margin-top:12px">Source: ${esc(c.sourceLabel || "")} · Set 19 · ${esc(c.env === "pbe" ? "PBE" : "LIVE")}<br>Made By JS96 + MK</p>
       </div>
@@ -1095,6 +1202,13 @@ function renderPatches() {
       </div>
     </div>
     <div class="notice">Patch alerts (push notifications when a new patch ships) are an Android-only feature in the app and are <b>not</b> in this web v2. Patch info here is updated when the site is rebuilt from the app repo.</div>
+    <h2 class="teal">What changed — buffs &amp; nerfs with before → after</h2>
+    ${patchDiffHtml()}
+    <h2 class="teal">What moved — trend since the last update</h2>
+    ${moversHtml()}
+    <h2 class="teal">PBE vs LIVE — same comp, both environments</h2>
+    ${pbeLiveDiffHtml()}
+    <p class="muted small">Patch 19.2 lands 15 Dec 2026 — its notes appear here automatically once Riot publishes them. Until then, PBE comps (above) are the preview of 19.2.</p>
     <h2 class="teal">Official patch notes</h2>
     <p class="kv">Full notes live on Riot's site: <a href="${OFFICIAL_191_URL}" target="_blank" rel="noopener">teamfighttactics.leagueoflegends.com — TFT patch ${LIVE_PATCH}</a> · <a href="https://www.leagueoflegends.com/en-gb/news/tags/patch-notes/" target="_blank" rel="noopener">leagueoflegends.com — patch notes</a></p>
   </section>`;
@@ -1199,14 +1313,456 @@ function renderAbout() {
       <p class="kv">In: split-screen homepage (Browse + Compositions), Set 19 live (patch ${LIVE_PATCH}) and PBE (${PBE_PATCH}), champion/item/augment/trait browsers, meta comps with tiers, hex boards and level guides, full patch notes on-site, patches, on-device favorites, Google sign-in with cloud-synced comp favorites, and a proper desktop website layout.<br><br>
       Not in v2: the floating live-match overlay (Android-only), push notifications, APK self-updates.</p>
     </div>
+    <h2 class="teal">Fast, no ads, works offline</h2>
+    <div class="card">
+      <p class="kv">No ads, no tracking scripts, self-hosted icons. The site is a PWA: install it from your browser (Add to Home screen / Install) and the current patch's champions, items, comps and guides keep working offline. <button class="btn gold" data-install-app type="button">Install the app</button></p>
+    </div>
     <div class="footer">TFT's Helper web v2 · Set 19 live (patch ${LIVE_PATCH}) · Data Dragon ${DD_VERSION}</div>
   </section>`;
   if (window.TFHAuth) window.TFHAuth.paintSyncCard();
 }
 
+/* ---------- GUIDES (Set 19) ----------
+   All guide content comes from data/set19_guides.json, hand-built from
+   verified sources (see that file's "sources" key). Nothing here is
+   invented: unlock conditions are Riot's words, shop odds / XP / econ
+   are the published Set 19 tables, patch diffs are Riot's own 19.1
+   numbers. Where a source does not give a number, the page says so. */
+function guidesMissing() {
+  return `<div class="empty">Guide data has not loaded yet — check back after the next site build.</div>`;
+}
+function renderGuides() {
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/">← Home</a></p>
+    <h1>Guides — Set 19: Prismatic Tour</h1>
+    <p class="sub">The Set 19 questions players actually search for, answered from Riot's own notes and the published Set 19 tables. No ads, no invented numbers.</p>
+    <div class="meta-grid">
+      <a class="card" href="#/unlocks"><h3>🔓 Unlocks guide</h3><p class="meta">All 36 unlockable champions — the exact unlock condition and level requirement for each, in Riot's words.</p></a>
+      <a class="card" href="#/quests"><h3>✦ Prismatic Quests</h3><p class="meta">The five traits whose Prismatic breakpoint only opens through a Prismatic quest augment.</p></a>
+      <a class="card" href="#/collab"><h3>🎵 Collab explainer</h3><p class="meta">The trait that lands on a different set of champions every game — what it does and how it ties to Sona.</p></a>
+      <a class="card" href="#/leveling"><h3>📈 Levelling guide</h3><p class="meta">Fast 8, Fast 9, Standard and reroll — when to level, what each level costs, and the shop odds at every level.</p></a>
+      <a class="card" href="#/econ"><h3>💰 Econ &amp; streaks</h3><p class="meta">Interest breakpoints, streak gold, base income, and carousel priority — the economy rules in one place.</p></a>
+      <a class="card" href="#/tools"><h3>🎲 Roll calculator &amp; item builder</h3><p class="meta">Your odds of hitting a unit for the gold you have, what two components build, and what to build with what you have.</p></a>
+      <a class="card" href="#/patches"><h3>🩹 Patch diffs &amp; movers</h3><p class="meta">What changed in 19.1 with before → after numbers, which comps rose and fell, and LIVE vs PBE.</p></a>
+      <a class="card" href="#/player"><h3>🔍 Player lookup</h3><p class="meta">Search a Riot ID for rank, recent placements and comps played — needs a Riot API key (see the page).</p></a>
+    </div>
+    <div class="notice">Augment tier list: deliberately not here. The Set 19 catalog carries no augment quality rating, so no S/A/B grades are shown — each comp page lists the augments that fit that comp, and the Augments browser shows every augment's full in-game text.</div>
+  </section>`;
+}
+const unlockUI = { q: "", cost: "all" };
+function renderUnlocks() {
+  if (!GUIDES) { $("#view").innerHTML = guidesMissing(); return; }
+  const g = GUIDES;
+  const costs = ["all", "1", "2", "3", "4", "5", "7"].filter(c => c === "all" || g.unlocks.some(u => String((champDetails19(u.name) || {}).cost) === c));
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/guides">← Guides</a></p>
+    <h1>Unlocks guide — 36 unlockable champions</h1>
+    <p class="sub">Set 19 · ${esc(g.setName)} · Conditions in Riot's words (tft.ninja, from the patch 19.1 game files). Level is shown only where the source states one.</p>
+    <p class="kv" style="margin-bottom:12px">${esc(g.unlockRules)}</p>
+    <input class="search" id="uq" type="search" placeholder="Search unlockable champions…" value="${esc(unlockUI.q)}" autocomplete="off">
+    <div class="chips">${costs.map(c => `<button class="chip ${unlockUI.cost === c ? "on" : ""}" data-ucost="${c}">${c === "all" ? "All costs" : c + "-cost"}</button>`).join("")}</div>
+    <div id="unlockList"></div>
+    <p class="muted small" style="margin-top:10px">Source: ${esc(g.sources.unlocks)}</p>
+  </section>`;
+  $("#view").querySelector("#uq").addEventListener("input", e => { unlockUI.q = e.target.value; renderUnlockList(); });
+  $$("#view .chip[data-ucost]").forEach(b => b.addEventListener("click", () => { unlockUI.cost = b.dataset.ucost; renderUnlocks(); }));
+  renderUnlockList();
+}
+function renderUnlockList() {
+  const g = GUIDES;
+  const q = unlockUI.q.trim().toLowerCase();
+  let list = g.unlocks.slice();
+  if (q) list = list.filter(u => u.name.toLowerCase().includes(q) || u.condition.toLowerCase().includes(q));
+  if (unlockUI.cost !== "all") list = list.filter(u => String((champDetails19(u.name) || {}).cost) === unlockUI.cost);
+  const el = $("#unlockList");
+  if (!list.length) { el.innerHTML = `<div class="empty">No unlockable champions match that filter.</div>`; return; }
+  el.innerHTML = [1, 2, 3, 4, 5, 7].map(cost => {
+    const group = list.filter(u => (champDetails19(u.name) || {}).cost === cost).sort((a, b) => a.name.localeCompare(b.name));
+    if (!group.length) return "";
+    return `<div class="cost-head"><b class="c${cost}">${cost}-cost</b><span class="bar"></span><span class="muted small">${group.length}</span></div>
+    ${group.map(u => {
+      const c = champDetails19(u.name) || {};
+      return `<div class="row" style="cursor:default"><button type="button" class="face-btn" data-pop="champ:${esc(u.name)}" aria-label="${esc(u.name)}">${faceHtml(champIcon19(u.name), u.name, COST[c.cost] || "c1")}</button>
+      <span class="body"><b><button type="button" class="linklike" data-pop="champ:${esc(u.name)}">${esc(u.name)}</button></b>
+      <span>${esc(u.condition)}${u.numberNotStated ? ` <i>(Riot's text doesn't give the number.)</i>` : ""}</span></span>
+      <span class="pill ${u.level ? "gold" : ""}">${u.level ? "Level " + u.level : "No level req."}</span></div>`;
+    }).join("")}`;
+  }).join("");
+}
+function renderQuests() {
+  if (!GUIDES) { $("#view").innerHTML = guidesMissing(); return; }
+  const g = GUIDES;
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/guides">← Guides</a></p>
+    <h1>Prismatic Trait Quests</h1>
+    <p class="sub">Set 19 · ${esc(g.setName)}</p>
+    <p class="kv">${esc(g.prismaticQuests.text)}</p>
+    <h2>The five quest traits</h2>
+    <div class="tag-row">${g.prismaticQuests.traits.map(t => `<button type="button" class="item-chip" data-pop="trait:${esc(t)}">${thumbHtml(traitIcon19(t), t)}${esc(t)}</button>`).join("")}</div>
+    <p class="muted small" style="margin-top:10px">${esc(g.prismaticQuests.note)}</p>
+    <p class="muted small">Source: Riot's patch 19.1 notes (SYSTEM CHANGES — Prismatic Trait Quests).</p>
+  </section>`;
+}
+function renderCollab() {
+  if (!GUIDES) { $("#view").innerHTML = guidesMissing(); return; }
+  const g = GUIDES;
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/guides">← Guides</a></p>
+    <h1>Collab — the trait that changes every game</h1>
+    <p class="sub">Set 19 · ${esc(g.setName)}</p>
+    <p class="kv">${esc(g.collab.text)}</p>
+    <p class="kv" style="margin-top:8px">${esc(g.collab.balance191b)}</p>
+    <p class="muted small" style="margin-top:10px">${esc(g.collab.checkIngame)}</p>
+    <h2>Collab and Sona</h2>
+    <p class="kv">Sona (7-cost, Producer / Collab) is unlockable: ${esc((g.unlocks.find(u => u.name === "Sona") || {}).condition || "")} ${esc("Level " + ((g.unlocks.find(u => u.name === "Sona") || {}).level || "") + " required.")}</p>
+    <div class="roster"><button type="button" class="face-btn" data-pop="champ:Sona">${faceHtml(champIcon19("Sona"), "Sona", "c7")}</button></div>
+    <p class="muted small" style="margin-top:10px">Sources: Riot's patch 19.1 notes (SYSTEM CHANGES + mid-patch balance changes) and the Set 19 release overview.</p>
+  </section>`;
+}
+function shopOddsTableHtml() {
+  const g = GUIDES;
+  if (!g) return "";
+  return `<table class="dtable"><thead><tr><th>Level</th><th>1-cost</th><th>2-cost</th><th>3-cost</th><th>4-cost</th><th>5-cost</th></tr></thead><tbody>
+    ${g.shopOdds.levels.map(r => `<tr><td><b>${r.level}</b></td>${r.odds.map(o => `<td>${o}%</td>`).join("")}</tr>`).join("")}
+  </tbody></table>
+  <p class="muted small" style="margin-top:8px">${esc(g.shopOdds.note)} ${esc(g.shopOdds.poolNote)}</p>`;
+}
+function renderLeveling() {
+  if (!GUIDES) { $("#view").innerHTML = guidesMissing(); return; }
+  const g = GUIDES;
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/guides">← Guides</a></p>
+    <h1>Levelling guide — Fast 8 / Fast 9 / Standard / Reroll</h1>
+    <p class="sub">Set 19 · ${esc(g.setName)} · ${esc(g.leveling.note)}</p>
+    ${g.leveling.patterns.map(p => `<div class="card"><h3>${esc(p.name)}</h3><p class="meta">${esc(p.for)}</p><p class="kv" style="margin-top:6px">${esc(p.plan)}</p></div>`).join("")}
+    <h2>Typical level timings</h2>
+    <table class="dtable"><thead><tr><th>Level</th><th>Around</th><th>Why there</th></tr></thead><tbody>
+    ${g.leveling.timings.map(t => `<tr><td><b>${t.level}</b></td><td>${esc(t.around)}</td><td>${esc(t.why)}</td></tr>`).join("")}
+    </tbody></table>
+    <h2>XP cost per level</h2>
+    <table class="dtable"><thead><tr><th>Reach level</th><th>XP needed</th><th>Gold if you buy it all</th></tr></thead><tbody>
+    ${g.xpTable.levels.map(l => `<tr><td><b>${l.level}</b></td><td>${l.xp} XP</td><td>${l.xp} gold</td></tr>`).join("")}
+    </tbody></table>
+    <p class="muted small" style="margin-top:8px">${esc(g.xpTable.note)} XP from level 7 to 8 is 60 in Set 19 (Riot raised it from 56 in the 19.1 notes).</p>
+    <h2>Shop odds by level</h2>
+    ${shopOddsTableHtml()}
+    <p class="muted small">Sources: ${esc(g.sources.shopOdds)}</p>
+  </section>`;
+}
+function renderEcon() {
+  if (!GUIDES) { $("#view").innerHTML = guidesMissing(); return; }
+  const g = GUIDES;
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/guides">← Guides</a></p>
+    <h1>Econ &amp; streaks guide</h1>
+    <p class="sub">Set 19 · ${esc(g.setName)} · The economy rules in one place.</p>
+    <h2>Interest — gold held vs bonus gold per round</h2>
+    <table class="dtable"><thead><tr><th>Gold held</th><th>Interest</th></tr></thead><tbody>
+    ${g.econ.interest.map(r => `<tr><td>${esc(r.gold)}</td><td><b>+${r.bonus}</b></td></tr>`).join("")}
+    </tbody></table>
+    <h2>Streaks</h2>
+    <table class="dtable"><thead><tr><th>Streak</th><th>Bonus gold</th></tr></thead><tbody>
+    ${g.econ.streaks.map(r => `<tr><td>${esc(r.streak)} in a row</td><td><b>+${r.bonus}</b></td></tr>`).join("")}
+    </tbody></table>
+    <h2>Base income</h2>
+    <table class="dtable"><thead><tr><th>Round</th><th>Gold</th></tr></thead><tbody>
+    ${g.econ.baseIncome.map(r => `<tr><td>${esc(r.round)}</td><td><b>+${r.gold}</b></td></tr>`).join("")}
+    </tbody></table>
+    <p class="kv" style="margin-top:8px">Winning a round pays +${g.econ.winBonus} gold on top. ${esc(g.econ.notes.join(" "))}</p>
+    <h2>Carousel priority</h2>
+    <ul class="tips">${g.carousel.rules.map(r => `<li>${esc(r)}</li>`).join("")}</ul>
+    <p class="muted small">${esc(g.carousel.note)}</p>
+  </section>`;
+}
+
+/* ---------- TOOLS: roll calculator + item builder ----------
+   Roll math uses the game's own shop odds and pool sizes from
+   data/set19_guides.json. Per-slot chance of your target =
+   tier odds × (copies of your target left ÷ copies of that tier left).
+   A roll is 5 independent slots; hitting a star is a binomial over all
+   slots bought. 7-cost champions are excluded: they are unlockable and
+   do not appear in the standard shop odds. */
+const toolsUI = { compA: "B.F. Sword", compB: "B.F. Sword", have: [] };
+function components19() {
+  const comps = (D19.items || []).filter(i => !(i.combine || []).length && (i.into || []).length);
+  const names = comps.map(i => i.name);
+  ["Spatula", "Frying Pan"].forEach(n => { if ((D19.items || []).some(i => i.name === n) && !names.includes(n)) names.push(n); });
+  return names;
+}
+function bestHolders19(itemName) {
+  return d19Champs().filter(c => (c.items || []).includes(itemName)).map(c => c.name).slice(0, 6);
+}
+function binomAtLeast(n, p, k) {
+  if (k <= 0) return 1;
+  if (n <= 0 || p <= 0) return 0;
+  if (p >= 1) return 1;
+  /* Sum P(X >= k) by iterating the binomial PMF from 0 upward. */
+  let pmf = Math.pow(1 - p, n), sum = pmf;
+  for (let i = 0; i < k - 1 && i < n; i++) {
+    pmf = pmf * (n - i) / (i + 1) * p / (1 - p);
+    sum += pmf;
+  }
+  return Math.min(1, Math.max(0, 1 - sum));
+}
+function renderTools() {
+  if (!GUIDES) { $("#view").innerHTML = guidesMissing(); return; }
+  const g = GUIDES;
+  const champs = d19Champs().filter(c => c.cost >= 1 && c.cost <= 5).sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
+  const comps = components19();
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/guides">← Guides</a></p>
+    <h1>Tools — roll calculator &amp; item builder</h1>
+    <p class="sub">Set 19 · ${esc(g.setName)} · Only Set 19 items are ever shown here — recipes come from the current set's catalog.</p>
+    <div class="card">
+      <h3>🎲 Roll calculator</h3>
+      <p class="meta">Your chance of hitting a 2-star or 3-star for the gold you have, from the game's own shop odds and pool.</p>
+      <div class="tool-grid">
+        <label>Level
+          <select class="sel" id="rollLevel">${g.shopOdds.levels.filter(r => r.level >= 2).map(r => `<option value="${r.level}" ${r.level === 8 ? "selected" : ""}>Level ${r.level}</option>`).join("")}</select>
+        </label>
+        <label>Target unit
+          <select class="sel" id="rollChamp">${[1, 2, 3, 4, 5].map(cost => `<optgroup label="${cost}-cost">${champs.filter(c => c.cost === cost).map(c => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join("")}</optgroup>`).join("")}</select>
+        </label>
+        <label>Target star
+          <select class="sel" id="rollStar"><option value="2" selected>2★ (3 copies)</option><option value="3">3★ (9 copies)</option></select>
+        </label>
+        <label>Copies you own
+          <input class="search" id="rollOwned" type="number" min="0" max="8" value="0" style="margin-bottom:0">
+        </label>
+        <label>Copies out of the pool (taken by others)
+          <input class="search" id="rollOut" type="number" min="0" max="30" value="0" style="margin-bottom:0">
+        </label>
+        <label>Gold to spend on rolls
+          <input class="search" id="rollGold" type="number" min="0" max="200" value="30" style="margin-bottom:0">
+        </label>
+      </div>
+      <button class="btn gold block" id="rollCalcBtn" style="margin-top:12px">Calculate my odds</button>
+      <div id="rollResult" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <h3>⚔️ Item builder — pick 2 components</h3>
+      <p class="meta">What do these two components make? Best holders come from the catalog's suggested items for each champion.</p>
+      <div class="tool-grid">
+        <label>Component 1
+          <select class="sel" id="itemA">${comps.map(n => `<option ${n === toolsUI.compA ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
+        </label>
+        <label>Component 2
+          <select class="sel" id="itemB">${comps.map(n => `<option ${n === toolsUI.compB ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
+        </label>
+      </div>
+      <div id="itemBuildResult" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <h3>🧰 What do I build with what I have?</h3>
+      <p class="meta">Tap the components on your bench — completed items you can make right now, and the ones one component away.</p>
+      <div class="tag-row" id="haveChips">${comps.map(n => `<button type="button" class="item-chip ${toolsUI.have.includes(n) ? "have-on" : ""}" data-have="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>
+      <div id="haveResult" style="margin-top:12px"></div>
+    </div>
+    <h2>Shop odds by level</h2>
+    ${shopOddsTableHtml()}
+  </section>`;
+  const calc = () => {
+    const level = parseInt($("#rollLevel").value, 10);
+    const name = $("#rollChamp").value;
+    const star = parseInt($("#rollStar").value, 10);
+    const owned = Math.max(0, parseInt($("#rollOwned").value || "0", 10));
+    const out = Math.max(0, parseInt($("#rollOut").value || "0", 10));
+    const gold = Math.max(0, parseInt($("#rollGold").value || "0", 10));
+    const champ = champDetails19(name);
+    const cost = champ ? champ.cost : 1;
+    const row = g.shopOdds.levels.find(r => r.level === level);
+    const tierOdds = row ? row.odds[cost - 1] / 100 : 0;
+    const pool = g.shopOdds.poolSizes[String(cost)] || 9;
+    const distinct = d19Champs().filter(c => c.cost === cost).length;
+    const copiesLeft = Math.max(0, pool - owned - out);
+    const tierLeft = Math.max(1, distinct * pool - owned - out);
+    const pSlot = tierOdds * copiesLeft / tierLeft;
+    const rolls = Math.floor(gold / 2);
+    const slots = rolls * 5;
+    const need = Math.max(0, (star === 3 ? 9 : 3) - owned);
+    const pOneRoll = 1 - Math.pow(1 - pSlot, 5);
+    const pHit = binomAtLeast(slots, pSlot, need);
+    const expected = slots * pSlot;
+    const unlock = (g.unlocks || []).find(u => u.name === name);
+    $("#rollResult").innerHTML = `
+      <p class="kv"><b>${esc(name)}</b> · ${cost}-cost · Level ${level} · ${tierOdds * 100}% of slots are ${cost}-cost · ${copiesLeft} of ${pool} copies left in the pool</p>
+      ${unlock ? `<p class="muted small" style="margin-top:6px">⚠️ ${esc(name)} is unlockable — ${esc(unlock.condition)} Standard shop odds only apply once it is unlocked.</p>` : ""}
+      ${need === 0 ? `<p class="kv" style="margin-top:8px">You already own enough copies for ${star}★.</p>` : `
+      ${statStrip([["PER ROLL", (pOneRoll * 100).toFixed(1) + "%", ""], ["WITH " + gold + "G", (pHit * 100).toFixed(1) + "%", "gold"], ["EXPECTED", expected.toFixed(1) + " copies", ""], ["NEED", String(need), ""]])}
+      <p class="muted small">Chance of at least one copy in a single 5-slot roll: ${(pOneRoll * 100).toFixed(1)}%. Chance of ${need} more ${need === 1 ? "copy" : "copies"} in ${rolls} rolls (${slots} slots): ${(pHit * 100).toFixed(1)}%. Rerolls cost 2 gold each.</p>`}`;
+  };
+  $("#rollCalcBtn").addEventListener("click", calc);
+  ["rollLevel", "rollChamp", "rollStar", "rollOwned", "rollOut", "rollGold"].forEach(id => $("#" + id).addEventListener("change", calc));
+  const build = () => {
+    const a = $("#itemA").value, b = $("#itemB").value;
+    toolsUI.compA = a; toolsUI.compB = b;
+    const made = (D19.items || []).filter(it => {
+      const cb = it.combine || [];
+      if (cb.length !== 2) return false;
+      const s = [a, b].sort().join("|");
+      return cb.slice().sort().join("|") === s;
+    });
+    $("#itemBuildResult").innerHTML = made.length ? made.map(it => {
+      const holders = bestHolders19(it.name);
+      return `<div class="row" style="cursor:default">${thumbHtml(itemIcon19(it.name), it.name)}<span class="body"><b>${esc(it.name)}</b><span>${esc((it.bonus || []).join(" "))}</span>${holders.length ? `<span>Best holders: ${holders.map(h => esc(h)).join(", ")}</span>` : ""}</span></div>`;
+    }).join("") : `<div class="empty">Those two components don't make a completed item in Set 19.</div>`;
+  };
+  $("#itemA").addEventListener("change", build);
+  $("#itemB").addEventListener("change", build);
+  build();
+  const haveCalc = () => {
+    const have = toolsUI.have.slice();
+    const counts = {};
+    have.forEach(n => { counts[n] = (counts[n] || 0) + 1; });
+    const can = [], oneAway = [];
+    (D19.items || []).forEach(it => {
+      const cb = it.combine || [];
+      if (cb.length !== 2) return;
+      const need = {};
+      cb.forEach(n => { need[n] = (need[n] || 0) + 1; });
+      let missing = 0, missingName = "";
+      Object.keys(need).forEach(n => {
+        const short = need[n] - (counts[n] || 0);
+        if (short > 0) { missing += short; missingName = n; }
+      });
+      if (missing === 0) can.push(it);
+      else if (missing === 1) oneAway.push({ it, missingName });
+    });
+    $("#haveResult").innerHTML = `
+      ${can.length ? `<p class="kv" style="margin-bottom:6px"><b>You can make now:</b></p><div class="tag-row">${can.map(it => `<button type="button" class="item-chip" data-pop="item:${esc(it.name)}">${thumbHtml(itemIcon19(it.name), it.name)}${esc(it.name)}</button>`).join("")}</div>` : `<p class="muted small">Nothing completable yet — tap two components that pair up.</p>`}
+      ${oneAway.length ? `<p class="kv" style="margin:10px 0 6px"><b>One component away:</b></p><div class="tag-row">${oneAway.slice(0, 12).map(({ it, missingName }) => `<button type="button" class="item-chip" data-pop="item:${esc(it.name)}" title="Needs ${esc(missingName)}">${thumbHtml(itemIcon19(it.name), it.name)}${esc(it.name)} · +${esc(missingName)}</button>`).join("")}</div>` : ""}`;
+  };
+  $$("#haveChips [data-have]").forEach(b => b.addEventListener("click", () => {
+    const n = b.dataset.have;
+    const i = toolsUI.have.indexOf(n);
+    if (i >= 0) toolsUI.have.splice(i, 1); else toolsUI.have.push(n);
+    b.classList.toggle("have-on");
+    haveCalc();
+  }));
+  haveCalc();
+  calc();
+}
+
+/* ---------- PLAYER LOOKUP (Riot ID) ----------
+   BLOCKED on a Riot API key: there is no key on the site, so no lookup is
+   attempted and no player data is shown. The shell below is the real flow
+   — search, save the ID locally, and the moment a key exists the same
+   form calls the Riot endpoints for rank/LP, recent placements, comps
+   played and augments taken. Nothing here is faked. */
+const PLAYER_KEY = "tfh-player-searches-v1";
+function playerSearches() {
+  try { return JSON.parse(localStorage.getItem(PLAYER_KEY) || "[]"); } catch (e) { return []; }
+}
+function renderPlayer() {
+  const saved = playerSearches();
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/">← Home</a></p>
+    <h1>Player lookup — Riot ID search</h1>
+    <p class="sub">Rank, LP, recent placements, comps played and augments taken — for any Riot ID.</p>
+    <div class="card gold-border">
+      <h3>⚠️ Not live yet — needs a Riot API key</h3>
+      <p class="meta">Player lookup needs a Riot Games API key, and no key has been added to the site. Until one exists, searches are saved on this device only and no player data is fetched — nothing shown below is real player data, because there is none.</p>
+      <p class="meta" style="margin-top:8px">When a key is added, this same search will return: rank + LP, the last 20 placements in order, the comps played in those games, and the augments taken. Saved players will sync with the app's Google sign-in, like comp favorites do.</p>
+    </div>
+    <div class="card">
+      <h3>Search a Riot ID</h3>
+      <form id="playerForm" class="contact-form">
+        <label>Game name
+          <input name="gameName" type="text" placeholder="e.g. Faker" autocomplete="off" required>
+        </label>
+        <label>Tagline (after the #)
+          <input name="tag" type="text" placeholder="e.g. EUW" autocomplete="off" required>
+        </label>
+        <button class="btn gold" type="submit">Search player</button>
+        <p class="muted small">Saved on this device only, as an ID — no data is fetched without a Riot API key.</p>
+      </form>
+      <div id="playerResult" style="margin-top:12px"></div>
+      ${saved.length ? `<h3 style="margin-top:14px">Saved searches</h3>${saved.map(s => `<div class="row" style="cursor:default"><span class="body"><b>${esc(s)}</b><span>Waiting for the Riot API key</span></span></div>`).join("")}<button class="btn ghost" id="playerClear">Clear saved searches</button>` : ""}
+    </div>
+  </section>`;
+  $("#playerForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const id = ((fd.get("gameName") || "").toString().trim() + "#" + (fd.get("tag") || "").toString().trim());
+    const list = playerSearches();
+    if (id && !list.includes(id)) { list.unshift(id); try { localStorage.setItem(PLAYER_KEY, JSON.stringify(list.slice(0, 20))); } catch (err) {} }
+    $("#playerResult").innerHTML = `<div class="notice"><b>${esc(id)}</b> saved. Player data will appear here once a Riot API key is added — no lookup was run, and no rank, placements or comps are shown because none were fetched.</div>`;
+    toast("Saved — waiting for the Riot API key");
+  });
+  const clr = $("#playerClear");
+  if (clr) clr.addEventListener("click", () => { try { localStorage.removeItem(PLAYER_KEY); } catch (e) {} renderPlayer(); });
+}
+
+/* ---------- PATCH DIFFS + TREND MOVERS (Patches page) ---------- */
+function patchDiffHtml() {
+  const g = GUIDES;
+  if (!g) return "";
+  const dirPill = d => d === "buff" ? `<span class="pill teal">Buff</span>` : d === "nerf" ? `<span class="pill" style="color:#f472b6;border-color:#f472b6">Nerf</span>` : `<span class="pill">Change</span>`;
+  return Object.keys(g.patchDiffs).map(k => {
+    const d = g.patchDiffs[k];
+    return `<div class="card"><h3>${esc(d.label)}</h3><p class="meta">${esc(d.note)}</p>
+    <table class="dtable"><thead><tr><th></th><th>What</th><th>Before</th><th>After</th></tr></thead><tbody>
+    ${d.changes.map(c => `<tr><td>${dirPill(c.dir)}</td><td>${esc(c.what)}</td><td>${esc(c.before)}</td><td><b>${esc(c.after)}</b></td></tr>`).join("")}
+    </tbody></table></div>`;
+  }).join("");
+}
+function pbeLiveDiffHtml() {
+  if (!COMPS) return "";
+  const normTitle = t => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const liveByTitle = {};
+  (COMPS.live || []).forEach(c => { liveByTitle[normTitle(c.title)] = c; });
+  const rows = (COMPS.pbe || []).map(p => {
+    const l = liveByTitle[normTitle(p.title)];
+    if (!l) return null;
+    return { title: p.title, live: l.avgPlacement, pbe: p.avgPlacement, delta: +(p.avgPlacement - l.avgPlacement).toFixed(2) };
+  }).filter(Boolean).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+  if (!rows.length) return `<p class="muted small">No comp appears in both LIVE and PBE yet, so no diff can be computed.</p>`;
+  return `<table class="dtable"><thead><tr><th>Comp</th><th>LIVE avg</th><th>PBE avg</th><th>Difference</th></tr></thead><tbody>
+    ${rows.slice(0, 12).map(r => `<tr><td><b>${esc(r.title)}</b></td><td>${r.live}</td><td>${r.pbe}</td><td>${r.delta < 0 ? "▼ " + Math.abs(r.delta).toFixed(2) + " better on PBE" : r.delta > 0 ? "▲ " + r.delta.toFixed(2) + " worse on PBE" : "Same"}</td></tr>`).join("")}
+  </tbody></table>
+  <p class="muted small" style="margin-top:8px">PBE numbers come from PBE games; LIVE numbers from ranked games. A comp can look stronger on PBE simply because PBE lobbies play differently — treat the diff as a signal, not a verdict.</p>`;
+}
+function moversHtml() {
+  if (!COMPS) return "";
+  const all = (COMPS.live || []).concat(COMPS.pbe || []).filter(c => c.trend != null && Math.abs(c.trend) >= 0.05);
+  if (!all.length) return `<p class="muted small">No comp has moved by 0.05 avg place or more since the last data update (${esc(compsUpdatedLine())}). Movers appear here automatically after the next refresh.</p>`;
+  const risers = all.filter(c => c.trend < 0).sort((a, b) => a.trend - b.trend).slice(0, 5);
+  const fallers = all.filter(c => c.trend > 0).sort((a, b) => b.trend - a.trend).slice(0, 5);
+  const row = c => `<tr><td><b>${esc(c.title)}</b></td><td>${esc(c.env === "pbe" ? "PBE" : "LIVE")}</td><td>${c.avgPlacement}</td><td>${trendHtml(c)}</td></tr>`;
+  return `<div class="meta-grid">
+    <div><h3 style="color:var(--teal)">▲ Rising</h3><table class="dtable"><thead><tr><th>Comp</th><th>Env</th><th>Avg</th><th>Trend</th></tr></thead><tbody>${risers.map(row).join("") || `<tr><td colspan="4">None</td></tr>`}</tbody></table></div>
+    <div><h3 style="color:#f472b6">▼ Falling</h3><table class="dtable"><thead><tr><th>Comp</th><th>Env</th><th>Avg</th><th>Trend</th></tr></thead><tbody>${fallers.map(row).join("") || `<tr><td colspan="4">None</td></tr>`}</tbody></table></div>
+  </div>
+  <p class="muted small" style="margin-top:8px">Trend is avg-place change vs the last data update — the feeds publish no daily history, so "since last update" is the honest window. ${esc(compsUpdatedLine())}.</p>`;
+}
+
 /* ---------- boot ---------- */
 $("#favBtn").addEventListener("click", () => { location.hash = "#/favs"; });
 $("#mobileBackBtn").addEventListener("click", goMobileBack);
+/* PWA: installable, offline cache of the current patch's data (sw.js).
+   Guarded — a failed registration (e.g. plain http preview) must never
+   break the site. No ads, no Overwolf, nothing else bundled. */
+let _installEvt = null;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); _installEvt = e; });
+document.addEventListener("click", e => {
+  const b = e.target && e.target.closest ? e.target.closest("[data-install-app]") : null;
+  if (!b) return;
+  if (_installEvt) { _installEvt.prompt(); _installEvt = null; }
+  else toast("Use your browser's Install / Add to Home screen — the site works offline once installed.");
+});
+if ("serviceWorker" in navigator && /^https?:/.test(location.protocol)) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(() => { /* offline cache is a bonus, not a requirement */ });
+  });
+}
 loadData().then(route);
 
 /* Bridge for auth.js (classic scripts: top-level let/const are not on window). */

@@ -45,7 +45,7 @@ log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [build] $*" | tee -a "$LOG"; }
 fail() { log "FAIL: $*"; exit 1; }
 
 log "starting (repo=$REPO_DIR live=$LIVE_DIR)"
-for f in index.html style.css app.js auth.js firebase-config.js localize_images.py fetch_comps.py fetch_patch_notes.py validate_icons.py icon-192.png icon-512.png apple-touch-icon.png favicon.ico; do
+for f in index.html style.css app.js auth.js firebase-config.js localize_images.py fetch_comps.py fetch_patch_notes.py validate_icons.py icon-192.png icon-512.png apple-touch-icon.png favicon.ico manifest.webmanifest sw.js data/set19_guides.json; do
   [ -s "$SRC_DIR/$f" ] || fail "site source missing/empty: $SRC_DIR/$f"
 done
 # Browse banners: regenerate the Items/Augments icon strips from the
@@ -68,7 +68,9 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE/data"
 
 cp "$SRC_DIR/index.html" "$SRC_DIR/style.css" "$SRC_DIR/app.js" "$SRC_DIR/auth.js" "$SRC_DIR/firebase-config.js" \
+   "$SRC_DIR/manifest.webmanifest" "$SRC_DIR/sw.js" \
    "$SRC_DIR/icon-192.png" "$SRC_DIR/icon-512.png" "$SRC_DIR/apple-touch-icon.png" "$SRC_DIR/favicon.ico" "$STAGE/"
+cp "$SRC_DIR/data/set19_guides.json" "$STAGE/data/"
 
 # --- comps: re-fetch live data, fall back to the committed copy ---
 # fetch_comps.py pulls curated guides + live/PBE stat clusters and
@@ -173,6 +175,32 @@ for comp in comps["live"] + comps["pbe"]:
     for h in comp["hex"]:
         assert 0 <= h["row"] <= 3 and 0 <= h["col"] <= 6, h
 print("comps OK: %d live, %d pbe" % (len(comps["live"]), len(comps["pbe"])))
+# Stats must actually carry sample sizes: at least 100 comps with a real
+# games count, and a gamesTotal that matches the sum. If the feeds stop
+# carrying histograms, the build fails instead of deploying stat-less comps.
+_with_games = [c for c in comps["live"] + comps["pbe"] if isinstance(c.get("games"), int) and c["games"] > 0]
+assert len(_with_games) >= 100, "too few comps carry a games count: %d" % len(_with_games)
+assert isinstance(comps.get("gamesTotal"), int) and comps["gamesTotal"] == sum(c["games"] for c in _with_games), \
+    "gamesTotal does not match the sum of per-comp games"
+print("stats OK: %d comps with games, %d games counted" % (len(_with_games), comps["gamesTotal"]))
+# --- guides: unlocks / quests / shop odds / patch diffs (Phase 2) -------
+g = os.path.join(stage, "data", "set19_guides.json")
+with open(g, encoding="utf-8") as fh:
+    guides = json.load(fh)
+assert guides.get("set") == 19, "guides set != 19"
+assert len(guides.get("unlocks", [])) == 36, "guides unlocks != 36"
+_champ_names = {n.lower().replace("'", "").replace(".", "").replace(" ", "") for n in d19.get("championDetails", {})}
+for _u in guides["unlocks"]:
+    _k = _u["name"].lower().replace("'", "").replace(".", "").replace(" ", "")
+    assert _k in _champ_names, "unlock name not in catalog: %s" % _u["name"]
+    assert _u.get("condition"), "unlock without condition: %s" % _u["name"]
+assert len(guides.get("shopOdds", {}).get("levels", [])) >= 10, "guides shop odds incomplete"
+assert guides.get("patchDiffs", {}).get("19.1b", {}).get("changes"), "guides patch diffs missing"
+for _bad in ("metatft", "tftacademy", "mobalytics"):
+    assert _bad not in json.dumps(guides).lower(), "third-party site name in guides: %s" % _bad
+print("guides OK: %d unlocks, %d shop-odds levels, %d patch-diff entries" % (
+    len(guides["unlocks"]), len(guides["shopOdds"]["levels"]),
+    len(guides["patchDiffs"]["19.1b"]["changes"])))
 pn = os.path.join(stage, "data", "patch_notes.json")
 if os.path.exists(pn):
     with open(pn, encoding="utf-8") as fh:
@@ -182,6 +210,11 @@ if os.path.exists(pn):
     blob = json.dumps(notes)
     for _bad in ("<script", "<img", "javascript:", "onerror"):
         assert _bad not in blob.lower(), "unsafe content in patch notes: %s" % _bad
+    # The site never names third-party feed/tool sites in visible text
+    # (Riot's "3RD PARTY FRIENDS" list is dropped in fetch_patch_notes.py);
+    # fail the build if one ever slips back in.
+    for _bad in ("metatft", "tftacademy", "mobalytics", "blitz.gg", "lolchess", "tactics.tools", "op.gg"):
+        assert _bad not in blob.lower(), "third-party site name in patch notes: %s" % _bad
     print("patch notes OK: %s" % ", ".join(
         "%s=%s" % (k, v.get("status")) for k, v in notes["patches"].items()))
 else:
@@ -197,6 +230,8 @@ if command -v node >/dev/null 2>&1; then
   node --check "$STAGE/app.js" || fail "app.js syntax check failed"
   node --check "$STAGE/auth.js" || fail "auth.js syntax check failed"
   node --check "$STAGE/firebase-config.js" || fail "firebase-config.js syntax check failed"
+  node --check "$STAGE/sw.js" || fail "sw.js syntax check failed"
+  node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$STAGE/manifest.webmanifest" || fail "manifest.webmanifest is not valid JSON"
   log "js syntax OK"
 fi
 

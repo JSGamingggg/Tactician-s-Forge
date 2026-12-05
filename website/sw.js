@@ -5,8 +5,11 @@
    (fresh when online, last copy when offline); icons/assets = cache-first.
    Bump CACHE when the shell changes. tfh-v6 (5 Dec 2026): emblem icons +
    the dark Region select on #/player — the v5 shell was stuck in phones'
-   caches, so the previous deploy's CSS/JS never reached them. */
-const CACHE = "tfh-v6";
+   caches, so the previous deploy's CSS/JS never reached them. tfh-v7
+   (5 Dec 2026): #/comps search panel actually hidden — the .search-panel
+   display:flex rule defeated the `hidden` attribute, so the field and its
+   Clear button stayed visible on load. */
+const CACHE = "tfh-v7";
 const CORE = [
   "./", "index.html", "style.css", "app.js", "auth.js",
   "manifest.webmanifest", "icon-192.png", "icon-512.png",

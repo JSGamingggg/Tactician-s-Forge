@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="TFT's Helper — unofficial Teamfight Tactics companion: LIVE meta, champion/item/augment tier lists and patches.">
+<meta name="theme-color" content="#0a1128">
+<title>TFT's Helper — Teamfight Tactics Companion</title>
+<link rel="stylesheet" href="style.css">
+<link rel="preload" href="data/set19_pbe_catalog_preload.json" as="fetch">
+<link rel="preload" href="data/set19_comps.json" as="fetch">
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+</head>
+<body>
+<header>
+  <div class="header-in">
+    <button class="icon-btn mobile-back" id="mobileBackBtn" title="Back" aria-label="Back">←</button>
+    <a class="logo" href="#/">
+      <span class="logo-mark"><img src="icon-192.png" alt="" onerror="this.remove()">T</span>
+      <span><b>TFT's Helper</b><small>Teamfight Tactics companion</small></span>
+    </a>
+    <span class="spacer"></span>
+    <button class="icon-btn" id="authBtn" title="Sign in with Google" aria-label="Sign in with Google">👤</button>
+    <button class="icon-btn" id="favBtn" title="My favorites" aria-label="My favorites">☆</button>
+  </div>
+</header>
+<main id="view"><div class="loading">Loading Tactician's Forge…</div></main>
+<nav class="bottomnav" aria-label="Main navigation">
+  <div class="nav-in" id="nav">
+    <a href="#/" data-nav="home"><span class="ic">⌂</span>Home</a>
+    <a href="#/browse" data-nav="browse"><span class="ic">▦</span>Browse</a>
+    <a href="#/comps" data-nav="comps"><span class="ic">♛</span>Comps</a>
+    <a href="#/patches" data-nav="patches"><span class="ic">▤</span>Patches</a>
+    <a href="#/contact" data-nav="contact"><span class="ic">✉</span>Contact</a>
+  </div>
+</nav>
+<div id="sheetRoot"></div>
+<div id="toastRoot"></div>
+<script src="firebase-config.js"></script>
+<script src="app.js"></script>
+<script src="auth.js"></script>
+</body>
+</html>

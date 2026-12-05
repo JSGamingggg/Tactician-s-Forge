@@ -937,7 +937,7 @@ document.addEventListener("click", e => {
 });
 
 /* ---------- ITEMS / AUGMENTS / TRAITS — SET 19 LIVE ---------- */
-const item19UI = { tab: "items", q: "", cat: "all", augTier: "all" };
+const item19UI = { tab: "items", q: "", cat: "all", augTier: "all", augSort: "tierDesc" };
 /* ---------- ITEM CATEGORIES (Items page filter) ----------
    Every item lands in exactly one of six groups, classified from the
    catalog's own fields — no guessing, no invented data:
@@ -1011,6 +1011,7 @@ function renderItems19(root, tab) {
     </div>
     ${item19UI.tab === "items" ? `<select class="dd-select" id="itemCatSel" aria-label="Filter by category" style="margin-bottom:10px">${(() => { const counts = itemCatCounts(); return ITEM_CATS.filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, l]) => `<option value="${k}"${item19UI.cat === k ? " selected" : ""}>${esc(l)} · ${counts[k] || 0}</option>`).join(""); })()}</select>` : ""}
     ${item19UI.tab === "augments" ? `<select class="dd-select" id="augTierSel" aria-label="Filter by tier" style="margin-bottom:10px">${(() => { const counts = { all: (D19.augments || []).length, Silver: 0, Gold: 0, Prismatic: 0 }; (D19.augments || []).forEach(a => { if (counts[a.tier] != null) counts[a.tier]++; }); return [["all", "All"], ["Silver", "Silver"], ["Gold", "Gold"], ["Prismatic", "Prismatic"]].filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, l]) => `<option value="${k}"${item19UI.augTier === k ? " selected" : ""}>${esc(l)} · ${counts[k] || 0}</option>`).join(""); })()}</select>` : ""}
+    ${item19UI.tab === "augments" ? `<select class="dd-select" id="augSortSel" aria-label="Sort augments" style="margin-bottom:10px">${[["tierDesc", "Tier (Prismatic → Silver)"], ["tierAsc", "Tier (Silver → Prismatic)"], ["name", "Name (A–Z)"]].map(([k, l]) => `<option value="${k}"${item19UI.augSort === k ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}
     <input class="search" id="iq" type="search" placeholder="Search…" value="${esc(item19UI.q)}" autocomplete="off">
     <div id="itemList"></div>
   </section>`;
@@ -1019,6 +1020,8 @@ function renderItems19(root, tab) {
   if (catSel) catSel.addEventListener("change", e => { item19UI.cat = e.target.value; renderItems19(root); });
   const tierSel = view.querySelector("#augTierSel");
   if (tierSel) tierSel.addEventListener("change", e => { item19UI.augTier = e.target.value; renderItems19(root); });
+  const augSortSel = view.querySelector("#augSortSel");
+  if (augSortSel) augSortSel.addEventListener("change", e => { item19UI.augSort = e.target.value; renderItem19List(view); });
   view.querySelector("#iq").addEventListener("input", e => { item19UI.q = e.target.value; renderItem19List(view); });
   renderItem19List(view);
 }
@@ -1031,13 +1034,19 @@ function renderItem19List(scope) {
     if (q) list = list.filter(i => i.name.toLowerCase().includes(q) || (i.bonus || []).join(" ").toLowerCase().includes(q));
     L.innerHTML = `<div class="list-2col">${list.length ? list.map(i => `<button type="button" class="row" data-pop="item:${esc(i.name)}">${thumbHtml((D19.itemIcons || {})[i.name], i.name)}<span class="body"><b>${esc(i.name)}</b><span>${esc((i.bonus || [])[0] || "")}${(i.into || []).length ? " · builds into " + i.into.length : ""}</span></span><span class="chev">›</span></button>`).join("") : `<div class="empty">No items match.</div>`}</div>`;
   } else if (item19UI.tab === "augments") {
-    /* NOTE (5 Dec 2026): no quality sort (S/A/B/C) on augments — the catalog
-       carries no quality rating for augments (fields are bonus/id/name/tier/
-       tierlist; `tierlist` is an undocumented 1–4 number that does not behave
-       like a quality scale, e.g. Band of Thieves II is 4 while II++ is 2),
-       so no S/A/B ratings are invented. Only the Silver/Gold/Prismatic tier
-       filter below. If ratings get a source, add the sort here. */
-    let list = (D19.augments || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+    /* Tier sort (5 Dec 2026): augments carry a real Silver/Gold/Prismatic
+       tier in the catalog, so they sort top-tier-down (Prismatic first) by
+       default, with a reverse option and Name. This is NOT a quality
+       (S/A/B/C) rating — the catalog carries no quality rating for
+       augments (`tierlist` is an undocumented 1–4 number that does not
+       behave like a quality scale, e.g. Band of Thieves II is 4 while
+       II++ is 2), so no S/A/B grades are invented. */
+    const AUG_TIER_RANK = { Prismatic: 0, Gold: 1, Silver: 2 };
+    const augTierRank = a => AUG_TIER_RANK[a.tier] != null ? AUG_TIER_RANK[a.tier] : 3;
+    let list = (D19.augments || []).slice();
+    if (item19UI.augSort === "tierAsc") list.sort((a, b) => augTierRank(b) - augTierRank(a) || a.name.localeCompare(b.name));
+    else if (item19UI.augSort === "name") list.sort((a, b) => a.name.localeCompare(b.name));
+    else list.sort((a, b) => augTierRank(a) - augTierRank(b) || a.name.localeCompare(b.name));
     if (item19UI.augTier && item19UI.augTier !== "all") list = list.filter(a => a.tier === item19UI.augTier);
     if (q) list = list.filter(a => a.name.toLowerCase().includes(q) || (a.bonus || "").toLowerCase().includes(q));
     L.innerHTML = `<div class="list-2col">${list.length ? list.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>${esc(a.tier || "")} · ${esc((a.bonus || "").slice(0, 70))}</span></span><span class="chev">›</span></button>`).join("") : `<div class="empty">No augments match.</div>`}</div>`;
@@ -1150,7 +1159,7 @@ function renderComps(root) {
     <div class="comp-controls">
       <button type="button" class="dd-btn" id="compSearchBtn" aria-expanded="${compSearchOpen}"><span class="dd-label" id="compSearchLabel">🔍 ${compUI.q ? "“" + esc(compUI.q) + "”" : "Search"}</span><span class="dd-chev">▾</span></button>
       <select class="dd-select" id="compSortSel" aria-label="Sort comps">
-        ${[["tier", "Tier"], ["avg", "Avg place"], ["win", "Win %"], ["top4", "Top 4 %"], ["pick", "Pick rate"], ["games", "Games"]].map(([k, l]) => `<option value="${k}"${compUI.sort === k ? " selected" : ""}>${l}</option>`).join("")}
+        ${[["tier", "Tier (S → C)"], ["avg", "Avg place"], ["win", "Win %"], ["top4", "Top 4 %"], ["pick", "Pick rate"], ["games", "Games"]].map(([k, l]) => `<option value="${k}"${compUI.sort === k ? " selected" : ""}>${l}</option>`).join("")}
       </select>
       <select class="dd-select" id="compTierSel" aria-label="Filter by tier">
         <option value="all"${compUI.tier === "all" ? " selected" : ""}>All tiers</option>

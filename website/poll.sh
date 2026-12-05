@@ -119,6 +119,14 @@ else
 fi
 log "website/ synced into $SRC_DIR (commit $short)"
 
+# The repo checkout carries no execute bits (snapshot pushes don't
+# preserve file modes), so the synced scripts arrive non-executable —
+# without this, "$SRC_DIR/build.sh" fails with Permission denied (hit
+# 5 Dec 2026 on the first sync deploy). Restore +x on the scripts the
+# cron jobs invoke directly; the .py helpers run via python3 and need none.
+chmod +x "$SRC_DIR/build.sh" "$SRC_DIR/poll.sh" "$SRC_DIR/refresh_comps.sh" 2>/dev/null \
+  || log "WARNING: chmod +x on build scripts failed"
+
 if "$SRC_DIR/build.sh" "$REPO_DIR" /root/tft; then
   echo "$remote_head" > "$HEAD_FILE"
   rm -f "$FAIL_FILE"

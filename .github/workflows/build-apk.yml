@@ -21,6 +21,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -189,6 +192,152 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
 
+      - name: Generate Release Changelog
+        if: github.event_name != 'pull_request'
+        env:
+          VERSION_NAME: ${{ steps.build_meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.build_meta.outputs.version_code }}
+          COMMIT_SHA: ${{ github.sha }}
+          EVENT_BEFORE: ${{ github.event.before }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess
+
+          def git(*args):
+              r = subprocess.run(["git", *args], capture_output=True, text=True)
+              return r.stdout.strip() if r.returncode == 0 else ""
+
+          def is_valid_commit(ref):
+              if not ref or re.fullmatch(r"0+", ref):
+                  return False
+              return subprocess.run(
+                  ["git", "cat-file", "-e", f"{ref}^{{commit}}"],
+                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+              ).returncode == 0
+
+          head_sha = git("rev-parse", "HEAD")
+          github_ref = os.environ.get("GITHUB_REF", "")
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          event_before = os.environ.get("EVENT_BEFORE", "")
+
+          base_ref = ""
+          if github_ref.startswith("refs/tags/v"):
+              prev_v = git("describe", "--tags", "--abbrev=0", "--match", "v*", f"{ref_name}^")
+              if is_valid_commit(prev_v):
+                  base_ref = prev_v
+          if not base_ref:
+              prev_latest = git("rev-parse", "--verify", "refs/tags/latest-apk")
+              if is_valid_commit(prev_latest) and prev_latest != head_sha:
+                  base_ref = prev_latest
+          if not base_ref and is_valid_commit(event_before) and event_before != head_sha:
+              base_ref = event_before
+          if not base_ref and is_valid_commit("HEAD~1"):
+              base_ref = "HEAD~1"
+
+          log_range = f"{base_ref}..HEAD" if base_ref else "-n 5 HEAD"
+          raw_log = git("log", "--no-merges", "--pretty=format:%s%x1f%an", *log_range.split())
+          if not raw_log:
+              raw_log = git("log", "--pretty=format:%s%x1f%an", *log_range.split())
+
+          GENERIC_RE = re.compile(
+              r"^(update(d)?(\s+(files|code|app|repo|from ai studio))?|sync(\s+from ai studio)?|"
+              r"wip|fix(es)?|changes?|commit|save|push|initial commit|minor(\s+changes?)?|"
+              r"merge\s+(pull request|branch|remote-tracking).*)$",
+              re.I,
+          )
+          PREFIX_RE = re.compile(
+              r"^(feat|fix|chore|refactor|perf|style|docs|ci|build|ui|test)(\([^)]+\))?:\s*",
+              re.I,
+          )
+
+          def clean_subject(subj):
+              s = re.sub(r"\s+", " ", subj).strip()
+              s = re.sub(r"\s*\(#\d+\)\s*$", "", s).strip()
+              m = PREFIX_RE.match(s)
+              if m:
+                  s = s[m.end():].strip()
+              if s:
+                  s = s[0].upper() + s[1:]
+              return s
+
+          bullets = []
+          seen = set()
+          for line in raw_log.splitlines():
+              if "\x1f" not in line:
+                  continue
+              subj, author = line.split("\x1f", 1)
+              if "[bot]" in author.lower():
+                  continue
+              cleaned = clean_subject(subj)
+              if len(cleaned) < 6 or GENERIC_RE.match(cleaned):
+                  continue
+              key = cleaned.lower()
+              if key not in seen:
+                  seen.add(key)
+                  bullets.append(cleaned)
+              if len(bullets) >= 12:
+                  break
+
+          if base_ref:
+              changed_files = git("diff", "--name-only", f"{base_ref}..HEAD").splitlines()
+          else:
+              changed_files = git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD").splitlines()
+
+          AREA_RULES = [
+              (r"overlay/|FloatingOverlay", "Updated floating live-match overlay controls & layout"),
+              (r"TftHexBoard", "Improved hex board layout, champion labels & item visibility"),
+              (r"GitHubReleaseUpdater|AppUpdateComponents|build-apk\.yml", "Improved in-app updater & release changelog display"),
+              (r"MetaRepository|HybridMetaCompsMerger|Scraper|OfflineMetaCacheStore|MetaModels", "Updated Live & PBE comps, champions, items, traits & augments data sync"),
+              (r"TeamPlanner", "Updated Riot Team Planner code export"),
+              (r"Firestore|Auth", "Improved Google Sign-In & cloud favorites sync"),
+              (r"Notification|PatchAlerts|UpdateWorker", "Updated patch alerts & background update notifications"),
+              (r"CompsScreen|CompDetail|MetaHome", "Updated team comps list, filters & comp details"),
+              (r"ChampionsScreen|ChampionDetail", "Updated champions directory, tiers & item builds"),
+              (r"ItemsScreen|TraitsScreen|Augment", "Updated items, traits & augments reference"),
+              (r"ui/theme/|ui/components/", "Refined app visuals & UI components"),
+              (r"MainActivity|MainViewModel|Navigation", "Updated app navigation & state management"),
+              (r"^website/", "Synced companion website improvements"),
+          ]
+
+          area_bullets = []
+          for pat, label in AREA_RULES:
+              if any(re.search(pat, f, re.I) for f in changed_files):
+                  if label.lower() not in seen:
+                      area_bullets.append(label)
+
+          # Use descriptive commits first; if commits were generic/missing, fall back to area summaries
+          if not bullets:
+              bullets = area_bullets[:8]
+          elif len(bullets) < 2 and area_bullets:
+              for ab in area_bullets[:3]:
+                  if ab.lower() not in seen:
+                      bullets.append(ab)
+
+          if not bullets:
+              bullets = ["General stability, performance & data sync improvements"]
+
+          version_name = os.environ["VERSION_NAME"]
+          version_code = os.environ["VERSION_CODE"]
+          commit_sha = os.environ["COMMIT_SHA"]
+
+          lines = ["### What's Changed"]
+          for b in bullets:
+              lines.append(f"- {b}")
+          lines += [
+              "",
+              "---",
+              f"Version: {version_name}",
+              f"BuildCode: {version_code}",
+              f"Commit: {commit_sha}",
+          ]
+          content = "\n".join(lines) + "\n"
+          with open("release_notes.md", "w", encoding="utf-8") as fh:
+              fh.write(content)
+          print(content)
+          PY
+
       - name: Update Rolling latest-apk Tag
         if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -202,16 +351,12 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: latest-apk
-          name: "Tactician's Forge v${{ steps.build_meta.outputs.version_name }}"
+          name: "TFT's Helper v${{ steps.build_meta.outputs.version_name }}"
           prerelease: false
           make_latest: true
           overwrite_files: true
           fail_on_unmatched_files: true
-          body: |
-            Automated APK build for Tactician's Forge.
-            Version: ${{ steps.build_meta.outputs.version_name }}
-            BuildCode: ${{ steps.build_meta.outputs.version_code }}
-            Commit: ${{ github.sha }}
+          body_path: release_notes.md
           files: |
             app/build/outputs/apk/debug/*.apk
 
@@ -232,11 +377,7 @@ jobs:
           make_latest: true
           overwrite_files: true
           fail_on_unmatched_files: true
-          body: |
-            Release ${{ github.ref_name }} for Tactician's Forge.
-            Version: ${{ steps.build_meta.outputs.version_name }}
-            BuildCode: ${{ steps.build_meta.outputs.version_code }}
-            Commit: ${{ github.sha }}
+          body_path: release_notes.md
           files: |
             app/build/outputs/apk/debug/*.apk
           generate_release_notes: true

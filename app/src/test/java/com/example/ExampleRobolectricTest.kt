@@ -5850,6 +5850,95 @@ class ExampleRobolectricTest {
         assertTrue(parsed.items.any { it.name == "Beach Pop Emblem" })
         assertTrue(parsed.items.any { it.name == "Guinsoo's Rageblade" })
     }
+
+    @Test
+    fun appUpdateChangelogExtractionHtmlFallbackAndCommitDiffWorkCleanly() {
+        // 1. Markdown release body strips boilerplate & metadata and keeps clean bullets
+        val releaseBody = """
+            ### What's Changed
+            - Fixed overlay drag-to-close target at bottom of screen
+            - Added sort by Trait in floating overlay finder by @user in https://github.com/JSGamingggg/Tactician-s-Forge/pull/42
+            * Improved champion name & item visibility on hex board
+
+            ---
+            Automated APK build for Tactician's Forge.
+            Version: 1.0.99
+            BuildCode: 100
+            Commit: abcdef1234567890
+        """.trimIndent()
+
+        val extracted = com.example.update.GitHubReleaseParser.extractReleaseChangeItems(releaseBody)
+        assertEquals(
+            listOf(
+                "Fixed overlay drag-to-close target at bottom of screen",
+                "Added sort by Trait in floating overlay finder",
+                "Improved champion name & item visibility on hex board"
+            ),
+            extracted
+        )
+
+        // 2. HTML releases fallback preserves markdown-body bullet points
+        val releasesHtml = """
+            <html><body>
+              <a href="/JSGamingggg/Tactician-s-Forge/releases/tag/latest-apk">v1.0.99</a>
+              <div class="markdown-body">
+                <h3>What's Changed</h3>
+                <ul>
+                  <li>Auto-sync Set 19 augments &amp; items</li>
+                  <li>Improved hex board item tray</li>
+                </ul>
+                <p>Version: 1.0.99<br/>BuildCode: 100<br/>Commit: 1234567abcdef</p>
+              </div>
+              <a href="/JSGamingggg/Tactician-s-Forge/releases/download/latest-apk/app-debug.apk">app-debug.apk</a>
+            </body></html>
+        """.trimIndent()
+        val htmlParsed = com.example.update.GitHubReleaseParser.parseGitHubHtmlReleasesFallback(
+            releasesHtml = releasesHtml,
+            expandedAssetsHtml = "",
+            repoSlug = "JSGamingggg/Tactician-s-Forge",
+            isDebugBuild = true
+        )
+        assertEquals(1, htmlParsed.size)
+        assertEquals(
+            listOf("Auto-sync Set 19 augments & items", "Improved hex board item tray"),
+            htmlParsed.first().resolvedChangeLogItems
+        )
+
+        // 3. GitHub compare JSON extracts descriptive commits AND falls back to changed-area summaries for generic commits
+        val compareGenericJson = """
+            {
+              "commits": [
+                {"commit": {"message": "Update from AI Studio", "author": {"name": "JSGamingggg"}}},
+                {"commit": {"message": "Sync", "author": {"name": "JSGamingggg"}}}
+              ],
+              "files": [
+                {"filename": "app/src/main/java/com/example/overlay/FloatingOverlayService.kt"},
+                {"filename": "app/src/main/java/com/example/ui/components/TftHexBoard.kt"}
+              ]
+            }
+        """.trimIndent()
+        val areaFallback = com.example.update.GitHubReleaseParser.parseCommitChangesFromCompareJson(compareGenericJson)
+        assertTrue(areaFallback.any { it.contains("overlay", ignoreCase = true) })
+        assertTrue(areaFallback.any { it.contains("hex board", ignoreCase = true) })
+
+        val compareDescriptiveJson = """
+            {
+              "commits": [
+                {"commit": {"message": "fix(overlay): show close zone when dragging bauble", "author": {"name": "JSGamingggg"}}},
+                {"commit": {"message": "feat: add trait sort to overlay comp finder", "author": {"name": "JSGamingggg"}}}
+              ],
+              "files": []
+            }
+        """.trimIndent()
+        val commitBullets = com.example.update.GitHubReleaseParser.parseCommitChangesFromCompareJson(compareDescriptiveJson)
+        assertEquals(
+            listOf(
+                "Add trait sort to overlay comp finder",
+                "Show close zone when dragging bauble"
+            ),
+            commitBullets
+        )
+    }
 }
 
 

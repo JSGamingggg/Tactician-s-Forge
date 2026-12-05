@@ -6,7 +6,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,10 +19,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Download
@@ -108,6 +112,15 @@ fun AppUpdateInAppBanner(
                             contentDescription = "App update available",
                             tint = MaterialTheme.colorScheme.primary
                         )
+                        val changeItems = status.release.resolvedChangeLogItems
+                        val bannerSubtitle = if (changeItems.isNotEmpty()) {
+                            val extra = (changeItems.size - 1).coerceAtLeast(0)
+                            if (extra > 0) "• ${changeItems.first()} (+$extra more)" else "• ${changeItems.first()}"
+                        } else if (updateState.installedFromGooglePlay) {
+                            "Update via Google Play or tap to view details."
+                        } else {
+                            "Tap to see what's changed or update directly in-app."
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Update Available • ${status.release.displayVersionLabel}",
@@ -117,14 +130,10 @@ fun AppUpdateInAppBanner(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = if (updateState.installedFromGooglePlay) {
-                                    "Update via Google Play or install directly in-app."
-                                } else {
-                                    "Download & install directly in-app or open GitHub."
-                                },
+                                text = bannerSubtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                                maxLines = 1,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -245,6 +254,121 @@ fun AppUpdateInAppBanner(
 }
 
 @Composable
+fun ReleaseChangelogCard(
+    changes: List<String>,
+    title: String = "What's Changed",
+    maxPreviewItems: Int? = null,
+    onOpenFullChangelog: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val visibleItems = if (maxPreviewItems != null) changes.take(maxPreviewItems) else changes
+    val hiddenCount = (changes.size - visibleItems.size).coerceAtLeast(0)
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("update_changelog_section")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (changes.isNotEmpty()) {
+                    val countLabel = if (changes.size == 1) "1 change" else "${changes.size} changes"
+                    Text(
+                        text = countLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            if (visibleItems.isEmpty()) {
+                Text(
+                    text = "No changelog bullets were attached to this build. Open GitHub Web to inspect the full commit history.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    visibleItems.forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 6.dp)
+                                    .size(6.dp)
+                                    .background(MaterialTheme.colorScheme.secondary, CircleShape)
+                            )
+                            Text(
+                                text = item,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+                if (hiddenCount > 0) {
+                    if (onOpenFullChangelog != null) {
+                        TextButton(
+                            onClick = onOpenFullChangelog,
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .testTag("changelog_view_all_button")
+                        ) {
+                            Text(
+                                text = "+$hiddenCount more changes • View all",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "+$hiddenCount more changes",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun AppUpdatePromptDialog(
     updateState: AppUpdateUiState,
     onDismissLater: () -> Unit,
@@ -261,11 +385,14 @@ fun AppUpdatePromptDialog(
         is AppUpdateStatus.Downloading -> status.release
         is AppUpdateStatus.ReadyToInstall -> status.release
         is AppUpdateStatus.Error -> status.release
+        is AppUpdateStatus.UpToDate -> status.latestRelease
         else -> null
     } ?: return
 
+    val isUpToDateView = status is AppUpdateStatus.UpToDate
     val fromPlay = updateState.installedFromGooglePlay
     val apkSizeLabel = AppUpdateCoordinator.formatMegabytes(release.apkSizeBytes)
+    val changeItems = release.resolvedChangeLogItems
 
     AlertDialog(
         onDismissRequest = {
@@ -278,6 +405,7 @@ fun AppUpdatePromptDialog(
                 imageVector = when (status) {
                     is AppUpdateStatus.Downloading -> Icons.Default.Download
                     is AppUpdateStatus.ReadyToInstall -> Icons.Default.InstallMobile
+                    is AppUpdateStatus.UpToDate -> Icons.Default.AutoAwesome
                     else -> Icons.Default.SystemUpdate
                 },
                 contentDescription = null,
@@ -289,6 +417,7 @@ fun AppUpdatePromptDialog(
                 text = when (status) {
                     is AppUpdateStatus.Downloading -> "Downloading Update"
                     is AppUpdateStatus.ReadyToInstall -> "Ready to Install"
+                    is AppUpdateStatus.UpToDate -> "What's New"
                     else -> "App Update Available"
                 },
                 style = MaterialTheme.typography.titleLarge
@@ -298,7 +427,7 @@ fun AppUpdatePromptDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 340.dp)
+                    .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -320,15 +449,15 @@ fun AppUpdatePromptDialog(
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         )
+                        val commitTag = release.parsedCommitSha?.take(7)?.let { " • Commit $it" }.orEmpty()
                         Text(
-                            text = "Installed: ${updateState.installedVersionLabel}",
+                            text = if (isUpToDateView) {
+                                "Currently installed$commitTag"
+                            } else {
+                                "Installed: ${updateState.installedVersionLabel}$commitTag"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "Install directly in-app from GitHub Releases or open in your browser — your saved comps, favorites, and overlay settings stay intact.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -381,13 +510,19 @@ fun AppUpdatePromptDialog(
                     }
                 }
 
-                if (release.body.isNotBlank()) {
+                if (!isUpToDateView) {
                     Text(
-                        text = release.body,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Your saved comps, favorites, and overlay settings stay intact.",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+
+                ReleaseChangelogCard(
+                    changes = changeItems,
+                    title = if (isUpToDateView) "Changes in ${release.displayVersionLabel}" else "What's Changed",
+                    maxPreviewItems = null
+                )
 
                 if (status is AppUpdateStatus.Error) {
                     Text(
@@ -400,6 +535,15 @@ fun AppUpdatePromptDialog(
         },
         confirmButton = {
             when (status) {
+                is AppUpdateStatus.UpToDate -> {
+                    Button(
+                        onClick = onDismissLater,
+                        modifier = Modifier.testTag("dialog_changelog_done_button")
+                    ) {
+                        Text("Done")
+                    }
+                }
+
                 is AppUpdateStatus.Downloading -> {
                     Button(
                         onClick = {},
@@ -451,7 +595,7 @@ fun AppUpdatePromptDialog(
                 ) {
                     Text("GitHub Web")
                 }
-                if (status !is AppUpdateStatus.Downloading) {
+                if (status !is AppUpdateStatus.Downloading && !isUpToDateView) {
                     TextButton(
                         onClick = onDismissLater,
                         modifier = Modifier.testTag("dialog_update_later_button")
@@ -641,27 +785,39 @@ fun AppUpdateSettingsCard(
                 }
 
                 is AppUpdateStatus.UpToDate -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Up to date (${status.currentVersionLabel})",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Up to date (${status.currentVersionLabel})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        val latestChanges = status.latestRelease?.resolvedChangeLogItems.orEmpty()
+                        if (latestChanges.isNotEmpty()) {
+                            ReleaseChangelogCard(
+                                changes = latestChanges,
+                                title = "What's New in This Version",
+                                maxPreviewItems = 3,
+                                onOpenFullChangelog = onOpenUpdateDialog
+                            )
+                        }
                     }
                 }
 
                 is AppUpdateStatus.UpdateAvailable -> {
                     val sizeLabel = AppUpdateCoordinator.formatMegabytes(status.release.apkSizeBytes)
                     val sizeSuffix = if (sizeLabel.isNotBlank()) " • $sizeLabel" else ""
+                    val changeItems = status.release.resolvedChangeLogItems
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
@@ -678,6 +834,12 @@ fun AppUpdateSettingsCard(
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
+                            )
+                            ReleaseChangelogCard(
+                                changes = changeItems,
+                                title = "What's Changed",
+                                maxPreviewItems = 4,
+                                onOpenFullChangelog = onOpenUpdateDialog
                             )
                             Button(
                                 onClick = { onDownloadAndInstall(status.release) },
@@ -728,9 +890,11 @@ fun AppUpdateSettingsCard(
                             }
                             TextButton(
                                 onClick = onOpenUpdateDialog,
-                                modifier = Modifier.align(Alignment.End)
+                                modifier = Modifier
+                                    .align(Alignment.End)
+                                    .testTag("card_view_release_notes_button")
                             ) {
-                                Text("View Release Notes")
+                                Text("View Full Changelog")
                             }
                         }
                     }

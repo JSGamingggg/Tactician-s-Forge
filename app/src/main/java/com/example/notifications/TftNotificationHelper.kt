@@ -230,19 +230,26 @@ object TftNotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val shortSummary = "${release.displayVersionLabel} is available. Tap to view release details and update."
-        val expandedSummary = buildString {
-            append(shortSummary)
-            val cleanNotes = release.body.lineSequence()
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-                .take(4)
-                .joinToString("\n")
-            if (cleanNotes.isNotBlank()) {
-                append("\n\n")
-                append(cleanNotes)
-            }
+        val changes = release.resolvedChangeLogItems
+        val shortSummary = if (changes.isNotEmpty()) {
+            val extraCount = (changes.size - 1).coerceAtLeast(0)
+            if (extraCount > 0) "${changes.first()} (+$extraCount more)" else changes.first()
+        } else {
+            "${release.displayVersionLabel} is available. Tap to view what's changed and update."
         }
+        val expandedSummary = buildString {
+            if (changes.isNotEmpty()) {
+                appendLine("What's Changed in ${release.displayVersionLabel}:")
+                changes.take(5).forEach { item ->
+                    appendLine("• $item")
+                }
+                if (changes.size > 5) {
+                    append("+${changes.size - 5} more changes — tap to view & update")
+                }
+            } else {
+                append(shortSummary)
+            }
+        }.trim()
 
         val notification = NotificationCompat.Builder(context, CHANNEL_APP_UPDATES)
             .setSmallIcon(R.drawable.ic_launcher_foreground)

@@ -51,8 +51,12 @@ data class GitHubReleaseInfo(
     val apkDownloadUrl: String,
     val apkSizeBytes: Long,
     val assetUpdatedAtMs: Long,
-    val apkApiAssetUrl: String = ""
+    val apkApiAssetUrl: String = "",
+    val changeLogItems: List<String> = emptyList()
 ) {
+    val resolvedChangeLogItems: List<String>
+        get() = changeLogItems.ifEmpty { GitHubReleaseParser.extractReleaseChangeItems(body) }
+
     val displayVersionLabel: String
         get() = when {
             !parsedVersionName.isNullOrBlank() && parsedVersionCode != null ->
@@ -89,7 +93,11 @@ sealed interface AppUpdateStatus {
     data object Idle : AppUpdateStatus
     data object Checking : AppUpdateStatus
     data object RepoNotConfigured : AppUpdateStatus
-    data class UpToDate(val currentVersionLabel: String, val checkedAtMillis: Long) : AppUpdateStatus
+    data class UpToDate(
+        val currentVersionLabel: String,
+        val checkedAtMillis: Long,
+        val latestRelease: GitHubReleaseInfo? = null
+    ) : AppUpdateStatus
     data class UpdateAvailable(val release: GitHubReleaseInfo) : AppUpdateStatus
     data class Downloading(
         val release: GitHubReleaseInfo,
@@ -145,6 +153,184 @@ object GitHubReleaseParser {
         """href=["'][^"']*?/releases/tag/([^"'?#]+)["']""",
         RegexOption.IGNORE_CASE
     )
+    private val htmlMarkdownBodyRegex = Regex(
+        """<div[^>]*class=["'][^"']*markdown-body[^"']*["'][^>]*>(.*?)</div>""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+    )
+    private val metadataLineRegex = Regex(
+        "^(?:version|buildcode|build\\s*code|commit|sha|apk|tag|full\\s*changelog)\\s*[:=].*$",
+        RegexOption.IGNORE_CASE
+    )
+    private val boilerplateLineRegex = Regex(
+        "^(?:automated\\s+apk\\s+build\\b.*|release\\s+v?[0-9a-z._-]+\\s+for\\b.*|\\*\\*full\\s+changelog\\*\\*.*|what'?s\\s+changed:?|changelog:?|release\\s+notes:?|changes:?|new\\s+contributors:?)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val genericCommitRegex = Regex(
+        "^(?:update(?:d)?(?:\\s+(?:files|code|app|repo|from\\s+ai\\s+studio))?|sync(?:\\s+from\\s+ai\\s+studio)?|wip|fix(?:es)?|changes?|commit|save|push|initial\\s+commit|minor(?:\\s+changes?)?|merge\\s+(?:pull\\s+request|branch|remote-tracking).*)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val conventionalPrefixRegex = Regex(
+        "^(?:feat|fix|chore|refactor|perf|style|docs|ci|build|ui|test)(?:\\([^)]+\\))?:\\s*",
+        RegexOption.IGNORE_CASE
+    )
+    private val prAttributionRegex = Regex(
+        "\\s+by\\s+@[A-Za-z0-9_-]+\\s+in\\s+https?://\\S+$",
+        RegexOption.IGNORE_CASE
+    )
+    private val commitHexRegex = Regex("^[0-9a-fA-F]{7,40}$")
+
+    private val fileAreaRules: List<Pair<Regex, String>> = listOf(
+        Regex("overlay/|FloatingOverlay", RegexOption.IGNORE_CASE) to "Updated floating live-match overlay controls & layout",
+        Regex("TftHexBoard", RegexOption.IGNORE_CASE) to "Improved hex board layout, champion labels & item visibility",
+        Regex("GitHubReleaseUpdater|AppUpdateComponents|build-apk\\.yml", RegexOption.IGNORE_CASE) to "Improved in-app updater & release changelog display",
+        Regex("MetaRepository|HybridMetaCompsMerger|Scraper|OfflineMetaCacheStore|MetaModels", RegexOption.IGNORE_CASE) to "Updated Live & PBE comps, champions, items, traits & augments data sync",
+        Regex("TeamPlanner", RegexOption.IGNORE_CASE) to "Updated Riot Team Planner code export",
+        Regex("Firestore|Auth", RegexOption.IGNORE_CASE) to "Improved Google Sign-In & cloud favorites sync",
+        Regex("Notification|PatchAlerts|UpdateWorker", RegexOption.IGNORE_CASE) to "Updated patch alerts & background update notifications",
+        Regex("CompsScreen|CompDetail|MetaHome", RegexOption.IGNORE_CASE) to "Updated team comps list, filters & comp details",
+        Regex("ChampionsScreen|ChampionDetail", RegexOption.IGNORE_CASE) to "Updated champions directory, tiers & item builds",
+        Regex("ItemsScreen|TraitsScreen|Augment", RegexOption.IGNORE_CASE) to "Updated items, traits & augments reference",
+        Regex("ui/theme/|ui/components/", RegexOption.IGNORE_CASE) to "Refined app visuals & UI components",
+        Regex("MainActivity|MainViewModel|Navigation", RegexOption.IGNORE_CASE) to "Updated app navigation & state management",
+        Regex("^website/", RegexOption.IGNORE_CASE) to "Synced companion website improvements"
+    )
+
+    fun extractReleaseChangeItems(body: String?): List<String> {
+        if (body.isNullOrBlank()) return emptyList()
+        val items = mutableListOf<String>()
+        val seen = linkedSetOf<String>()
+        for (rawLine in body.lineSequence()) {
+            var line = rawLine.trim()
+            if (line.isBlank()) continue
+            if (line.matches(Regex("^[-*_]{3,}$"))) continue
+            // Strip markdown heading prefixes & bullet markers
+            line = line.replace(Regex("^#{1,6}\\s+"), "")
+                .replace(Regex("^(?:[-*•▪▸]|\\d+[.)])\\s+"), "")
+                .replace(prAttributionRegex, "")
+                .replace("**", "")
+                .replace("__", "")
+                .replace("`", "")
+                .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (line.length < 4) continue
+            if (metadataLineRegex.matches(line) || boilerplateLineRegex.matches(line)) continue
+            if (line.startsWith("http://", ignoreCase = true) || line.startsWith("https://", ignoreCase = true)) continue
+            val normalizedKey = line.lowercase(Locale.US)
+            if (seen.add(normalizedKey)) {
+                items += line
+            }
+            if (items.size >= 15) break
+        }
+        return items
+    }
+
+    private fun cleanCommitSubject(rawSubject: String): String {
+        val firstLine = rawSubject.lineSequence().firstOrNull()?.trim().orEmpty()
+        if (firstLine.isBlank()) return ""
+        val cleaned = firstLine
+            .replace(Regex("\\s*\\(#\\d+\\)\\s*$"), "")
+            .replace(conventionalPrefixRegex, "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return if (cleaned.isNotEmpty()) {
+            cleaned.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
+        } else {
+            ""
+        }
+    }
+
+    fun summarizeChangedFilePaths(paths: List<String>): List<String> {
+        if (paths.isEmpty()) return emptyList()
+        val out = mutableListOf<String>()
+        for ((regex, label) in fileAreaRules) {
+            if (paths.any { regex.containsMatchIn(it) }) {
+                out += label
+            }
+        }
+        return out.distinct().take(8)
+    }
+
+    fun parseCommitChangesFromCompareJson(jsonText: String): List<String> {
+        val obj = runCatching { JSONObject(jsonText) }.getOrNull() ?: return emptyList()
+        val commitsArr = obj.optJSONArray("commits")
+        val commitBullets = extractBulletsFromCommitsArray(commitsArr)
+        val filePaths = buildList {
+            val filesArr = obj.optJSONArray("files")
+            if (filesArr != null) {
+                for (i in 0 until filesArr.length()) {
+                    val f = filesArr.optJSONObject(i)?.optString("filename", "").orEmpty().trim()
+                    if (f.isNotBlank()) add(f)
+                }
+            }
+        }
+        val areaBullets = summarizeChangedFilePaths(filePaths)
+        return when {
+            commitBullets.isNotEmpty() -> {
+                if (commitBullets.size < 2 && areaBullets.isNotEmpty()) {
+                    mergeChangeLists(commitBullets, areaBullets.take(3))
+                } else {
+                    commitBullets
+                }
+            }
+            areaBullets.isNotEmpty() -> areaBullets
+            else -> emptyList()
+        }
+    }
+
+    fun parseCommitChangesFromCommitsJson(jsonText: String): List<String> {
+        val arr = runCatching { JSONArray(jsonText) }.getOrNull() ?: return emptyList()
+        return extractBulletsFromCommitsArray(arr)
+    }
+
+    private fun extractBulletsFromCommitsArray(arr: JSONArray?): List<String> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val bullets = mutableListOf<String>()
+        val seen = linkedSetOf<String>()
+        // Walk newest first
+        for (i in arr.length() - 1 downTo 0) {
+            val item = arr.optJSONObject(i) ?: continue
+            val commitObj = item.optJSONObject("commit") ?: continue
+            val authorName = commitObj.optJSONObject("author")?.optString("name", "").orEmpty()
+            if (authorName.contains("[bot]", ignoreCase = true)) continue
+            val message = commitObj.optString("message", "")
+            val cleaned = cleanCommitSubject(message)
+            if (cleaned.length < 6 || genericCommitRegex.matches(cleaned)) continue
+            if (seen.add(cleaned.lowercase(Locale.US))) {
+                bullets += cleaned
+            }
+            if (bullets.size >= 12) break
+        }
+        return bullets
+    }
+
+    fun mergeChangeLists(primary: List<String>, secondary: List<String>, maxItems: Int = 15): List<String> {
+        val out = mutableListOf<String>()
+        val seen = linkedSetOf<String>()
+        for (item in primary + secondary) {
+            val trimmed = item.trim()
+            if (trimmed.isBlank()) continue
+            if (seen.add(trimmed.lowercase(Locale.US))) {
+                out += trimmed
+            }
+            if (out.size >= maxItems) break
+        }
+        return out
+    }
+
+    internal fun isValidCommitHex(sha: String?): Boolean =
+        !sha.isNullOrBlank() && commitHexRegex.matches(sha.trim())
+
+    private fun decodeBasicHtmlEntities(raw: String): String {
+        return raw
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&nbsp;", " ")
+    }
 
     fun normalizeRepoSlug(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
@@ -272,7 +458,8 @@ object GitHubReleaseParser {
                 apkDownloadUrl = browserDownloadUrl,
                 apkSizeBytes = selectedAsset.optLong("size", 0L),
                 assetUpdatedAtMs = assetUpdatedAtMs,
-                apkApiAssetUrl = apiAssetUrl
+                apkApiAssetUrl = apiAssetUrl,
+                changeLogItems = extractReleaseChangeItems(body)
             )
         }
 
@@ -324,16 +511,34 @@ object GitHubReleaseParser {
         val parsedCommitSha = commitRegex.find(strippedBody)?.groupValues?.getOrNull(1)?.lowercase(Locale.US)
         val syntheticId = kotlin.math.abs("$tagName/$assetName/${parsedVersionCode ?: 0}".hashCode().toLong()).coerceAtLeast(1L)
 
+        val markdownHtml = htmlMarkdownBodyRegex.find(releasesHtml)?.groupValues?.getOrNull(1).orEmpty()
+        val extractedNotesText = if (markdownHtml.isNotBlank()) {
+            decodeBasicHtmlEntities(
+                markdownHtml
+                    .replace(Regex("<(?:/?(?:li|p|div|h[1-6]|tr)|br\\s*/?)[^>]*>", RegexOption.IGNORE_CASE), "\n")
+                    .replace(Regex("<[^>]+>"), " ")
+            )
+        } else {
+            ""
+        }
+        val htmlChangeItems = extractReleaseChangeItems(extractedNotesText)
+        val bodyText = buildString {
+            if (htmlChangeItems.isNotEmpty()) {
+                appendLine("### What's Changed")
+                htmlChangeItems.forEach { appendLine("- $it") }
+                appendLine()
+            }
+            parsedVersionName?.let { appendLine("Version: $it") }
+            parsedVersionCode?.let { appendLine("BuildCode: $it") }
+            parsedCommitSha?.let { appendLine("Commit: $it") }
+        }.trim()
+
         return listOf(
             GitHubReleaseInfo(
                 releaseId = syntheticId,
                 tagName = tagName,
                 releaseTitle = "TFT's Helper ${parsedVersionName?.let { "v$it" } ?: tagName}",
-                body = buildString {
-                    parsedVersionName?.let { appendLine("Version: $it") }
-                    parsedVersionCode?.let { appendLine("BuildCode: $it") }
-                    parsedCommitSha?.let { appendLine("Commit: $it") }
-                }.trim(),
+                body = bodyText,
                 htmlUrl = "https://github.com/$repoSlug/releases/tag/$tagName",
                 publishedAtIso = "",
                 publishedAtMs = 0L,
@@ -346,7 +551,8 @@ object GitHubReleaseParser {
                 apkDownloadUrl = fullDownloadUrl,
                 apkSizeBytes = 0L,
                 assetUpdatedAtMs = 0L,
-                apkApiAssetUrl = ""
+                apkApiAssetUrl = "",
+                changeLogItems = htmlChangeItems
             )
         )
     }
@@ -547,7 +753,8 @@ object AppUpdateCoordinator {
         if (currentStatus is AppUpdateStatus.UpdateAvailable ||
             currentStatus is AppUpdateStatus.Downloading ||
             currentStatus is AppUpdateStatus.ReadyToInstall ||
-            (currentStatus is AppUpdateStatus.Error && currentStatus.release != null)
+            (currentStatus is AppUpdateStatus.Error && currentStatus.release != null) ||
+            (currentStatus is AppUpdateStatus.UpToDate && currentStatus.latestRelease != null)
         ) {
             _uiState.update { it.copy(showPromptModal = true) }
         }
@@ -571,14 +778,14 @@ object AppUpdateCoordinator {
         val needsTokenOrPublicRepo: Boolean = false
     )
 
-    private fun executeApiReleasesCall(
+    private fun executeGitHubApiGet(
         httpClient: OkHttpClient,
-        repoSlug: String,
+        url: String,
         versionName: String,
         githubToken: String?
     ): Response {
         val reqBuilder = Request.Builder()
-            .url("https://api.github.com/repos/$repoSlug/releases?per_page=8")
+            .url(url)
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "TacticiansForge-Android/$versionName")
@@ -587,6 +794,71 @@ object AppUpdateCoordinator {
             reqBuilder.header("Authorization", "Bearer $githubToken")
         }
         return httpClient.newCall(reqBuilder.build()).execute()
+    }
+
+    private fun executeApiReleasesCall(
+        httpClient: OkHttpClient,
+        repoSlug: String,
+        versionName: String,
+        githubToken: String?
+    ): Response {
+        return executeGitHubApiGet(
+            httpClient = httpClient,
+            url = "https://api.github.com/repos/$repoSlug/releases?per_page=8",
+            versionName = versionName,
+            githubToken = githubToken
+        )
+    }
+
+    private fun fetchCommitChangelogFallback(
+        httpClient: OkHttpClient,
+        repoSlug: String,
+        versionName: String,
+        githubToken: String?,
+        installedSha: String,
+        remoteSha: String?
+    ): List<String> {
+        val cleanRemote = remoteSha?.trim().orEmpty()
+        if (!GitHubReleaseParser.isValidCommitHex(cleanRemote)) return emptyList()
+
+        val cleanInstalled = installedSha.trim()
+        if (GitHubReleaseParser.isValidCommitHex(cleanInstalled) &&
+            !cleanRemote.startsWith(cleanInstalled, ignoreCase = true) &&
+            !cleanInstalled.startsWith(cleanRemote, ignoreCase = true)
+        ) {
+            val compareUrl = "https://api.github.com/repos/$repoSlug/compare/$cleanInstalled...$cleanRemote"
+            val compareChanges = runCatching {
+                var resp = executeGitHubApiGet(httpClient, compareUrl, versionName, githubToken)
+                if (resp.code == 401 && !githubToken.isNullOrBlank()) {
+                    resp.close()
+                    resp = executeGitHubApiGet(httpClient, compareUrl, versionName, null)
+                }
+                resp.use { r ->
+                    if (r.isSuccessful) {
+                        GitHubReleaseParser.parseCommitChangesFromCompareJson(r.body?.string().orEmpty())
+                    } else {
+                        emptyList()
+                    }
+                }
+            }.getOrDefault(emptyList())
+            if (compareChanges.isNotEmpty()) return compareChanges
+        }
+
+        val commitsUrl = "https://api.github.com/repos/$repoSlug/commits?sha=$cleanRemote&per_page=8"
+        return runCatching {
+            var resp = executeGitHubApiGet(httpClient, commitsUrl, versionName, githubToken)
+            if (resp.code == 401 && !githubToken.isNullOrBlank()) {
+                resp.close()
+                resp = executeGitHubApiGet(httpClient, commitsUrl, versionName, null)
+            }
+            resp.use { r ->
+                if (r.isSuccessful) {
+                    GitHubReleaseParser.parseCommitChangesFromCommitsJson(r.body?.string().orEmpty())
+                } else {
+                    emptyList()
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 
     private fun tryHtmlReleasesFallback(
@@ -765,29 +1037,58 @@ object AppUpdateCoordinator {
         val candidate = releases.firstOrNull()
         val lastInstalledAssetId = prefsStore.getLastInstalledApkAssetId()
         if (candidate != null && GitHubReleaseParser.isRemoteReleaseNewer(candidate, installed, lastInstalledAssetId)) {
+            val baseChanges = candidate.resolvedChangeLogItems
+            val needsDiffEnrichment = baseChanges.isEmpty() || (
+                GitHubReleaseParser.isValidCommitHex(installed.gitCommitSha) &&
+                    GitHubReleaseParser.isValidCommitHex(candidate.parsedCommitSha) &&
+                    !candidate.parsedCommitSha.orEmpty().startsWith(installed.gitCommitSha, ignoreCase = true)
+                )
+            val resolvedChanges = if (needsDiffEnrichment) {
+                val commitChanges = withContext(Dispatchers.IO) {
+                    fetchCommitChangelogFallback(
+                        httpClient = httpClient,
+                        repoSlug = repoSlug,
+                        versionName = installed.versionName,
+                        githubToken = githubToken,
+                        installedSha = installed.gitCommitSha,
+                        remoteSha = candidate.parsedCommitSha
+                    )
+                }
+                if (baseChanges.isEmpty()) {
+                    commitChanges
+                } else if (commitChanges.size > baseChanges.size) {
+                    GitHubReleaseParser.mergeChangeLists(baseChanges, commitChanges)
+                } else {
+                    baseChanges
+                }
+            } else {
+                baseChanges
+            }
+            val enrichedCandidate = candidate.copy(changeLogItems = resolvedChanges)
+
             val lastNotifiedKey = prefsStore.getLastNotifiedAppReleaseKey()
             val lastPromptedKey = prefsStore.getLastPromptedAppReleaseKey()
             val dismissedKey = prefsStore.getDismissedAppReleaseKey()
-            val isFreshReleaseNotification = lastNotifiedKey != candidate.releaseKey
+            val isFreshReleaseNotification = lastNotifiedKey != enrichedCandidate.releaseKey
 
             var osPosted = false
             if (dispatchOsNotification && alertsEnabled && (isFreshReleaseNotification || userInitiated)) {
                 osPosted = TftNotificationHelper.postAppUpdateNotification(
                     context = appContext,
-                    release = candidate
+                    release = enrichedCandidate
                 )
                 if (osPosted) {
-                    prefsStore.setLastNotifiedAppReleaseKey(candidate.releaseKey)
+                    prefsStore.setLastNotifiedAppReleaseKey(enrichedCandidate.releaseKey)
                 }
             }
 
             val shouldShowModal = userInitiated ||
-                (showInAppModalOnLaunch && dismissedKey != candidate.releaseKey && lastPromptedKey != candidate.releaseKey)
+                (showInAppModalOnLaunch && dismissedKey != enrichedCandidate.releaseKey && lastPromptedKey != enrichedCandidate.releaseKey)
 
             if (!userInitiated && shouldShowModal) {
-                prefsStore.setLastPromptedAppReleaseKey(candidate.releaseKey)
+                prefsStore.setLastPromptedAppReleaseKey(enrichedCandidate.releaseKey)
                 if (!dispatchOsNotification) {
-                    prefsStore.setLastNotifiedAppReleaseKey(candidate.releaseKey)
+                    prefsStore.setLastNotifiedAppReleaseKey(enrichedCandidate.releaseKey)
                 }
             }
 
@@ -799,18 +1100,40 @@ object AppUpdateCoordinator {
                     installedVersionLabel = installedLabel,
                     appUpdateAlertsEnabled = alertsEnabled,
                     installedFromGooglePlay = fromPlay,
-                    status = AppUpdateStatus.UpdateAvailable(candidate),
+                    status = AppUpdateStatus.UpdateAvailable(enrichedCandidate),
                     showPromptModal = it.showPromptModal || shouldShowModal
                 )
             }
 
             return AppUpdateCheckOutcome(
                 updateAvailable = true,
-                release = candidate,
+                release = enrichedCandidate,
                 osNotificationPosted = osPosted,
                 inAppNotificationTriggered = shouldShowModal
             )
         } else {
+            val enrichedLatest = if (candidate != null) {
+                val baseChanges = candidate.resolvedChangeLogItems
+                val finalChanges = if (baseChanges.isEmpty() && userInitiated &&
+                    GitHubReleaseParser.isValidCommitHex(candidate.parsedCommitSha)
+                ) {
+                    withContext(Dispatchers.IO) {
+                        fetchCommitChangelogFallback(
+                            httpClient = httpClient,
+                            repoSlug = repoSlug,
+                            versionName = installed.versionName,
+                            githubToken = githubToken,
+                            installedSha = "",
+                            remoteSha = candidate.parsedCommitSha
+                        )
+                    }
+                } else {
+                    baseChanges
+                }
+                candidate.copy(changeLogItems = finalChanges)
+            } else {
+                null
+            }
             _uiState.update {
                 it.copy(
                     configuredRepo = repoSlug,
@@ -821,7 +1144,8 @@ object AppUpdateCoordinator {
                     installedFromGooglePlay = fromPlay,
                     status = AppUpdateStatus.UpToDate(
                         currentVersionLabel = installedLabel,
-                        checkedAtMillis = now
+                        checkedAtMillis = now,
+                        latestRelease = enrichedLatest
                     ),
                     showPromptModal = false
                 )

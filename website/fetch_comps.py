@@ -993,6 +993,25 @@ def main():
     top = cat.unresolved.most_common(12)
     log("live=%d pbe=%d  unresolved=%d  top: %s"
         % (len(live), len(pbe), sum(cat.unresolved.values()), top))
+    # Idempotent write: updatedAt is stamped fresh on every fetch, so a
+    # naive write would make the file differ every time — and
+    # refresh_comps.sh ("rebuild only when the data changed") would
+    # rebuild + redeploy every hour for nothing. If the comp data itself
+    # is identical to the file already on disk, keep that file (and its
+    # updatedAt) untouched; the timestamp then means "last real change",
+    # which is also what the site shows.
+    try:
+        with open(out_path, encoding="utf-8") as fh:
+            prev = json.load(fh)
+        same = (prev.get("set") == payload["set"]
+                and prev.get("setName") == payload["setName"]
+                and prev.get("live") == payload["live"]
+                and prev.get("pbe") == payload["pbe"])
+    except Exception:
+        same = False
+    if same:
+        log("comps unchanged — keeping previous %s" % out_path)
+        return
     tmp = out_path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, ensure_ascii=False)

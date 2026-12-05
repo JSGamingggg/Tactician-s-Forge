@@ -37,14 +37,13 @@ header{position:sticky; top:0; z-index:40; background:rgba(10,17,40,.94); backdr
 .header-in .spacer{flex:1}
 .icon-btn{width:38px; height:38px; border-radius:50%; border:1px solid var(--line); background:var(--card); font-size:18px; display:flex; align-items:center; justify-content:center; flex:none}
 .icon-btn.on{color:var(--gold); border-color:var(--gold)}
-/* Top nav (desktop website). Hidden on phones, where the bottom nav rules. */
-.topnav{display:none}
-.topnav a{padding:8px 12px; border-radius:10px; color:var(--muted); font-weight:600; font-size:14px; white-space:nowrap}
-.topnav a:hover{color:var(--text)}
-.topnav a.on{color:var(--gold); background:rgba(242,176,30,.12)}
+/* Mobile back button (phones only, every page except Home — shown by
+   route() toggling .show). Lives in the sticky header, top-left, so it
+   never covers page content or clashes with the bottom nav. */
+.mobile-back{display:none}
 
 /* Layout */
-main{max-width:var(--content-w); margin:0 auto; padding:14px 14px 0}
+main{max-width:var(--content-w); margin:0 auto; padding:14px 14px 0; overflow-x:hidden; overflow-x:clip}
 h1{font-size:21px; margin:2px 0 4px}
 h2{font-size:16px; color:var(--gold); margin:18px 0 8px}
 h2.teal{color:var(--teal)}
@@ -133,51 +132,16 @@ select.sel{padding:9px 10px; border-radius:12px; border:1px solid var(--line); b
 .btn-row{display:flex; gap:10px; margin:12px 0}
 .btn-row .btn{flex:1}
 
-/* Interactive staggered 4x7 Hex Board (matches Android TftHexBoard.kt) */
-.board-card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:12px; margin:10px 0 14px}
-.board-head{display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px}
-.board-head h2{margin:0; font-size:15px}
-.board-head .sub{margin:2px 0 0; font-size:12px}
-.board-actions{display:flex; gap:6px; align-items:center}
-.mini-btn{display:inline-flex; align-items:center; gap:5px; padding:6px 11px; border-radius:999px; border:1px solid var(--teal); background:rgba(45,212,191,.12); color:var(--teal); font-size:12px; font-weight:700; min-height:34px}
-.mini-btn:hover{background:rgba(45,212,191,.22)}
-.mini-btn.ghost{border-color:var(--line); background:var(--bg2); color:var(--muted)}
-.mini-btn.ghost:hover{color:var(--text); border-color:var(--gold)}
+/* Hex board (4 rows x 7). minmax(0,1fr) + min-width:0 stop the grid blowing
+   out to the images' natural width (the old repeat(7,1fr) let one 1024px
+   splash stretch the whole board). */
+.board{display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px; margin:10px 0}
+.board .cell{aspect-ratio:1; border-radius:8px; background:var(--bg2); border:1px solid var(--line); overflow:hidden; position:relative; min-width:0}
+.board .cell .face{width:100%; height:100%; border-radius:0}
+.board .cell .face .init{font-size:12px}
+.board .cell.filled{border-color:var(--gold)}
 
-.hex-arena{background:linear-gradient(180deg,#0b132b,#090f24); border:1px solid var(--line); border-radius:14px; padding:12px 10px 18px; overflow-x:auto}
-.hex-rows{display:flex; flex-direction:column; gap:18px; min-width:310px; max-width:560px; margin:0 auto}
-.hex-row{display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; width:93.333%}
-.hex-row.odd{margin-left:6.666%}
-.hex-slot{position:relative; aspect-ratio:1/1.12; min-width:0; cursor:pointer; user-select:none; -webkit-tap-highlight-color:transparent}
-.hex-frame{position:absolute; inset:0; clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%); background:rgba(42,53,96,.55); padding:2px; transition:transform .12s ease,background .12s ease}
-.hex-inner{width:100%; height:100%; clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%); background:rgba(13,21,51,.92); position:relative; overflow:hidden}
-.hex-inner .face{position:absolute; inset:0; width:100%; height:100%; border-radius:0}
-.hex-inner .face .init{font-size:12px}
-.hex-slot.filled .hex-frame{background:var(--cost1)}
-.hex-slot.c1 .hex-frame{background:var(--cost1)}
-.hex-slot.c2 .hex-frame{background:var(--cost2)}
-.hex-slot.c3 .hex-frame{background:var(--cost3)}
-.hex-slot.c4 .hex-frame{background:var(--cost4)}
-.hex-slot.c5 .hex-frame{background:var(--cost5)}
-.hex-slot.c7 .hex-frame{background:var(--cost7)}
-.hex-slot.carry .hex-frame{background:var(--gold); filter:drop-shadow(0 0 6px rgba(242,176,30,.55))}
-.hex-slot.selected .hex-frame{background:var(--teal); transform:scale(1.06); filter:drop-shadow(0 0 8px rgba(45,212,191,.7))}
-.hex-slot.drop-target:hover .hex-frame{background:rgba(45,212,191,.8)}
-.hex-stars{position:absolute; left:50%; top:-5px; transform:translateX(-50%); z-index:4; font-size:9px; line-height:1; letter-spacing:-.5px; color:#e2e8f0; background:rgba(8,13,30,.92); border:1px solid rgba(255,255,255,.18); border-radius:999px; padding:1px 4px; white-space:nowrap; pointer-events:none}
-.hex-stars.s3{color:var(--gold); border-color:rgba(242,176,30,.75)}
-.hex-items{position:absolute; left:50%; bottom:1px; transform:translateX(-50%); z-index:5; display:flex; gap:2px; background:rgba(6,10,24,.88); border:1px solid rgba(255,255,255,.18); border-radius:6px; padding:1.5px; pointer-events:none; max-width:118%}
-.hex-items img{width:15px; height:15px; border-radius:3px; object-fit:cover; display:block}
-.hex-name{position:absolute; left:50%; bottom:-15px; transform:translateX(-50%); z-index:4; max-width:118%; padding:1px 5px; border-radius:999px; background:rgba(6,10,24,.94); border:1px solid rgba(154,163,199,.28); color:#f8fafc; font-size:9.5px; font-weight:700; line-height:1.25; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; text-align:center}
-.hex-slot.carry .hex-name{border-color:rgba(242,176,30,.75); color:#fde68a}
-.hex-sel-bar{margin-top:10px; background:var(--bg2); border:1px solid var(--teal-dim); border-radius:12px; padding:9px 11px; display:flex; align-items:center; gap:10px; flex-wrap:wrap}
-.hex-sel-bar .face{width:38px; height:38px; border-radius:9px; border:2px solid var(--cost1); flex:none}
-.hex-sel-bar .face.c2{border-color:var(--cost2)} .hex-sel-bar .face.c3{border-color:var(--cost3)} .hex-sel-bar .face.c4{border-color:var(--cost4)} .hex-sel-bar .face.c5{border-color:var(--cost5)} .hex-sel-bar .face.c7{border-color:var(--cost7)}
-.hex-sel-info{flex:1; min-width:150px}
-.hex-sel-info b{font-size:14px}
-.hex-sel-info .small{display:block; color:var(--muted)}
-.hex-sel-items{display:flex; flex-wrap:wrap; gap:5px; align-items:center}
-
-/* Comp detail unit rows */
+/* Comp detail unit rows — the face here used to have no size at all */
 .uface{width:56px; height:56px; border-radius:10px; border:2px solid var(--cost1); overflow:hidden; position:relative; flex:none; display:block; background:var(--bg2)}
 .uface img{width:100%; height:100%; object-fit:cover; position:relative; z-index:1}
 .uface .init{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:18px; color:var(--muted)}
@@ -218,23 +182,109 @@ nav.bottomnav{position:fixed; left:0; right:0; bottom:0; z-index:40; background:
 .empty{color:var(--muted); text-align:center; padding:28px 10px}
 .loading{color:var(--muted); text-align:center; padding:40px 10px}
 .toast{position:fixed; left:50%; bottom:calc(var(--nav-h) + 16px); transform:translateX(-50%); background:var(--card2); border:1px solid var(--teal); color:var(--text); padding:10px 16px; border-radius:999px; z-index:80; font-size:14px; box-shadow:0 6px 24px rgba(0,0,0,.5); max-width:92vw; text-align:center}
-/* Hero banner (home page) */
-.hero{position:relative; overflow:hidden; border:1px solid var(--line); border-radius:20px; padding:22px 18px 16px; margin-bottom:14px; background:
+/* ---------- Homepage: logo banner + split screen ----------
+   Two full-height halves (BROWSE / COMPOSITIONS), each a big clickable
+   button over self-hosted League of Legends splash art. Hover lifts the
+   image and reveals the "explore" line; focus does the same for keys. */
+.home-banner{display:flex; align-items:center; gap:14px; flex-wrap:wrap; border:1px solid var(--line); border-radius:20px; padding:16px 18px; margin-bottom:14px; background:
   radial-gradient(220px 170px at 88% -10%, rgba(242,176,30,.30), transparent 70%),
   radial-gradient(260px 190px at -10% 115%, rgba(45,212,191,.24), transparent 70%),
   linear-gradient(160deg,#101a3e,#0a1128 62%)}
-.hero-eyebrow{font-size:11px; letter-spacing:2.5px; font-weight:800; color:var(--gold)}
-.hero h1{font-size:30px; line-height:1.08; margin:5px 0 3px}
-.hero h1 em{font-style:normal; color:var(--gold)}
-.hero .tag{color:var(--muted); font-size:14px; max-width:46ch}
-.hero .pills{display:flex; gap:8px; flex-wrap:wrap; margin:13px 0 15px}
-.hero-faces{display:flex; gap:8px; flex-wrap:wrap}
-.hero-face{width:46px; height:46px; border-radius:50%; overflow:hidden; position:relative; background:var(--bg2); border:2px solid var(--cost1); flex:none}
-.hero-face img{width:100%; height:100%; object-fit:cover; position:relative; z-index:1}
-.hero-face .init{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:15px; color:var(--muted)}
-.hero-face.c2{border-color:var(--cost2)} .hero-face.c3{border-color:var(--cost3)}
-.hero-face.c4{border-color:var(--cost4)} .hero-face.c5{border-color:var(--cost5)}
-.hero-face.c7{border-color:var(--cost7)}
+.home-logo{width:64px; height:64px; border-radius:16px; flex:none; box-shadow:0 4px 18px rgba(0,0,0,.5)}
+.home-title{font-size:28px; line-height:1.1; margin:0}
+.home-sub{color:var(--muted); font-size:13.5px; margin-top:3px}
+.home-count{margin-left:auto}
+.home-split{display:grid; grid-template-columns:1fr 1fr; gap:12px; min-height:52vh}
+.home-half{position:relative; display:block; border-radius:20px; overflow:hidden; border:1px solid var(--line); min-height:340px; cursor:pointer; isolation:isolate}
+.home-half-bg{position:absolute; inset:0; background-size:cover; background-position:center; transition:transform .6s cubic-bezier(.22,1,.36,1), filter .6s ease; z-index:0}
+.home-half-shade{position:absolute; inset:0; z-index:1; background:linear-gradient(180deg, rgba(10,17,40,.18) 0%, rgba(10,17,40,.42) 52%, rgba(6,9,24,.88) 100%); transition:opacity .4s ease}
+.home-half-text{position:absolute; z-index:2; left:0; right:0; bottom:0; padding:20px; display:flex; flex-direction:column; gap:5px; transition:transform .45s cubic-bezier(.22,1,.36,1)}
+.home-half-text b{font-size:30px; letter-spacing:2.5px; color:#fff; text-shadow:0 2px 14px rgba(0,0,0,.75)}
+.home-half-text i{font-style:normal; color:var(--text); opacity:.92; font-size:14px; text-shadow:0 1px 8px rgba(0,0,0,.8)}
+.home-half-text em{font-style:normal; color:var(--gold); font-size:13px; font-weight:700; opacity:0; transform:translateY(6px); transition:opacity .35s ease .05s, transform .35s ease .05s}
+.home-half:hover .home-half-bg, .home-half:focus-visible .home-half-bg{transform:scale(1.07); filter:brightness(1.12) saturate(1.1)}
+.home-half:hover, .home-half:focus-visible{border-color:var(--gold); outline:none}
+.home-half:hover .home-half-text, .home-half:focus-visible .home-half-text{transform:translateY(-4px)}
+.home-half:hover .home-half-text em, .home-half:focus-visible .home-half-text em{opacity:1; transform:translateY(0)}
+.home-half-faces{position:absolute; z-index:2; left:20px; bottom:118px; display:flex; gap:6px}
+.home-half-faces .face{width:34px; height:34px; border-radius:8px; border:2px solid rgba(255,255,255,.65); box-shadow:0 2px 10px rgba(0,0,0,.6)}
+.home-half-faces .face .init{font-size:13px}
+.home-foot{color:var(--muted2); font-size:12.5px; text-align:center; margin-top:14px}
+.home-banner, .home-split{animation:homeIn .55s cubic-bezier(.22,1,.36,1) both}
+@keyframes homeIn{from{opacity:0; transform:translateY(14px)} to{opacity:1; transform:none}}
+
+/* Comp detail collapsibles (mobile: the long sections start collapsed,
+   tap-to-expand; desktop renders them open). The toggle reads as an h2. */
+.collapse-toggle{display:flex; align-items:center; gap:8px; width:100%; text-align:left; color:var(--gold); font-size:16px; font-weight:700; margin:18px 0 8px; padding:0}
+.collapse-toggle .collapse-meta{color:var(--muted); font-size:12px; font-weight:400}
+.collapse-toggle .collapse-chev{margin-left:auto; color:var(--muted); transition:transform .25s ease}
+.collapsible.open .collapse-chev{transform:rotate(90deg)}
+@media (max-width:899px){
+  .collapsible:not(.open) .collapsible-body{display:none}
+}
+
+/* ---------- Browse: category chooser → two-pane ----------
+   #/browse shows the three categories centred. Clicking one docks the
+   list to the left (width transition + dock slide) and the content
+   slides in on the right. Both panes scroll on their own sides. */
+.browse-wrap{display:flex; gap:14px; align-items:stretch; animation:paneIn .4s cubic-bezier(.22,1,.36,1) both}
+.browse-nav{flex:none; width:100%; transition:width .5s cubic-bezier(.22,1,.36,1)}
+.browse-wrap.chooser{justify-content:center}
+.browse-wrap.chooser .browse-nav{max-width:880px}
+.browse-wrap.chooser .browse-title,.browse-wrap.chooser .browse-sub,.browse-wrap.chooser .browse-nav-note{text-align:center}
+.browse-wrap.split .browse-nav{width:288px; overflow-y:auto; scrollbar-width:thin; animation:dockLeft .5s cubic-bezier(.22,1,.36,1) both}
+@keyframes dockLeft{from{opacity:.4; transform:translateX(9%)} to{opacity:1; transform:translateX(0)}}
+.browse-title{font-size:24px; margin:2px 0 2px}
+.browse-sub{color:var(--muted); font-size:13px; margin-bottom:12px}
+.browse-cat{display:block; background:var(--card); border:1px solid var(--line); border-radius:16px; margin-bottom:12px; overflow:hidden; cursor:pointer; transition:border-color .25s ease, background .25s ease, transform .25s ease}
+.browse-cat:hover{border-color:var(--gold); transform:translateY(-2px)}
+.browse-cat.on{border-color:var(--gold); background:rgba(242,176,30,.1)}
+.browse-cat-banner{display:block; height:190px; background-size:cover; background-position:center; border-bottom:1px solid var(--line); transition:height .4s ease}
+.browse-cat-foot{display:flex; gap:12px; align-items:center; padding:14px 16px}
+.browse-wrap.split .browse-cat-banner{display:none}
+.browse-wrap.split .browse-cat-foot{padding:10px 12px}
+.browse-cat-body{flex:1; min-width:0}
+.browse-cat-body b{display:block; font-size:17px}
+.browse-cat-body i{display:block; font-style:normal; font-size:12.5px; color:var(--muted); margin-top:2px}
+.browse-wrap.split .browse-cat-body i{display:none}
+.browse-cat-count{flex:none; font-size:12px; font-weight:700; color:var(--gold); border:1px solid var(--line); border-radius:999px; padding:4px 9px; white-space:nowrap}
+.browse-wrap.split .browse-cat-count{display:none}
+.browse-nav-note{color:var(--muted2); font-size:12px; margin-top:6px}
+.browse-wrap.split{min-height:520px; height:calc(100dvh - 190px)}
+.browse-content{flex:1; min-width:0; overflow-y:auto; overflow-x:hidden; border-radius:16px; scrollbar-width:thin; opacity:0; transform:translateX(26px); transition:opacity .45s ease .08s, transform .45s cubic-bezier(.22,1,.36,1) .08s}
+.browse-wrap.split .browse-content{opacity:1; transform:none}
+.browse-wrap.chooser .browse-content{display:none}
+.browse-content .browse-pane{animation:paneIn .45s cubic-bezier(.22,1,.36,1) both}
+@keyframes paneIn{from{opacity:0; transform:translateX(18px)} to{opacity:1; transform:none}}
+.browse-back{display:none; margin-bottom:10px; font-weight:700}
+.comps-view{animation:paneIn .45s cubic-bezier(.22,1,.36,1) both}
+
+/* ---------- Contact ---------- */
+.contact-card{max-width:640px}
+.contact-form{display:flex; flex-direction:column; gap:12px; margin-top:12px}
+.contact-form label{font-size:13px; font-weight:700; color:var(--muted); display:flex; flex-direction:column; gap:6px}
+.contact-form input,.contact-form textarea{width:100%; padding:11px 14px; border-radius:12px; border:1px solid var(--line); background:var(--bg2); color:var(--text); outline:none; font:inherit; resize:vertical}
+.contact-form input:focus,.contact-form textarea:focus{border-color:var(--teal)}
+.donate-block{margin-top:18px; border-top:1px solid var(--line); padding-top:16px}
+.donate-block p{color:var(--muted); font-size:13.5px; margin:0 0 10px}
+
+/* ---------- Patch notes (inline, expandable) ---------- */
+.patch-notes{margin-top:12px; border:1px solid var(--line); border-radius:12px; padding:10px 14px; background:var(--bg2)}
+.patch-notes summary{cursor:pointer; font-weight:700; color:var(--gold); font-size:14px; padding:2px 0}
+.patch-notes summary:hover{color:var(--text)}
+.pn-src{margin:8px 0 4px}
+.pn-intro blockquote{border-left:3px solid var(--gold); padding:4px 0 4px 12px; margin:10px 0; color:var(--text)}
+.pn-h{font-size:16px; color:var(--gold); margin:18px 0 6px}
+.pn-sub{font-size:14px; color:var(--teal); margin:12px 0 4px}
+.pn-block p{margin:6px 0; font-size:14px}
+.pn-block ul{margin:6px 0 6px 18px}
+.pn-block li{margin:3px 0; font-size:14px}
+.pn-block a{color:var(--teal)}
+
+/* Respect reduced motion: everything appears at once, no slides. */
+@media (prefers-reduced-motion: reduce){
+  *, *::before, *::after{animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; scroll-behavior:auto !important}
+}
 .footer{color:var(--muted2); font-size:12px; text-align:center; padding:18px 10px 4px}
 
 /* Env toggle (LIVE / PBE) — same switch the app has on its comp,
@@ -244,10 +294,7 @@ nav.bottomnav{position:fixed; left:0; right:0; bottom:0; z-index:40; background:
 .env-toggle button.on{background:var(--gold); color:#1a1200}
 .env-toggle button.on:last-child{background:var(--teal); color:#04211d}
 
-/* Comp list & toolbar */
-.comp-tools{display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px}
-.comp-tools .search{flex:1; min-width:200px; margin-bottom:0}
-.comp-tools select.sel{flex:none}
+/* Comp list */
 .comp-grid{display:grid; grid-template-columns:1fr; gap:10px; margin-bottom:6px}
 .comp-card{display:block; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; min-width:0}
 .comp-card:hover{border-color:var(--gold)}
@@ -258,22 +305,15 @@ nav.bottomnav{position:fixed; left:0; right:0; bottom:0; z-index:40; background:
 .comp-card .roster{margin-top:9px}
 .comp-card .comp-src{color:var(--muted2); font-size:11.5px; margin-top:8px}
 
-/* Champion unit tier badge overlay */
-.unit{position:relative}
-.unit .utier{position:absolute; top:6px; right:6px; z-index:3; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:800; line-height:1.4; box-shadow:0 2px 6px rgba(0,0,0,.5)}
-.unit .utier.tier-S{background:var(--tierS); color:#1a1200}
-.unit .utier.tier-A{background:var(--tierA); color:#04211d}
-.unit .utier.tier-B{background:var(--tierB); color:#081226}
-.unit .utier.tier-C{background:var(--tierC); color:#14181f}
-
-/* Comp detail unit rows */
+/* Comp detail */
+.hex-stars{position:absolute; left:2px; top:1px; z-index:2; font-size:9px; color:var(--gold); text-shadow:0 1px 2px #000}
+.board .cell .face{position:absolute; inset:0}
 .urow{display:flex; gap:12px; align-items:flex-start; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:10px 12px; margin-bottom:9px; min-width:0}
-.urow.carry-row{border-color:rgba(242,176,30,.6); background:linear-gradient(135deg,rgba(242,176,30,.08),var(--card) 55%)}
 .urow .ubody{flex:1; min-width:0}
 .urow .ubody b{font-size:15px; display:block}
 .urow .ubody b a{color:var(--text)}
 .urow .ubody span{font-size:12.5px; color:var(--muted); display:block}
-.urow .uitems{display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; max-width:52%}
+.urow .uitems{display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; max-width:46%}
 .stage{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:10px}
 .stage-head{display:flex; justify-content:space-between; gap:8px; align-items:baseline; margin-bottom:8px}
 
@@ -292,32 +332,45 @@ nav.bottomnav{position:fixed; left:0; right:0; bottom:0; z-index:40; background:
 .champ-pop .tag-row{margin:4px 0}
 .champ-pop .item-chip{font-size:12px}
 
-@media (min-width:640px){
-  .grid{grid-template-columns:repeat(6,1fr)}
-  .hex-items img{width:18px; height:18px}
-  .hex-name{font-size:10.5px}
+@media (min-width:640px){ .grid{grid-template-columns:repeat(6,1fr)} }
+@media (min-width:900px){
+  .comp-grid{grid-template-columns:1fr 1fr}
 }
+
+/* ---------- Desktop website layout ---------- */
+@media (min-width:640px){ .grid{grid-template-columns:repeat(6,1fr)} }
 @media (min-width:900px){
   body{padding-bottom:24px}
   main{padding:22px 20px 0}
   .header-in{padding:12px 20px}
-  .topnav{display:flex; gap:2px; margin-left:14px}
   nav.bottomnav{display:none}
   .toast{bottom:24px}
   h1{font-size:26px}
-  .hero{padding:30px 28px 22px}
-  .hero h1{font-size:40px}
-  .hero .tag{font-size:15px}
-  .hero-face{width:56px; height:56px}
+  .home-title{font-size:34px}
+  .home-logo{width:72px; height:72px}
+  .home-split{min-height:56vh}
   .meta-grid{display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start}
   .meta-grid .card{margin-bottom:0}
-  .comp-grid{grid-template-columns:1fr 1fr}
   .comp-layout{display:grid; grid-template-columns:minmax(0,7fr) minmax(0,5fr); gap:18px; align-items:start}
   .list-2col{display:grid; grid-template-columns:1fr 1fr; gap:0 14px; align-items:start}
   .list-2col .tier-head{grid-column:1 / -1}
   .sheet-wrap{align-items:center; padding:20px}
   .sheet{border:1px solid var(--line); border-radius:20px; max-width:640px; max-height:85vh; padding:20px 22px 28px}
   .sheet .grab{display:none}
-  .champ-tools{display:grid; grid-template-columns:1fr auto auto; gap:0 12px; align-items:end}
+  .champ-tools{display:grid; grid-template-columns:1fr auto; gap:0 14px; align-items:end}
 }
 @media (min-width:1100px){ .grid{grid-template-columns:repeat(8,1fr)} }
+
+/* ---------- Phones: split stacks, Browse panes stack with a back control ---------- */
+@media (max-width:899px){
+  .home-split{grid-template-columns:1fr; min-height:0}
+  .home-half{min-height:42vh}
+  .home-half-text b{font-size:26px}
+  .home-count{margin-left:0}
+  .mobile-back.show{display:inline-flex}
+  .browse-cat-banner{height:150px}
+  .browse-wrap.split{display:block; height:auto; min-height:0}
+  .browse-wrap.split .browse-nav{display:none}
+  .browse-wrap.split .browse-content{overflow:visible; opacity:1; transform:none}
+  .browse-back{display:inline-block}
+}

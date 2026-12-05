@@ -5,19 +5,52 @@ Unofficial Teamfight Tactics companion, rebuilt as a website from Jordon's
 The APK itself is native Kotlin/Compose and can't convert to a website — this
 is a web rebuild using the app's own data and look (dark navy, gold + teal,
 tier pills, stat strips, champion detail sheets), laid out as a proper
-desktop website (top nav, full-width pages) rather than a mobile-app UI.
+desktop website (no top nav since 5 Dec 2026 — the header logo links home
+and every page has a ← Home link; full-width pages) rather than a
+mobile-app UI. Phones keep the bottom nav plus a back button (see below).
 
 ## What it includes
 
-- **Meta (home)** — Set 19 "Prismatic Tour" LIVE snapshot (patch 19.1, Data
-  Dragon 16.23.1), hero banner, live + PBE comp counts
+- **Home** — logo banner ("Tactician's Forge") over a split screen: **BROWSE**
+  (left half) and **COMPOSITIONS** (right half), each a full-height button
+  over self-hosted League of Legends splash art. This replaced the old
+  Meta snapshot page on 5 Dec 2026 (Meta route removed, `#/meta` redirects
+  to the homepage); the meta numbers live on through the Comps and Browse
+  pages.
+- **Browse** — the category chooser (Champions, Items, Augments), centred
+  (max-width 880px) with one wide banner card per category: Jinx splash
+  art for Champions, a composite of the site's own item icons for Items,
+  a composite of its own augment icons for Augments (built by
+  `make_browse_banners.py`, self-hosted in `assets/home/`). Clicking
+  a category slides the list to the left side and opens its content on the
+  right — both panes stay interactable and scroll on their own sides.
+  Detail sheets open in place so the panes never move. On phones the panes
+  stack with a back control.
 - **Champions** — Set 19 champions grouped by cost, with search, cost +
   trait filters; tap a champion for the detail sheet (ability, traits,
   suggested items)
-- **Items / Augments / Traits** — browsable lists with detail sheets
+- **Items / Augments / Traits** — browsable lists with detail sheets.
+  Items filter by category (Components 8, Completed Items 36, Spatula &
+  Frying Pan Items 5, Radiant Items 0, Artifacts 33, Support Items 0 —
+  classified from the catalog's own fields; Radiant/Support are empty in
+  the Set 19 catalog, the rules are there for future data). Augments
+  filter by tier (Silver 58, Gold 93, Prismatic 65). Both filters combine
+  with search and the LIVE/PBE toggle, on the full page and in Browse.
+  There is **no S/A/B quality sort on augments**: the catalog carries no
+  augment quality rating (fields are bonus/id/name/tier/tierlist, and the
+  undocumented `tierlist` 1–4 number does not behave like a quality
+  scale), so no ratings are invented — that needs a ratings source first.
 - **Comps** — full meta comp lists, LIVE and PBE, with tiers, hex boards,
   level guides, early/final boards, augments, carousel and tips (see Comps)
-- **Patches** — LIVE 19.1 / PBE 19.2-PBE status, link to Riot's patch notes
+- **Patches** — LIVE 19.1 / NEXT 19.2 / PBE 19.2-PBE cards with the **full
+  official patch notes rendered inline** under each card (expandable), plus
+  the Riot source link (see Patch notes)
+- **Contact** — feedback form (opens the visitor's email app, pre-filled
+  and addressed to Jordon; his address is assembled in JavaScript at
+  submit time and never appears on the page), plus a **Donate to Jordon**
+  button linking to his Buy Me a Coffee page (https://buymeacoffee.com/jsgamingg, verified 5 Dec
+  2026 — shows "Jordon"; opens in a new tab, no amount hardcoded, the
+  supporter chooses the amount there).
 - **Favorites** — star anything; saved in the browser (localStorage).
   Signed-in users also sync **comp** favorites with the app (see Sign-in
   below).
@@ -27,6 +60,14 @@ desktop website (top nav, full-width pages) rather than a mobile-app UI.
   both; only comps and patches differ.
 - **Desktop website layout**, still fully responsive on phones. No install,
   no account needed to browse anything.
+- **Navigation** — desktop has no top nav bar (removed 5 Dec 2026): the
+  header logo links home, every page has a ← Home link, and the homepage
+  footer links Patches + My favorites. Phones keep the bottom nav
+  (Home / Browse / Comps / Patches / Contact) and get a **back button**
+  top-left in the sticky header on every page except Home: it goes back
+  exactly one step in history, closes an in-place detail sheet first,
+  and falls back to Home when the page was opened as a deep link with no
+  in-app history to go back to.
 
 ## Comps
 
@@ -57,6 +98,32 @@ Android app uses, merged the same way the app does
 - `build.sh` re-fetches comps on every build and falls back to the
   committed `data/set19_comps.json` if the APIs are unreachable, so a
   failed fetch never breaks a deploy.
+- **Comps refresh automatically, hourly.** `build.sh` only runs when the
+  site rebuilds, and the poller only rebuilds on a repo push — so a new
+  comp could sit in the feeds for days. `refresh_comps.sh` (cron
+  `0 * * * *`, root's crontab) re-fetches the comps every hour and rebuilds
+  ONLY when the data actually changed (a comp added, a comp removed, stats
+  moved); it takes the same `flock` as `poll.sh` so it never races a
+  poller build (it *waits* up to 5 min for the lock — the 5-min poller tick
+  at :00 collides with the hourly run almost every hour, and a non-blocking
+  lock made the 14:00 run on 5 Dec skip outright). A failed fetch changes nothing; a failed build restores
+  the previous comps file so the next hour retries. Favorites pointing at
+  a deleted comp keep being skipped gracefully (the site never breaks on
+  stale favorites). `fetch_comps.py` writes the file idempotently: if the
+  fetched comps are identical to the file on disk it keeps the old file
+  (its `updatedAt` then means "last real change") instead of stamping a
+  fresh timestamp that would force a rebuild every hour. Note the live
+  stats (avg placement, top-4 rate) move within minutes while games are
+  being played, so during active hours the hourly run usually does find
+  a change and rebuilds — that is the data actually changing, and each
+  rebuild is ~80s.
+- **A stat cluster merged into a guide does not also list standalone**
+  (same as the app's merger): when a cluster's stats are consumed by a
+  matching guide, only the guide is listed, with the cluster's (better)
+  stats. That is why the LIVE count went 68 → 64 on 5 Dec 2026 — four
+  clusters (Juggernaut Olaf, KDA Neeko, KDA Ahri, Heartsteel Alune)
+  merged into their guides instead of being double-counted. Nothing was
+  deleted; the guides got better numbers.
 - **Team Planner codes ("Code" button).** Every comp carries a
   `teamPlannerCode` — the exact Riot Team Planner v02 code the app's
   "Code" button copies (`02` + 10 slots × 3 lowercase hex chars +
@@ -70,6 +137,24 @@ Android app uses, merged the same way the app does
   re-fetches the lookups on every build. The comp detail page has the
   same "Code" button as the app — it copies the code and shows the app's
   confirmation ("Copied LIVE (TFTSet19) code • 9 units • Paste in TFT").
+
+## Patch notes
+
+`fetch_patch_notes.py` fetches the full official patch notes from Riot's
+TFT news site **at build time** (same pattern as `fetch_comps.py` — the
+client never fetches Riot directly, and the fetch URL lives only in that
+script). It parses the article from the page's `__NEXT_DATA__` JSON
+(`patchNotesRichText` + `characterChanges` blades), sanitizes the HTML
+to a safe subset (paragraphs, lists, emphasis, links — no images, no
+scripts, no styles), and writes `data/patch_notes.json` (committed, so
+builds work offline). `build.sh` runs it on every build and validates
+the result; a failed fetch keeps the committed copy.
+
+The Patches page renders the full notes inline under each patch card
+(LIVE 19.1, NEXT 19.2, PBE 19.2-PBE), expandable per patch, with Riot
+attribution and the source link kept visible. If a patch's notes aren't
+published yet (19.2 and 19.2-PBE both 404 as of 5 Dec 2026), the card
+falls back to the Riot link-out instead of an empty section.
 - **Icons never go missing.** The catalog's icon keys use the catalog's
   spelling ("KSante", "Dr Mundo", "Kaisa") while comp data uses display
   names ("K'Sante", "Dr. Mundo", "Kai'Sa"), so lookups fall back to a
@@ -95,16 +180,21 @@ notifications, APK self-updates.
 
 | File | What it is |
 |---|---|
-| `index.html` | Page shell, header, top + bottom nav |
+| `index.html` | Page shell, header, bottom nav (mobile) |
 | `style.css` | Theme + desktop website layout |
 | `app.js` | All views, routing, data lookups |
-| `auth.js` | Google sign-in + Firestore favorites sync |
+| `auth.js` | Google sign-in + Firestore favorites sync (repo HEAD version + login-stick fix, see Sign-in) |
+| `make_browse_banners.py` | Builds the Browse Items/Augments banner images from self-hosted icons into `assets/home/` |
 | `firebase-config.js` | Firebase web app config (live values filled in) |
 | `data/set19_pbe_catalog_preload.json` | Live Set 19 data, copied from the app repo's `app/src/main/assets/` (the filename still says "pbe" — repo asset name — but the content is the live Set 19 data) |
 | `data/set19_comps.json` | LIVE + PBE meta comps, built by `fetch_comps.py` (committed so builds work offline) |
 | `fetch_comps.py` | Fetches curated guides + live stat clusters, merges them like the app, writes `data/set19_comps.json` |
 | `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `favicon.ico` | Site icon, extracted from the APK's launcher icon |
 | `build.sh` | Build + validate + atomic deploy (see below) |
+| `fetch_patch_notes.py` | Fetches Riot's official patch notes at build time into `data/patch_notes.json` (see Patch notes) |
+| `refresh_comps.sh` | Hourly comps refresh cron job (see Comps) |
+| `data/patch_notes.json` | Official patch notes, fetched at build time (committed so builds work offline) |
+| `assets/home/` | Homepage + Browse art (Ahri, Yone, Jinx splash art, ~80 KB each, plus `browse-items.jpg` / `browse-augments.jpg` composites built by `make_browse_banners.py`; binary, NOT in git — synced to the VPS with the site source, like the icon cache, so the poller never wipes it) |
 | `localize_images.py` | Downloads the data's icons into `assets/` and rewrites the data JSON to same-origin paths (see Speed) |
 | `assets/` | Self-hosted champion/trait/item/augment icons (401 files, ~4.4 MB). **NOT in the git repo** — binary files can't go through the snapshot push, so `build.sh` downloads any missing icons into this cache at build time |
 | `poll.sh` | 5-minute auto-update poller (see below — NOT installed) |
@@ -137,7 +227,8 @@ rendered).
 
 ## Hosting (VPS)
 
-- **LIVE** at https://js-tft.co.uk (and https://77-216-194-130.nip.io/tft/)
+- **LIVE** at https://js-tft.co.uk (the old https://77-216-194-130.nip.io/tft/
+  address 301-redirects to it, so there is exactly one login origin)
 - Live dir: `/root/tft/` — served by the Caddy container
 - **Container-path note:** the Caddy container does NOT have host `/root`
   mounted (only the Caddyfile bind + the caddy-data volume), so the files
@@ -163,6 +254,13 @@ rendered).
       redir /tft/ 301
   }
   ```
+  **One login origin (5 Dec 2026):** the nip.io `/tft/*` routes now
+  `redir https://js-tft.co.uk{uri} permanent` instead of serving the
+  site — Firebase Auth state is per-origin, so a login on nip.io never
+  carried to js-tft.co.uk and the site looked logged out. Only `/tft/`
+  moves: Postiz at the nip.io root, `/terms`, `/privacy` and the TikTok
+  verification file are untouched. The site itself is still served from
+  `/srv/tft` at js-tft.co.uk.
   Then `caddy validate` + `caddy reload`. Verify afterwards that Postiz, `/terms`, `/privacy`
   and the TikTok verification file still return 200.
 - Site source on the VPS: `/root/tft-website/` (this folder's contents).
@@ -200,12 +298,19 @@ rollback). If the build fails, the live site is untouched and the failure is
 logged; that commit is not retried until a newer one appears. Every check
 and deploy is logged to `/root/tft-website/update.log`.
 
-> **APPROVAL NOTE (4 Dec 2026):** the poller clones/pulls the GitHub repo.
-> A system execution-risk check flagged the repo content, so the poller must
-> NOT be installed and no repo polling run until Jordon approves that
-> separately. The website files were pushed to the repo on 5 Dec 2026 so
-> the sync is ready when he does; nothing on the VPS has been changed
-> except the deploys themselves.
+> **APPROVED + INSTALLED 5 Dec 2026 (Jordon: "Ensure the website updates
+> with the github being live sync"):** cron `*/5 * * * *` in root's crontab,
+> `poll.sh` + `build.sh` on the VPS. Two fixes landed with the install:
+> (1) `poll.sh` takes a single-instance `flock` lock — on 5 Dec a manual
+> run overlapping the 12:45 cron tick raced (both builds share
+> `/root/tft.new` + `/root/tft`) and left `/root/tft` missing; the lock
+> makes the second run log "another poller run in progress, skipping" and
+> exit 0. (2) `build.sh` now `docker cp`s the swapped site into the Caddy
+> container (`/srv/tft`) — the container has no host `/root` mount, so
+> without this the poller would swap `/root/tft` and the served site would
+> never change. The first live sync (commit `7472e32`, "sync cloud
+> favorites and update hex board UI", pushed after the 09:34 push) deployed
+> through the fixed path on 5 Dec.
 
 ## Google sign-in (Firebase)
 
@@ -221,18 +326,34 @@ Web equivalent of the app's `GoogleAuthHelper` (Firebase Auth + Google
 provider), against the SAME project as the app, so the same Google account
 works on app and website.
 
-- Sign-in uses `signInWithRedirect` (phone-friendly) via the Firebase JS SDK
+- Sign-in tries `signInWithPopup` first (reliable under modern
+  third-party cookie blocking on custom domains), falling back to
+  `signInWithRedirect` if popups are blocked, via the Firebase JS SDK
   loaded from Google's CDN only when configured.
+- **Login sticks (fixed 5 Dec 2026):** `auth.js` sets
+  `browserLocalPersistence` explicitly at boot and again before every
+  sign-in (never relies on the SDK default), and the auth button shows a
+  "Restoring session…" state until `onAuthStateChanged` first fires — so
+  it never flashes signed-out while the saved session restores on a slow
+  phone. Combined with the nip.io → js-tft.co.uk redirect above, there is
+  exactly one login origin.
 - Signed-out users keep local-only favorites (like the app's Guest Mode).
 - On sign-in, **comp** favorites merge both ways with Firestore
   `users/{uid}/favorites` in the exact `FavoriteCompDoc` shape the app's
   `firestore.rules` allows (owner-only; strict field validation). Champion /
   item / augment favorites stay local-only — the rules have no collection
   for them.
-- Web-written comp docs use `"boardIndex:UnitName"` hex position strings
-  (rules-valid); the app lists them fine, but its overlay-pin decoder may
-  not understand web-written positions, so `pinnedToOverlay` is always
-  false for web-saved comps.
+- Web-written comp docs use the exact Android `HexUnitPlacement.encode()`
+  format (`"UnitName@row,col@Item1,Item2,Item3"`, carry first, max 10) so
+  web-saved favorites render natively on the app's hex board AND floating
+  overlay; updating a favorite preserves the `pinnedToOverlay` state the
+  app set. Cloud favorites are matched to web comps by exact id, then by
+  source-prefix-stripped key, then by environment + title, so app-saved
+  and web-saved favorites for the same comp merge instead of duplicating.
+  (5 Dec 2026: the local copy had drifted to a simpler sync that wrote a
+  different hex format and skipped the matching — it was replaced with
+  the repo HEAD version plus the login-stick fix above; the diff vs HEAD
+  is only the persistence / restoring-state additions.)
 - If `firebase-config.js` is still a placeholder, the sign-in button shows
   "Google sign-in isn't set up yet" — never a broken error.
 

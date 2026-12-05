@@ -17,10 +17,9 @@
 # It never changes the site code — only the data JSONs come from the repo.
 # Log: /root/tft-website/update.log (this file).
 #
-# *** APPROVAL NOTE: this script clones/pulls the GitHub repo
-# (https://github.com/JSGamingggg/Tactician-s-Forge). Do not run it, and do
-# not install the cron line, until Jordon has approved processing that repo
-# after the execution-risk check (see README.md). ***
+# *** APPROVAL: granted 5 Dec 2026 (Jordon: "Ensure the website updates
+# with the github being live sync"). Cron installed 5 Dec 2026; this script
+# clones/pulls https://github.com/JSGamingggg/Tactician-s-Forge. ***
 set -uo pipefail
 
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -32,6 +31,17 @@ FAIL_FILE="$SRC_DIR/last-failed-commit.txt"
 LOG="$SRC_DIR/update.log"
 
 log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [poll] $*" | tee -a "$LOG"; }
+
+# Single-instance lock (added 5 Dec 2026): a build takes ~80s and cron ticks
+# every 5 min, so a manual run can overlap a cron run. Two builds share
+# /root/tft.new and /root/tft and corrupt each other — on 5 Dec a racing
+# pair left /root/tft missing (one build's swap nested the other's live dir
+# inside /root/tft.old). flock -n skips the run if another is active.
+exec 9>"$SRC_DIR/poll.lock"
+if ! flock -n 9; then
+  log "another poller run in progress, skipping"
+  exit 0
+fi
 
 remote_head="$(git ls-remote "$REPO_URL" HEAD 2>/dev/null | cut -f1 || true)"
 if [ -z "$remote_head" ]; then

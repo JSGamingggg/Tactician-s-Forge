@@ -18,6 +18,7 @@
   var user = null;          // current Firebase user (null when signed out)
   var sdkLoading = null;    // in-flight SDK import promise
   var mergedForUid = null;  // uid we already merged cloud favorites for
+  var authResolved = false; // true once onAuthStateChanged has fired at least once
   var cloudDocIdByWebId = {}; // maps local web comp.id -> actual Firestore docId (handles app-created IDs)
 
   function toast(msg) { if (window.TFH && window.TFH.toast) window.TFH.toast(msg); }
@@ -82,12 +83,21 @@
       var db = (cfg.databaseId && cfg.databaseId !== "(default)")
         ? fsMod.getFirestore(app, cfg.databaseId) : fsMod.getFirestore(app);
       fb = { app: app, auth: auth, db: db, authMod: authMod, fsMod: fsMod };
+      /* Login must stick: persist the session in this browser explicitly
+         (browserLocalPersistence survives reloads and restarts) — set it
+         at boot and again before every sign-in, never rely on the SDK
+         default. If setting it fails, the default still applies. */
+      var persist = authMod.setPersistence
+        ? authMod.setPersistence(auth, authMod.browserLocalPersistence)
+        : Promise.resolve();
       // Complete a redirect sign-in if we just came back from Google.
-      return authMod.getRedirectResult(auth).catch(function () { return null; }).then(function () {
+      return persist.catch(function () { /* default still applies */ }).then(function () {
+        return authMod.getRedirectResult(auth).catch(function () { return null; });
+      }).then(function () {
         authMod.onAuthStateChanged(auth, onAuthChanged);
         return fb;
       });
-    }).catch(function (e) { sdkLoading = null; throw e; });
+    }).catch(function (e) { sdkLoading = null; authResolved = true; paintAuthBtn(); throw e; });
     return sdkLoading;
   }
 
@@ -95,6 +105,7 @@
   function onAuthChanged(u) {
     var was = user ? user.uid : null;
     user = u || null;
+    authResolved = true;
     paintAuthBtn();
     paintSyncCard();
     if (user && mergedForUid !== user.uid) {
@@ -117,9 +128,14 @@
     loadSdk().then(function () {
       var provider = new fb.authMod.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
+      var persist = fb.authMod.setPersistence
+        ? fb.authMod.setPersistence(fb.auth, fb.authMod.browserLocalPersistence)
+        : Promise.resolve();
       // Try popup first (reliable under modern third-party cookie blocking on
       // custom domains), falling back to redirect if popups are blocked.
-      return fb.authMod.signInWithPopup(fb.auth, provider).catch(function (err) {
+      return persist.catch(function () { /* default still applies */ }).then(function () {
+        return fb.authMod.signInWithPopup(fb.auth, provider);
+      }).catch(function (err) {
         var code = (err && err.code) || "";
         if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
           return null;
@@ -265,6 +281,14 @@
   function paintAuthBtn() {
     var b = document.getElementById("authBtn");
     if (!b) return;
+    if (!authResolved) {
+      /* Never flash signed-out while the SDK is still restoring the
+         session — show a restoring state until onAuthStateChanged fires. */
+      b.textContent = "↻";
+      b.classList.remove("on");
+      b.title = "Restoring session…";
+      return;
+    }
     if (user) {
       var label = (user.displayName || user.email || "?").trim().charAt(0).toUpperCase();
       b.textContent = label;

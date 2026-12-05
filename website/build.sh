@@ -45,8 +45,13 @@ log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [build] $*" | tee -a "$LOG"; }
 fail() { log "FAIL: $*"; exit 1; }
 
 log "starting (repo=$REPO_DIR live=$LIVE_DIR)"
-for f in index.html style.css app.js auth.js firebase-config.js localize_images.py fetch_comps.py validate_icons.py icon-192.png icon-512.png apple-touch-icon.png favicon.ico; do
+for f in index.html style.css app.js auth.js firebase-config.js localize_images.py fetch_comps.py fetch_patch_notes.py validate_icons.py icon-192.png icon-512.png apple-touch-icon.png favicon.ico; do
   [ -s "$SRC_DIR/$f" ] || fail "site source missing/empty: $SRC_DIR/$f"
+done
+# Homepage + Browse art (self-hosted, binary, NOT in git — synced with the
+# site source). The Browse banners are built by make_browse_banners.py.
+for f in assets/home/Ahri_0.jpg assets/home/Yone_0.jpg assets/home/Jinx_0.jpg assets/home/browse-items.jpg assets/home/browse-augments.jpg; do
+  [ -s "$SRC_DIR/$f" ] || fail "homepage/browse art missing/empty: $SRC_DIR/$f"
 done
 
 rm -rf "$STAGE"
@@ -69,6 +74,21 @@ if [ -s "$SRC_DIR/data/set19_comps.json" ]; then
   log "comps data staged"
 else
   fail "no comps json in local copy (fetch failed and no committed copy)"
+fi
+
+# --- patch notes: fetch Riot's official notes at build time, fall back
+#     to the committed copy (fetch_patch_notes.py keeps the previous
+#     entry when a fetch fails, so the file is never left empty) ---
+if python3 "$SRC_DIR/fetch_patch_notes.py" "$SRC_DIR" >>"$LOG" 2>&1; then
+  log "patch notes fetch OK"
+else
+  log "patch notes fetch failed — keeping committed patch_notes.json"
+fi
+if [ -s "$SRC_DIR/data/patch_notes.json" ]; then
+  cp "$SRC_DIR/data/patch_notes.json" "$STAGE/data/"
+  log "patch notes staged"
+else
+  log "no patch_notes.json — Patches page falls back to Riot links"
 fi
 
 # --- data: repo assets first, local copy as fallback ---
@@ -126,6 +146,19 @@ for comp in comps["live"] + comps["pbe"]:
     for h in comp["hex"]:
         assert 0 <= h["row"] <= 3 and 0 <= h["col"] <= 6, h
 print("comps OK: %d live, %d pbe" % (len(comps["live"]), len(comps["pbe"])))
+pn = os.path.join(stage, "data", "patch_notes.json")
+if os.path.exists(pn):
+    with open(pn, encoding="utf-8") as fh:
+        notes = json.load(fh)
+    assert isinstance(notes.get("patches"), dict), "patch notes patches not a dict"
+    assert "19.1" in notes["patches"], "patch notes missing 19.1"
+    blob = json.dumps(notes)
+    for _bad in ("<script", "<img", "javascript:", "onerror"):
+        assert _bad not in blob.lower(), "unsafe content in patch notes: %s" % _bad
+    print("patch notes OK: %s" % ", ".join(
+        "%s=%s" % (k, v.get("status")) for k, v in notes["patches"].items()))
+else:
+    print("patch notes absent (Patches page falls back to Riot links)")
 PYEOF
 then
   log "data validation OK"
@@ -163,3 +196,11 @@ rm -rf "$OLD"
 [ -d "$LIVE_DIR" ] && mv "$LIVE_DIR" "$OLD"
 mv "$STAGE" "$LIVE_DIR"
 log "deployed OK (previous version kept at $OLD)"
+
+# --- sync into the Caddy container: the container has no host /root mount,
+#     so the served copy at /srv/tft only changes via docker cp (see README
+#     "Hosting (VPS)"). Without this the poller would swap /root/tft and the
+#     live site would never change. A failed copy fails the build, so the
+#     commit is recorded as failed and the next commit re-syncs. ---
+docker cp "$LIVE_DIR/." caddy:/srv/tft/ || fail "docker cp into Caddy container failed"
+log "container sync OK (js-tft.co.uk now serves the new version)"

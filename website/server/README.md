@@ -86,8 +86,11 @@ RIOT_API_KEY=RGAPI-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
   `cp server/tft-player-api.service /etc/systemd/system/ &&
   systemctl daemon-reload && systemctl enable --now tft-player-api`).
   Runs `python3 /root/tft-website/server/player_api.py`, binds
-  `0.0.0.0:12776` (Caddy reaches it via `host.docker.internal`; the
-  port is not published by any container). `poll.sh` restarts it after
+  `0.0.0.0:12776` by default — but the deployed env file overrides
+  `PLAYER_API_HOST` to the docker bridge gateway (`172.17.0.1`, the
+  address Caddy reaches as `host.docker.internal`), so only Caddy can
+  reach it; the public internet and plain localhost cannot. The port is
+  not published by any container. `poll.sh` restarts it after
   every successful deploy so a pushed `server/` change takes effect.
 - **Caddy** (`/root/caddy/Caddyfile`, `js-tft.co.uk` block — reload with
   `docker exec caddy caddy reload --config /etc/caddy/Caddyfile

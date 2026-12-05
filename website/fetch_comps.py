@@ -368,9 +368,9 @@ def build_guide_comp(cat, guide):
         h["row"], h["col"] = placed
     slug = str(guide.get("compSlug") or guide.get("title") or "").strip()
     return {
-        "id": "tftacademy_live_" + re.sub(r"[^a-z0-9]+", "_", slug.lower()).strip("_"),
+        "id": "guide_live_" + re.sub(r"[^a-z0-9]+", "_", slug.lower()).strip("_"),
         "slug": slug,
-        "env": "live", "source": "academy", "sourceLabel": "TFTAcademy Guide",
+        "env": "live", "source": "guide", "sourceLabel": "Curated Guide",
         "title": guide.get("title") or slug,
         "metaTitle": guide.get("metaTitle") or "",
         "tier": tier,
@@ -570,10 +570,10 @@ def cluster_comp(cat, cid, obj, stats, env):
          "units": [h["unit"] for h in hexes], "tip": "Complete the final board and optimize carry positioning."},
     ]
     return {
-        "id": "metatft_%s_%s" % (env, re.sub(r"[^a-z0-9]+", "_", str(cid).lower())),
-        "slug": "metatft-%s-%s" % (env, cid),
-        "env": env, "source": "metatft",
-        "sourceLabel": "MetaTFT PBE Data" if env == "pbe" else "MetaTFT Live Data",
+        "id": "stats_%s_%s" % (env, re.sub(r"[^a-z0-9]+", "_", str(cid).lower())),
+        "slug": "stats-%s-%s" % (env, cid),
+        "env": env, "source": "stats",
+        "sourceLabel": "PBE Data" if env == "pbe" else "Live Data",
         "title": title, "metaTitle": "",
         "tier": tier, "playstyle": playstyle,
         "avgPlacement": avg, "top4Rate": top4, "winRate": win, "pickRate": pick,
@@ -633,8 +633,8 @@ def merge_live(guides, clusters):
         if best and matched:
             used_cluster_ids.add(best["id"])
             merged = dict(g)
-            merged["source"] = "hybrid"
-            merged["sourceLabel"] = "MetaTFT + TFTAcademy"
+            merged["source"] = "merged"
+            merged["sourceLabel"] = "Community Data"
             merged["avgPlacement"] = best["avgPlacement"]
             merged["top4Rate"] = best["top4Rate"]
             merged["winRate"] = best["winRate"]
@@ -928,19 +928,17 @@ def main():
         "set": 19,
         "setName": "Set 19: Prismatic Tour",
         "updatedAt": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "sources": {
-            "academy": "https://tftacademy.com/api/tierlist/comps?set=19",
-            "metatftLive": "https://api-hc.metatft.com/tft-comps-api/comps_data",
-            "metatftPbe": "https://api-hc.metatft.com/tft-comps-api/comps_data?queue=pbe",
-        },
         "live": live,
         "pbe": pbe,
     }
 
     # ---- validation: no stale-set traits, every unit/item/augment resolved
+    # ---- (and no third-party site names anywhere in the served data) ----
     blob = json.dumps(payload, ensure_ascii=False)
     for bad in ("Lunar", "lunar"):
         assert bad not in blob, "stale trait still present: %s" % bad
+    for bad in ("metatft", "tftacademy", "MetaTFT", "TFTAcademy"):
+        assert bad not in blob, "third-party site name in comps data: %s" % bad
     champ_ok, trait_ok, item_ok, aug_ok = build_icon_resolvers(d19)
     bad_icons = []
     for comp in live + pbe:

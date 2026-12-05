@@ -3,19 +3,15 @@
    against Riot's 19.1 notes and Data Dragon 16.23.1, whose tft-champion.json
    carries the same 94-champion Set 19 roster as the D19 file below).
    PBE: patch 19.2-PBE — the next patch on the Public Beta Environment.
-   NOTE: the Set 19 tier-list link is kept here in a comment only, for
-   future updates (never rendered on the site):
-   https://tftacademy.com/tierlist/comps/set19
    OLD SETS ARE REMOVED when a new set releases — like the APK, the site
    shows only the current live set (and the PBE set while one actually
    exists on PBE). Set 18 was dropped 5 Dec 2026.
    COMPS: data/set19_comps.json, built by fetch_comps.py from the same
-   sources the app uses — TFT Academy curated guides + MetaTFT stat
-   clusters, merged the same way (MetaTFT + TFTAcademy hybrids). LIVE
-   comps carry live stats; PBE comps carry PBE stats (same boards, PBE
-   games — that is what the MetaTFT PBE feed returns). Mobalytics PBE
-   guides are the app's other PBE source but its site blocks this server,
-   so PBE is MetaTFT clusters only for now.
+   sources the app uses — curated guides + ranked-game stat clusters,
+   merged the same way the app merges them. LIVE comps carry live stats;
+   PBE comps carry PBE stats (same boards, PBE games — that is what the
+   PBE feed returns). The app's other PBE guide source blocks this
+   server, so PBE is stat clusters only for now.
    STALE TRAITS: Set 18 traits are not in Set 19. Trait counts in
    fetch_comps.py are derived ONLY from the Set 19 catalog, so no stale
    set's traits can leak into comps — that was the bug in the app's
@@ -135,6 +131,16 @@ function champIcon19(name) {
   if (!_champByNorm) _champByNorm = byNorm(D19.championIcons);
   return _champByNorm[normKey(name)] || "";
 }
+/* Champion detail by display name — catalog keys use the catalog's
+   spelling ("KSante", "Dr Mundo") while comp data uses display names
+   ("K'Sante", "Dr. Mundo"), so fall back to a normalized match. */
+let _detailByNorm = null;
+function champDetails19(name) {
+  if (!D19 || !D19.championDetails) return null;
+  if (D19.championDetails[name]) return D19.championDetails[name];
+  if (!_detailByNorm) _detailByNorm = byNorm(D19.championDetails);
+  return _detailByNorm[normKey(name)] || null;
+}
 /* apiNames carry the set marker ("DA_18_Ornn",
    "DA_Elderwood18_Protector", "DA_Fiddlesticks18") and camelCase
    ("DA_DragonsClaw"). Display names must strip all of that. */
@@ -145,16 +151,23 @@ function apiNameToDisplay(apiName) {
   s = s.split(" ").map(w => w.replace(/^\d+/, "").replace(/\d+$/, "")).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
   return s || String(apiName);
 }
-/* face/thumb html: initials show through if the icon fails to load */
-function faceHtml(url, name, extraCls) {
-  return `<span class="face ${extraCls || ""}"><span class="init">${esc(initials(name))}</span>${url ? `<img src="${esc(url)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}</span>`;
+/* face/thumb html: initials show through if the icon fails to load.
+   Every face carries data-champ (and, on comp boards, data-champ-items
+   with that unit's items on that board) — the champion hover popup
+   (below) reads them. `items` is an array when the context knows the
+   unit's items (comp boards); omitted elsewhere, where the popup falls
+   back to the catalog's suggested items. */
+function faceHtml(url, name, extraCls, items) {
+  const itemsAttr = Array.isArray(items) ? ` data-champ-items="${esc(JSON.stringify(items))}"` : "";
+  return `<span class="face ${extraCls || ""}" data-champ="${esc(name)}"${itemsAttr}><span class="init">${esc(initials(name))}</span>${url ? `<img src="${esc(url)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}</span>`;
 }
 function thumbHtml(url, name) {
   return `<span class="thumb"><span class="init">${esc(initials(name))}</span>${url ? `<img src="${esc(url)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}</span>`;
 }
 /* 56px square face for comp-detail unit rows (was unstyled -> 1024px blow-up) */
-function ufaceHtml(url, name, costCls) {
-  return `<span class="uface ${costCls || ""}"><span class="init">${esc(initials(name))}</span>${url ? `<img src="${esc(url)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}</span>`;
+function ufaceHtml(url, name, costCls, items) {
+  const itemsAttr = Array.isArray(items) ? ` data-champ-items="${esc(JSON.stringify(items))}"` : "";
+  return `<span class="uface ${costCls || ""}" data-champ="${esc(name)}"${itemsAttr}><span class="init">${esc(initials(name))}</span>${url ? `<img src="${esc(url)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}</span>`;
 }
 
 const COST = { 1: "c1", 2: "c2", 3: "c3", 4: "c4", 5: "c5", 7: "c7" };
@@ -257,6 +270,117 @@ document.addEventListener("click", e => {
   } else fallbackCopy(c.teamPlannerCode, done, fail);
 });
 
+/* ---------- champion hover popup ----------
+   Every champion face carries data-champ (and, on comp boards,
+   data-champ-items with that unit's items on that board). Hovering a
+   face shows a small popup with the champion's icon, cost, traits and
+   items. Items come from the board when the face is on one (hex board,
+   early board, comp list, unit rows); everywhere else the popup shows
+   the catalog's suggested items for that champion — never invented.
+   On touch devices there is no hover, so the first tap pins the same
+   popup (tap again to follow the link, tap elsewhere or ✕ to close). */
+let _champPopEl = null, _champPopName = null, _champPopPinned = false, _champPopHideTimer = null;
+function champPopupHtml(name, contextItems, hasContextItems) {
+  const c = champDetails19(name);
+  /* Show the name the visitor just hovered (comp data uses display names
+     like "K'Sante"; the catalog stores "KSante") — the details lookup
+     above is what resolves the traits/cost/items. */
+  const displayName = name;
+  const cost = c && c.cost;
+  const traits = (c && c.traits) || [];
+  const items = hasContextItems ? (contextItems || []) : ((c && c.items) || []);
+  const itemsLabel = hasContextItems ? "Items on this board" : "Suggested items";
+  const iconUrl = champIcon19(displayName);
+  const traitsHtml = traits.length
+    ? traits.map(t => `<span class="item-chip">${thumbHtml(traitIcon19(t), t)}${esc(t)}</span>`).join("")
+    : `<span class="muted small">No traits in the data.</span>`;
+  const itemsHtml = items.length
+    ? items.map(n => `<span class="item-chip" title="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</span>`).join("")
+    : `<span class="muted small">${hasContextItems ? "No items on this board." : "No suggested items."}</span>`;
+  return `<button class="champ-pop-close" data-champpop-close aria-label="Close">✕</button>
+    <div class="champ-pop-head">
+      <span class="face${cost ? " c" + cost : ""}"><span class="init">${esc(initials(displayName))}</span>${iconUrl ? `<img src="${esc(iconUrl)}" alt="${esc(displayName)}">` : ""}</span>
+      <div><b>${esc(displayName)}</b>
+      <div class="tag-row" style="margin:4px 0 0">${cost ? costPill(cost) : ""}<span class="pill gold">Set 19</span></div></div>
+    </div>
+    <div class="champ-pop-label">Traits</div>
+    <div class="tag-row">${traitsHtml}</div>
+    <div class="champ-pop-label">${esc(itemsLabel)}</div>
+    <div class="tag-row">${itemsHtml}</div>`;
+}
+function champPopEl() {
+  if (!_champPopEl) {
+    _champPopEl = document.createElement("div");
+    _champPopEl.className = "champ-pop";
+    _champPopEl.id = "champPop";
+    document.body.appendChild(_champPopEl);
+  }
+  return _champPopEl;
+}
+function showChampPopup(anchor, name, pinned) {
+  const el = champPopEl();
+  let contextItems = null, hasContextItems = false;
+  if (anchor && anchor.dataset && anchor.dataset.champItems !== undefined) {
+    hasContextItems = true;
+    try { contextItems = JSON.parse(anchor.dataset.champItems); } catch (e) { contextItems = []; }
+  }
+  el.innerHTML = champPopupHtml(name, contextItems, hasContextItems);
+  el.style.display = "block";
+  _champPopName = name; _champPopPinned = !!pinned;
+  /* Position near the anchor, clamped to the viewport: below it when
+     there is room, above it otherwise, never off the left/right edge. */
+  const r = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: 8, top: 8, bottom: 8, right: 8, width: 0, height: 0 };
+  const pw = Math.min(280, window.innerWidth - 16);
+  el.style.width = pw + "px";
+  const ph = el.offsetHeight || 180;
+  let top = r.bottom + 8;
+  if (top + ph > window.innerHeight - 8) top = Math.max(8, r.top - ph - 8);
+  const left = Math.min(Math.max(8, r.left + r.width / 2 - pw / 2), window.innerWidth - pw - 8);
+  el.style.top = top + "px";
+  el.style.left = left + "px";
+}
+function hideChampPopup() {
+  if (_champPopEl) _champPopEl.style.display = "none";
+  _champPopName = null; _champPopPinned = false;
+  if (_champPopHideTimer) { clearTimeout(_champPopHideTimer); _champPopHideTimer = null; }
+}
+function cancelChampPopHide() { if (_champPopHideTimer) { clearTimeout(_champPopHideTimer); _champPopHideTimer = null; } }
+function scheduleChampPopHide() {
+  cancelChampPopHide();
+  _champPopHideTimer = setTimeout(() => { if (!_champPopPinned) hideChampPopup(); }, 180);
+}
+const _champPopTouch = (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) || ("ontouchstart" in window);
+document.addEventListener("mouseover", e => {
+  const t = e.target && e.target.closest ? e.target.closest("[data-champ]") : null;
+  if (t) {
+    cancelChampPopHide();
+    if (_champPopName !== t.dataset.champ) showChampPopup(t, t.dataset.champ, false);
+    return;
+  }
+  if (_champPopEl && _champPopEl.contains(e.target)) { cancelChampPopHide(); return; }
+  if (_champPopName) scheduleChampPopHide();
+});
+document.addEventListener("click", e => {
+  const closeBtn = e.target && e.target.closest ? e.target.closest("[data-champpop-close]") : null;
+  if (closeBtn) { hideChampPopup(); return; }
+  const t = e.target && e.target.closest ? e.target.closest("[data-champ]") : null;
+  if (!_champPopTouch) {
+    /* Desktop: hover owns the popup; a click elsewhere dismisses a pinned one. */
+    if (!t && _champPopEl && !_champPopEl.contains(e.target)) hideChampPopup();
+    return;
+  }
+  if (t) {
+    if (_champPopPinned && _champPopName === t.dataset.champ) return; /* 2nd tap: let the link work */
+    e.preventDefault(); e.stopPropagation();
+    showChampPopup(t, t.dataset.champ, true);
+    return;
+  }
+  if (_champPopEl && !_champPopEl.contains(e.target)) hideChampPopup();
+}, true);
+window.addEventListener("scroll", () => { if (_champPopName && !_champPopPinned) hideChampPopup(); }, { capture: true, passive: true });
+window.addEventListener("hashchange", hideChampPopup);
+document.addEventListener("keydown", e => { if (e.key === "Escape") hideChampPopup(); });
+
 /* ---------- SET 19 (LIVE) helpers ---------- */
 function d19Champs() { return Object.values((D19 && D19.championDetails) || {}); }
 function d19Traits() {
@@ -271,7 +395,7 @@ function renderMeta() {
   const heroChamps = d19Champs().sort((a, b) => (b.cost || 0) - (a.cost || 0) || a.name.localeCompare(b.name)).slice(0, 6);
   const heroFaces = heroChamps.map(c => {
     const url = champIcon19(c.name);
-    return `<span class="hero-face c${c.cost || 1}"><span class="init">${esc(initials(c.name))}</span>${url ? `<img src="${esc(url)}" alt="${esc(c.name)}" loading="lazy" onerror="this.remove()">` : ""}</span>`;
+    return `<span class="hero-face c${c.cost || 1}" data-champ="${esc(c.name)}"><span class="init">${esc(initials(c.name))}</span>${url ? `<img src="${esc(url)}" alt="${esc(c.name)}" loading="lazy" onerror="this.remove()">` : ""}</span>`;
   }).join("");
   const n19Items = (D19.items || []).length, n19Augs = (D19.augments || []).length;
   $("#view").innerHTML = `
@@ -506,7 +630,7 @@ function renderCompList() {
         <div class="comp-top"><b>${esc(c.title)}</b>${tierPill(c.tier)}</div>
         <div class="comp-meta">${esc(c.playstyle || "")} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")} · avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}%</div>
         <div class="comp-traits">${(c.traits || []).slice(0, 4).map(t => `<span class="pill">${esc(t)}</span>`).join("")}</div>
-        <div class="roster">${(c.hex || []).slice(0, 9).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[D19.championCosts && D19.championCosts[h.unit] || h.cost] || "c1")).join("")}</div>
+        <div class="roster">${(c.hex || []).slice(0, 9).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[D19.championCosts && D19.championCosts[h.unit] || h.cost] || "c1", h.items)).join("")}</div>
         <div class="comp-src">${isFav("comps", c.id) ? "★ Saved · " : ""}${esc(c.sourceLabel || "")}</div>
       </a>`).join("")}</div>`;
   }).join("");
@@ -516,12 +640,12 @@ function hexBoardHtml(comp) {
   (comp.hex || []).forEach(h => {
     if (h.row != null && h.col != null && h.row >= 0 && h.row < 4 && h.col >= 0 && h.col < 7) cells[h.row * 7 + h.col] = h;
   });
-  return `<div class="board">${cells.map(h => h ? `<div class="cell filled" title="${esc(h.unit)}${h.carry ? " — carry" : ""}">${faceHtml(champIcon19(h.unit), h.unit)}${h.stars >= 3 ? `<span class="hex-stars">★★★</span>` : ""}</div>` : `<div class="cell"></div>`).join("")}</div>`;
+  return `<div class="board">${cells.map(h => h ? `<div class="cell filled" title="${esc(h.unit)}${h.carry ? " — carry" : ""}">${faceHtml(champIcon19(h.unit), h.unit, undefined, h.items)}${h.stars >= 3 ? `<span class="hex-stars">★★★</span>` : ""}</div>` : `<div class="cell"></div>`).join("")}</div>`;
 }
 function unitRowHtml(h) {
   const cost = (D19.championCosts && D19.championCosts[h.unit]) || h.cost || 3;
   return `<div class="urow">
-    <a href="#/champ/${encodeURIComponent(h.unit)}">${ufaceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1")}</a>
+    <a href="#/champ/${encodeURIComponent(h.unit)}">${ufaceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items)}</a>
     <div class="ubody"><b><a href="#/champ/${encodeURIComponent(h.unit)}">${esc(h.unit)}</a>${h.carry ? ` <span class="pill gold">Carry</span>` : ""}${h.stars >= 3 ? ` <span class="pill">3★</span>` : ""}</b>
     <span>${cost} cost${(h.items || []).length ? " · " + esc(h.items.join(" · ")) : " · no items"}</span></div>
     <div class="uitems">${(h.items || []).map(n => `<span class="item-chip" title="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</span>`).join("")}</div>
@@ -560,7 +684,7 @@ function renderCompDetail(id) {
         <h2>Level guide &amp; transitions</h2>
         ${stageHtml || `<p class="muted">No level guide in the source data.</p>`}
         <h2>Early board</h2>
-        <div class="roster">${(c.early || []).map(u => faceHtml(champIcon19(u.unit), u.unit, COST[(D19.championCosts && D19.championCosts[u.unit]) || 3] || "c1")).join("") || `<span class="muted">—</span>`}</div>
+        <div class="roster">${(c.early || []).map(u => faceHtml(champIcon19(u.unit), u.unit, COST[(D19.championCosts && D19.championCosts[u.unit]) || 3] || "c1", u.items)).join("") || `<span class="muted">—</span>`}</div>
         ${(c.early || []).some(u => (u.items || []).length) ? `<p class="muted small" style="margin-top:6px">${(c.early || []).filter(u => (u.items || []).length).map(u => esc(u.unit) + ": " + esc(u.items.join(", "))).join(" · ")}</p>` : ""}
         ${c.levelUps && c.levelUps.length ? `<h2>Level-up units</h2><div class="roster">${c.levelUps.map(u => faceHtml(champIcon19(u), u, COST[(D19.championCosts && D19.championCosts[u]) || 3] || "c1")).join("")}</div>` : ""}
         ${(c.augments || []).length ? `<h2>Augments</h2><div class="tag-row">${c.augments.map(n => `<a class="item-chip" href="#/aug/${encodeURIComponent(n)}">${thumbHtml(augIcon19(n), n)}${esc(n)}</a>`).join("")}</div>` : ""}

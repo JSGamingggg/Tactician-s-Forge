@@ -232,6 +232,21 @@ nav.bottomnav{position:fixed; left:0; right:0; bottom:0; z-index:40; background:
 .stage{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:10px}
 .stage-head{display:flex; justify-content:space-between; gap:8px; align-items:baseline; margin-bottom:8px}
 
+/* Champion hover popup — small card near the hovered/tapped champion,
+   dark navy + gold/teal like the rest of the site. */
+.champ-pop{position:fixed; z-index:90; display:none; width:280px; max-width:calc(100vw - 16px); background:var(--card2); border:1px solid var(--gold); border-radius:14px; padding:12px 14px; box-shadow:0 12px 32px rgba(0,0,0,.6)}
+.champ-pop-close{position:absolute; top:6px; right:8px; font-size:16px; color:var(--muted); padding:4px 6px}
+.champ-pop-head{display:flex; gap:10px; align-items:center; margin-bottom:4px}
+.champ-pop-head .face{width:48px; height:48px; border-radius:10px; border:2px solid var(--cost1); flex:none}
+.champ-pop-head .face .init{font-size:18px}
+.champ-pop-head .face.c1{border-color:var(--cost1)} .champ-pop-head .face.c2{border-color:var(--cost2)}
+.champ-pop-head .face.c3{border-color:var(--cost3)} .champ-pop-head .face.c4{border-color:var(--cost4)}
+.champ-pop-head .face.c5{border-color:var(--cost5)} .champ-pop-head .face.c7{border-color:var(--cost7)}
+.champ-pop-head b{font-size:16px}
+.champ-pop-label{font-size:11px; letter-spacing:.8px; text-transform:uppercase; color:var(--muted); font-weight:700; margin:8px 0 2px}
+.champ-pop .tag-row{margin:4px 0}
+.champ-pop .item-chip{font-size:12px}
+
 @media (min-width:640px){ .grid{grid-template-columns:repeat(6,1fr)} }
 @media (min-width:900px){
   .comp-grid{grid-template-columns:1fr 1fr}

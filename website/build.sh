@@ -56,7 +56,7 @@ cp "$SRC_DIR/index.html" "$SRC_DIR/style.css" "$SRC_DIR/app.js" "$SRC_DIR/auth.j
    "$SRC_DIR/icon-192.png" "$SRC_DIR/icon-512.png" "$SRC_DIR/apple-touch-icon.png" "$SRC_DIR/favicon.ico" "$STAGE/"
 
 # --- comps: re-fetch live data, fall back to the committed copy ---
-# fetch_comps.py pulls TFT Academy guides + MetaTFT LIVE/PBE clusters and
+# fetch_comps.py pulls curated guides + live/PBE stat clusters and
 # merges them the way the app does. If the fetch fails (APIs down), the
 # build keeps the last committed set19_comps.json instead of breaking.
 if python3 "$SRC_DIR/fetch_comps.py" "$SRC_DIR" >>"$LOG" 2>&1; then
@@ -83,6 +83,20 @@ else
   fail "no data json in repo assets or local copy"
 fi
 
+# --- scrub: the catalog carries a sourceUrl naming a third-party site,
+#     which the site never renders — drop it from the staged copy so the
+#     served data never names it (whichever copy the data came from) ---
+python3 - "$STAGE/data/set19_pbe_catalog_preload.json" <<'PYEOF'
+import json, sys
+p = sys.argv[1]
+with open(p, encoding="utf-8") as fh:
+    d = json.load(fh)
+d.pop("sourceUrl", None)
+with open(p, "w", encoding="utf-8") as fh:
+    json.dump(d, fh, ensure_ascii=False)
+print("catalog scrubbed (sourceUrl removed)")
+PYEOF
+
 # --- validation (any failure aborts before the live dir is touched) ---
 if python3 - "$STAGE" <<'PYEOF'
 import json, sys, os
@@ -94,6 +108,7 @@ assert d19, "set19 parsed to an empty value"
 assert len(d19.get("championDetails", {})) >= 50, "set19 champions suspiciously few"
 assert len(d19.get("items", [])) >= 50, "set19 items suspiciously few"
 assert len(d19.get("augments", [])) >= 50, "set19 augments suspiciously few"
+assert "sourceUrl" not in d19, "sourceUrl still in staged catalog"
 print("data OK: %d champions, %d items, %d augments" % (
     len(d19["championDetails"]), len(d19["items"]), len(d19["augments"])))
 c = os.path.join(stage, "data", "set19_comps.json")
@@ -103,6 +118,9 @@ assert comps.get("set") == 19, "comps set != 19"
 assert len(comps.get("live", [])) >= 10, "too few LIVE comps"
 assert len(comps.get("pbe", [])) >= 10, "too few PBE comps"
 assert "lunar" not in json.dumps(comps).lower(), "stale Lunar trait in comps"
+for _bad in ("metatft", "tftacademy"):
+    assert _bad not in json.dumps(comps).lower(), "third-party site name in comps: %s" % _bad
+    assert _bad not in json.dumps(d19).lower(), "third-party site name in catalog: %s" % _bad
 for comp in comps["live"] + comps["pbe"]:
     assert comp["tier"] in "SABCX" and len(comp["hex"]) >= 3, comp.get("id")
     for h in comp["hex"]:

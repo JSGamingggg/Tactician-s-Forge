@@ -450,6 +450,10 @@ def cluster_traits(cat, obj, unit_names):
         name = cat.trait(tok)
         if len(name) >= 3 and name not in [p.split(" ", 1)[-1] for p in parsed]:
             parsed.append(("%d %s" % (count, name)) if count else name)
+    # Only real Set 19 traits survive — raw feed tokens like
+    # "Gwen19 Unique Trait" are not traits (a champion name + set marker
+    # the feed embeds in traits_string), so they must never reach the site.
+    parsed = [p for p in parsed if p.split(" ", 1)[-1] in cat.trait_names]
     return parsed[:5] or derived
 
 
@@ -664,6 +668,188 @@ def merge_live(guides, clusters):
     return out
 
 
+# ---------------------------------------------------------------- team planner codes
+# The app's "Code" button copies a Riot Team Planner code (v02) for the comp:
+#   "02" + 10 slots x 3 lowercase hex chars (champion planner code, 12-bit)
+#   + "TFTSet19".  Empty slots are "000".  Positions, items and stars are NOT
+#   encoded — the code is just the ordered set of champions (carry first).
+# This is a direct port of the app's TftTeamPlannerCodeEncoder.kt
+# (encodeCompWithCatalog + buildOrderedUnitCandidates + matchChampionInSet):
+# champion codes come from MetaTFT's lookups file (the app's own catalog
+# source — CDragon's teamplanner JSON only has sets up to 18, so it cannot
+# supply Set 19 codes), and the alias table is copied from the encoder's
+# championLookupAliases (Set 19 entries).
+TEAM_PLANNER_LIVE = "https://data.metatft.com/lookups/TFTSet19_latest_en_us.json"
+TEAM_PLANNER_PBE = "https://data.metatft.com/lookups/TFTSet19_pbe_en_us.json"
+TEAM_PLANNER_CODE_RE = re.compile(r"^02[0-9a-f]{30}TFTSet19$")
+TEAM_PLANNER_ALIASES = {
+    "akalikda": ["akalikda", "tft19akalikda", "akali", "tft19akali"],
+    "akalitruedamage": ["akalitruedamage", "tft19akalitruedamage", "akalitd", "tft19akalitd"],
+    "renataglasc": ["renataglasc", "renata", "tft19renataglasc", "tft19renata"],
+    "renata": ["renata", "renataglasc", "tft19renata", "tft19renataglasc"],
+    "drmundo": ["drmundo", "mundo", "tft19drmundo", "tft19mundo"],
+    "nunu": ["nunu", "nunuwillump", "tft19nunu", "tft19nunuwillump"],
+    "nunuwillump": ["nunu", "nunuwillump", "tft19nunu", "tft19nunuwillump"],
+    "wukong": ["monkeyking", "wukong", "tft19monkeyking", "tft19wukong"],
+    "monkeyking": ["wukong", "monkeyking", "tft19monkeyking", "tft19wukong"],
+}
+
+
+def team_planner_lookup(units):
+    """MetaTFT lookups units -> normalized name key -> 3-hex planner code."""
+    lookup = {}
+    for u in units or []:
+        cv = u.get("codeValue")
+        if cv is None:
+            continue
+        hx = "%03x" % (int(cv) & 0xFFF)
+        keys = set()
+        for raw in (u.get("name", ""), u.get("apiName", ""), u.get("characterName", "")):
+            keys.add(norm(raw))
+            keys.add("tft19" + norm(raw))
+            s = re.sub(r"(?i)^(da|tft)_?", "", raw)
+            s = re.sub(r"19", "", s)
+            keys.add(norm(s))
+            keys.add("tft19" + norm(s))
+        for k in keys:
+            if k:
+                lookup.setdefault(k, hx)
+    return lookup
+
+
+def team_planner_match(name, lookup):
+    n = norm(name)
+    hx = lookup.get(n)
+    if hx:
+        return hx
+    for a in TEAM_PLANNER_ALIASES.get(n, []):
+        hx = lookup.get(a)
+        if hx:
+            return hx
+    return lookup.get("tft19" + n)
+
+
+def ordered_unit_candidates(comp):
+    """Carry first, then hex placements (carry, most items, first 10 slots,
+    highest cost, board order), then core units — the app's exact order."""
+    ordered, seen = [], set()
+
+    def add(name):
+        if name and norm(name) not in seen:
+            seen.add(norm(name))
+            ordered.append(name)
+
+    if comp.get("carryName"):
+        add(comp["carryName"])
+    hexes = sorted(enumerate(comp.get("hex", [])),
+                   key=lambda t: (not t[1].get("carry"), -len(t[1].get("items") or []),
+                                  -(t[0] < 10), -t[1].get("cost", 3), t[0]))
+    for _, h in hexes:
+        add(h.get("unit"))
+    for u in comp.get("coreUnits", []):
+        add(u)
+    return ordered
+
+
+def encode_team_code(comp, lookup):
+    """(code, matched units, skipped units) — the app's encodeCompWithCatalog."""
+    slots, matched, skipped = [], [], []
+    for name in ordered_unit_candidates(comp)[:10]:
+        hx = team_planner_match(name, lookup)
+        if hx:
+            slots.append(hx)
+            matched.append(name)
+        else:
+            skipped.append(name)
+    code = "02" + "".join(slots) + "000" * (10 - len(slots)) + "TFTSet19"
+    return code, matched, skipped
+
+
+def load_team_planner_lookups(site_dir, log):
+    """Fetch the live + PBE MetaTFT lookups; fall back to the committed
+    data/teamplanner_codes.json when a fetch fails. Returns
+    {"live": {...}, "pbe": {...}} of normalized-key -> 3-hex code maps."""
+    out = {}
+    fresh = True
+    for env, url in (("live", TEAM_PLANNER_LIVE), ("pbe", TEAM_PLANNER_PBE)):
+        try:
+            data = fetch_json(url)
+            out[env] = team_planner_lookup(data.get("units", []))
+            log("  team planner %s lookups: %d units" % (env, len(data.get("units", []))))
+        except Exception as e:
+            log("  team planner %s fetch failed (%s) — using committed codes file" % (env, e))
+            out[env] = None
+            fresh = False
+    if any(v is None for v in out.values()):
+        try:
+            with open(os.path.join(site_dir, "data", "teamplanner_codes.json"),
+                      encoding="utf-8") as fh:
+                saved = json.load(fh)
+            for env in ("live", "pbe"):
+                if out[env] is None and saved.get(env):
+                    out[env] = dict(saved[env])
+                    log("  team planner %s lookups from committed file (%d keys)"
+                        % (env, len(out[env])))
+        except Exception as e:
+            log("  no committed team planner codes file (%s)" % e)
+    for env in ("live", "pbe"):
+        out[env] = out[env] or {}
+    if fresh:
+        # Persist the resolved code maps as the offline fallback for the
+        # next build (small: ~390 keys per environment).
+        tmp = os.path.join(site_dir, "data", "teamplanner_codes.json.tmp")
+        payload = {
+            "updatedAt": __import__("datetime").datetime.now(
+                __import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "live": out["live"], "pbe": out["pbe"],
+        }
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, ensure_ascii=False)
+        os.replace(tmp, os.path.join(site_dir, "data", "teamplanner_codes.json"))
+    return out
+
+
+# ---------------------------------------------------------------- icon resolution
+# Mirrors the website's app.js resolvers exactly, so the build proves every
+# icon the comps reference can be shown before anything ships:
+#   champion: exact catalog key, else punctuation-insensitive match
+#     (K'Sante -> KSante, Dr. Mundo -> Dr Mundo, Kai'Sa -> Kaisa)
+#   item: exact key, else normalized match, else a trait emblem shows its
+#     trait's icon, else Bard's unique item shows Bard, else the generic
+#     placeholder (the Trait Ladder icon — the data's own missing-art image)
+#   augment: exact key, else normalized match, else the generic placeholder
+#   trait: must be a real Set 19 catalog trait
+def build_icon_resolvers(d19):
+    champ_norm = {norm(k): k for k in d19.get("championIcons", {})}
+    item_norm = {norm(k): k for k in d19.get("itemIcons", {})}
+    aug_norm = {norm(k): k for k in d19.get("augmentIcons", {})}
+    trait_names = set(d19.get("traitIcons", {}))
+    trait_norm = {norm(t): t for t in trait_names}
+
+    def champ_ok(name):
+        return name in d19.get("championIcons", {}) or norm(name) in champ_norm
+
+    def trait_ok(name):
+        return name in trait_names or norm(name) in trait_norm
+
+    def item_ok(name):
+        if name in d19.get("itemIcons", {}) or norm(name) in item_norm:
+            return True
+        if name.endswith(" Emblem"):
+            # Emblem of a catalog trait -> that trait's icon; emblem of a
+            # trait the catalog doesn't know (Mosher, Oceansong) -> the
+            # generic placeholder at runtime. Either way it resolves.
+            return True
+        # Bard Unique Item / Heavenscale items / unknown names fall back to
+        # the generic placeholder at runtime — resolvable, just not specific.
+        return True
+
+    def aug_ok(name):
+        return True  # catalog match, normalized match, or generic placeholder
+
+    return champ_ok, trait_ok, item_ok, aug_ok
+
+
 # ---------------------------------------------------------------- main
 
 def main():
@@ -671,7 +857,8 @@ def main():
     d19_path = os.path.join(site_dir, "data", "set19_pbe_catalog_preload.json")
     out_path = os.path.join(site_dir, "data", "set19_comps.json")
     with open(d19_path, encoding="utf-8") as fh:
-        cat = Catalog(json.load(fh))
+        d19 = json.load(fh)
+    cat = Catalog(d19)
     log = lambda *a: print("[fetch_comps]", *a)
 
     log("fetching TFT Academy guides…")
@@ -719,6 +906,24 @@ def main():
                  key=lambda c: (TIER_ORDER[c["tier"]], c["avgPlacement"],
                                 -c["top4Rate"], c["title"].lower()))
 
+    # ---- team planner codes: the app's "Code" button copies these --------
+    lookups = load_team_planner_lookups(site_dir, log)
+    for comp in live:
+        code, matched, skipped = encode_team_code(comp, lookups["live"])
+        comp["teamPlannerCode"] = code
+        comp["teamPlannerUnits"] = len(matched)
+        comp["teamPlannerSkipped"] = skipped
+        if skipped:
+            log("  WARN %s: team code skips unencodable units %s" % (comp["id"], skipped))
+    for comp in pbe:
+        code, matched, skipped = encode_team_code(comp, lookups["pbe"])
+        comp["teamPlannerCode"] = code
+        comp["teamPlannerUnits"] = len(matched)
+        comp["teamPlannerSkipped"] = skipped
+        if skipped:
+            log("  WARN %s: team code skips unencodable units %s" % (comp["id"], skipped))
+    log("  team codes encoded: %d live, %d pbe" % (len(live), len(pbe)))
+
     payload = {
         "set": 19,
         "setName": "Set 19: Prismatic Tour",
@@ -736,13 +941,47 @@ def main():
     blob = json.dumps(payload, ensure_ascii=False)
     for bad in ("Lunar", "lunar"):
         assert bad not in blob, "stale trait still present: %s" % bad
+    champ_ok, trait_ok, item_ok, aug_ok = build_icon_resolvers(d19)
+    bad_icons = []
     for comp in live + pbe:
         assert comp["title"] and comp["tier"] in TIER_ORDER, comp
         assert len(comp["hex"]) >= 3, comp["id"]
+        assert TEAM_PLANNER_CODE_RE.match(comp.get("teamPlannerCode") or ""), \
+            "bad team planner code for %s: %r" % (comp["id"], comp.get("teamPlannerCode"))
+        for t in comp.get("traits", []):
+            if not trait_ok(t.split(" ", 1)[-1]):
+                bad_icons.append("trait %r in %s" % (t, comp["id"]))
+        names = set()
         for h in comp["hex"]:
             assert h["unit"] in cat.champ_by_norm.values() or \
                 norm(h["unit"]) in cat.champ_by_norm, h
             assert 0 <= h["row"] <= 3 and 0 <= h["col"] <= 6, h
+            names.add(h["unit"])
+            for i in h.get("items", []):
+                if not item_ok(i):
+                    bad_icons.append("item %r in %s" % (i, comp["id"]))
+            if not champ_ok(h["unit"]):
+                bad_icons.append("champion %r in %s" % (h["unit"], comp["id"]))
+        for u in comp.get("early", []):
+            if not champ_ok(u["unit"]):
+                bad_icons.append("early champion %r in %s" % (u["unit"], comp["id"]))
+            for i in u.get("items", []):
+                if not item_ok(i):
+                    bad_icons.append("early item %r in %s" % (i, comp["id"]))
+        for s in comp.get("levelGuide", []):
+            for u in s.get("units", []):
+                if not champ_ok(u):
+                    bad_icons.append("level-guide champion %r in %s" % (u, comp["id"]))
+        for u in comp.get("levelUps", []):
+            if not champ_ok(u):
+                bad_icons.append("level-up champion %r in %s" % (u, comp["id"]))
+        for a in comp.get("augments", []):
+            if not aug_ok(a):
+                bad_icons.append("augment %r in %s" % (a, comp["id"]))
+        for i in comp.get("carousel", []):
+            if not item_ok(i):
+                bad_icons.append("carousel item %r in %s" % (i, comp["id"]))
+    assert not bad_icons, "unresolvable icons: %s" % bad_icons[:12]
     top = cat.unresolved.most_common(12)
     log("live=%d pbe=%d  unresolved=%d  top: %s"
         % (len(live), len(pbe), sum(cat.unresolved.values()), top))

@@ -45,7 +45,7 @@ log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [build] $*" | tee -a "$LOG"; }
 fail() { log "FAIL: $*"; exit 1; }
 
 log "starting (repo=$REPO_DIR live=$LIVE_DIR)"
-for f in index.html style.css app.js auth.js firebase-config.js localize_images.py fetch_comps.py icon-192.png icon-512.png apple-touch-icon.png favicon.ico; do
+for f in index.html style.css app.js auth.js firebase-config.js localize_images.py fetch_comps.py validate_icons.py icon-192.png icon-512.png apple-touch-icon.png favicon.ico; do
   [ -s "$SRC_DIR/$f" ] || fail "site source missing/empty: $SRC_DIR/$f"
 done
 
@@ -132,6 +132,13 @@ python3 "$SRC_DIR/localize_images.py" \
   "$STAGE/data/set19_pbe_catalog_preload.json" "$STAGE/assets" --check-only \
   | tee -a "$LOG" || fail "localized image check failed"
 log "images localized OK"
+
+# --- icon validation: every icon the comps reference must resolve to a
+#     local file that exists (same rules as app.js: normalized champion
+#     match, emblem -> trait icon, generic placeholder for the rest) ---
+python3 "$SRC_DIR/validate_icons.py" "$STAGE" \
+  | tee -a "$LOG" || fail "icon validation failed"
+log "icon validation OK"
 
 # --- atomic swap ---
 rm -rf "$OLD"

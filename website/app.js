@@ -71,9 +71,39 @@ function compById(id) {
   const all = ((COMPS && COMPS.live) || []).concat((COMPS && COMPS.pbe) || []);
   return all.find(c => c.id === id) || null;
 }
-function itemIcon19(name) { return (D19 && D19.itemIcons && D19.itemIcons[name]) || ""; }
-function augIcon19(name) { return (D19 && D19.augmentIcons && D19.augmentIcons[name]) || ""; }
-function traitIcon19(name) { return (D19 && D19.traitIcons && D19.traitIcons[name]) || ""; }
+function normKey(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
+function byNorm(map) { const o = {}; for (const k in map) o[normKey(k)] = map[k]; return o; }
+let _champByNorm = null, _itemByNorm = null, _augByNorm = null, _traitByNorm = null;
+/* The data's own missing-art image (Trait Ladder icon) — the fallback for
+   any name with no specific icon, so nothing ever renders blank. */
+function genericIcon() { return (D19 && D19.augmentIcons && D19.augmentIcons["Trait Ladder"]) || ""; }
+function itemIcon19(name) {
+  if (!D19 || !D19.itemIcons) return "";
+  if (D19.itemIcons[name]) return D19.itemIcons[name];
+  if (!_itemByNorm) _itemByNorm = byNorm(D19.itemIcons);
+  const byN = _itemByNorm[normKey(name)];
+  if (byN) return byN;
+  /* Trait emblems have no item art — show the trait's own icon. */
+  if (name && name.endsWith(" Emblem")) {
+    const t = traitIcon19(name.slice(0, -" Emblem".length));
+    if (t) return t;
+  }
+  /* Bard's unique item has no item art — show Bard. */
+  if (name === "Bard Unique Item") return champIcon19("Bard");
+  return genericIcon();
+}
+function augIcon19(name) {
+  if (!D19 || !D19.augmentIcons) return "";
+  if (D19.augmentIcons[name]) return D19.augmentIcons[name];
+  if (!_augByNorm) _augByNorm = byNorm(D19.augmentIcons);
+  return _augByNorm[normKey(name)] || genericIcon();
+}
+function traitIcon19(name) {
+  if (!D19 || !D19.traitIcons) return "";
+  if (D19.traitIcons[name]) return D19.traitIcons[name];
+  if (!_traitByNorm) _traitByNorm = byNorm(D19.traitIcons);
+  return _traitByNorm[normKey(name)] || "";
+}
 
 /* ---------- favorites (localStorage only, v2) ---------- */
 const FAV_KEY = "tfh-favs-v1";
@@ -96,7 +126,15 @@ function toast(msg) {
 }
 
 /* ---------- icon resolvers (URLs come from the data file) ---------- */
-function champIcon19(name) { return (D19 && D19.championIcons && D19.championIcons[name]) || ""; }
+/* Champion icon keys use the catalog's spelling ("KSante", "Dr Mundo",
+   "Kaisa") while comp data uses display names ("K'Sante", "Dr. Mundo",
+   "Kai'Sa") — so lookups fall back to a punctuation-insensitive match. */
+function champIcon19(name) {
+  if (!D19 || !D19.championIcons) return "";
+  if (D19.championIcons[name]) return D19.championIcons[name];
+  if (!_champByNorm) _champByNorm = byNorm(D19.championIcons);
+  return _champByNorm[normKey(name)] || "";
+}
 /* apiNames carry the set marker ("DA_18_Ornn",
    "DA_Elderwood18_Protector", "DA_Fiddlesticks18") and camelCase
    ("DA_DragonsClaw"). Display names must strip all of that. */
@@ -190,6 +228,33 @@ document.addEventListener("click", e => {
   toast(isFav(kind, decodeURIComponent(id)) ? "Saved to favorites" : "Removed from favorites");
   if (window.TFHAuth) window.TFHAuth.onLocalFavChange(kind, decodeURIComponent(id));
   route();
+});
+
+/* ---------- copy Team Planner code (same code as the app's Code button) ---------- */
+function fallbackCopy(text, done, fail) {
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    ok ? done() : fail();
+  } catch (e) { fail(); }
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-copycode]");
+  if (!b) return;
+  const c = compById(decodeURIComponent(b.dataset.copycode));
+  if (!c || !c.teamPlannerCode) { toast("No Team Planner code for this comp yet."); return; }
+  const envLabel = c.env === "pbe" ? "PBE" : "LIVE";
+  const units = c.teamPlannerUnits || (c.hex || []).length;
+  const skipped = (c.teamPlannerSkipped || []).length
+    ? " • Skipped: " + c.teamPlannerSkipped.join(", ") : "";
+  const done = () => toast(`Copied ${envLabel} (TFTSet19) code • ${units} units${skipped} • Paste in TFT`);
+  const fail = () => toast("Copy failed — your browser blocked it.");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(c.teamPlannerCode).then(done, () => fallbackCopy(c.teamPlannerCode, done, fail));
+  } else fallbackCopy(c.teamPlannerCode, done, fail);
 });
 
 /* ---------- SET 19 (LIVE) helpers ---------- */
@@ -474,7 +539,7 @@ function renderCompDetail(id) {
     </div>`).join("");
   $("#view").innerHTML = `
   <section>
-    <p><a href="#/comps">← All comps</a></p>
+    <p><a href="#/comps">← All comps</a>${c.teamPlannerCode ? ` <button class="btn teal-o" data-copycode="${esc(c.id)}">⧉ Code</button>` : ""}</p>
     <h1>${esc(c.title)}</h1>
     <p class="sub">${esc(c.metaTitle || "")}</p>
     <div class="tag-row">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE · " + PBE_PATCH : "LIVE · " + LIVE_PATCH)}</span><span class="pill">${esc(c.playstyle || "")}</span>${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>

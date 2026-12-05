@@ -426,10 +426,15 @@ New pages (all hash routes, all in `app.js`):
   copies owned/out of pool — from the game's shop odds and pool sizes),
   item builder (pick 2 components → item + best holders from the catalog's
   suggested items), "what do I build with what I have". Only Set 19 items.
-- **Player lookup (`#/player`):** search UI shell only — **BLOCKED, no Riot
-  API key.** No lookup is attempted and no player data is shown; searches
-  are saved locally as IDs. When a key exists, the same form returns
-  rank/LP, recent placements, comps played, augments taken.
+- **Player lookup (`#/player`):** live since 5 Dec 2026 via the server
+  backend in `server/` (see "Player lookup backend" below). Search a Riot
+  ID + region → rank/LP, last 20 ranked Set 19 placements, comps played
+  and augments taken, rendered with the Set 19 catalog's own icons. **It
+  only returns real data once a Riot API key is added to the server**
+  (no key yet — the page shows its "needs a Riot API key" notice until
+  then, and searches are saved locally as IDs). No key ever reaches the
+  browser; the backend caches aggressively and answers 503
+  `not_configured` / `rate_limited` cleanly.
 - **Patch diffs + movers (on `#/patches`):** 19.1 + 19.1b buff/nerf list with
   before → after numbers (from Riot's own notes), trend movers since the
   last update, and a PBE-vs-LIVE diff table computed from the comp data.

@@ -1128,7 +1128,7 @@ function renderCompDetail(id) {
   const carries = (c.hex || []).filter(h => h.carry);
   $("#view").innerHTML = `
   <section>
-    <p><a href="#/comps">← All comps</a>${c.teamPlannerCode ? ` <button class="btn teal-o" data-copycode="${esc(c.id)}">⧉ Code</button>` : ""} <button class="btn ${favd ? "gold" : "ghost"}" data-fav="comps:${esc(c.id)}">${favd ? "★ Saved" : "☆ Save comp"}</button></p>
+    <p class="comp-actions"><a href="#/comps">← All comps</a>${c.teamPlannerCode ? ` <button class="btn teal-o" data-copycode="${esc(c.id)}">⧉ Code</button>` : ""} <button class="btn ${favd ? "gold" : "ghost"}" data-fav="comps:${esc(c.id)}">${favd ? "★ Saved" : "☆ Save comp"}</button></p>
     <h1>${esc(c.title)}</h1>
     <p class="sub">${esc(c.metaTitle || "")}</p>
     <div class="tag-row">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE · " + PBE_PATCH : "LIVE · " + LIVE_PATCH)}</span><span class="pill">${esc(c.playstyle || "")}</span>${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
@@ -1404,7 +1404,7 @@ const GUIDE_HUB_CARDS = [
   { id: "collab", icon: "🎵", title: "Collab explainer", desc: "The trait that lands on a different set of champions every game — what it does and how it ties to Sona.", pane: true, route: "#/collab" },
   { id: "tools", icon: "🎲", title: "Roll calculator & item builder", desc: "Your odds of hitting a unit for the gold you have, what two components build, and what to build with what you have.", pane: true, route: "#/tools" },
   { id: "patches", icon: "🩹", title: "Patch diffs & movers", desc: "What changed in 19.1 with before → after numbers, which comps rose and fell, and LIVE vs PBE.", pane: false, href: "#/patches" },
-  { id: "player", icon: "🔍", title: "Player lookup", desc: "Search a Riot ID for rank, recent placements and comps played — needs a Riot API key (see the page).", pane: false, href: "#/player" }
+  { id: "player", icon: "🔍", title: "Player lookup", desc: "Search a Riot ID for rank, recent placements and comps played.", pane: false, href: "#/player" }
 ];
 function renderGuides(root) {
   const inPane = !!root;
@@ -1735,26 +1735,146 @@ function renderTools(root) {
 }
 
 /* ---------- PLAYER LOOKUP (Riot ID) ----------
-   BLOCKED on a Riot API key: there is no key on the site, so no lookup is
-   attempted and no player data is shown. The shell below is the real flow
-   — search, save the ID locally, and the moment a key exists the same
-   form calls the Riot endpoints for rank/LP, recent placements, comps
-   played and augments taken. Nothing here is faked. */
+   Live lookups go through our own server backend (server/player_api.py),
+   which calls the official Riot API with a server-side key and caches
+   aggressively — the key never reaches the browser. When no key is
+   configured on the server the backend answers 503 not_configured and
+   this page shows the notice below instead of any player data. Nothing
+   here is faked: no rank, placements or comps are shown unless the
+   backend returned them. */
 const PLAYER_KEY = "tfh-player-searches-v1";
+const PLAYER_REGIONS = ["EUW", "EUNE", "NA", "BR", "LAN", "LAS", "KR", "JP", "OCE", "TR", "RU", "PH", "SG", "TH", "TW", "VN", "ME"];
 function playerSearches() {
   try { return JSON.parse(localStorage.getItem(PLAYER_KEY) || "[]"); } catch (e) { return []; }
 }
-function renderPlayer() {
+/* Riot match data uses API names ("TFT19_Augment_BuriedTreasures",
+   "TFT_Item_InfinityEdge", "TFT19_Jinx") — prettify them, then prefer
+   the catalog's exact display spelling when it matches. */
+function riotDisplay(apiName) {
+  let s = String(apiName || "").replace(/^(TFT\d*|DA|Set\d+)_/, "");
+  s = s.replace(/^(Augment|Item)_/, "").replace(/_/g, " ");
+  s = s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/\d+$/, "").trim();
+  return s.replace(/\s+/g, " ").trim() || String(apiName || "");
+}
+function riotCatalogName(apiName, kind) {
+  const pretty = riotDisplay(apiName);
+  if (!D19) return pretty;
+  if (kind === "augment" || kind === "item") {
+    const list = kind === "augment" ? D19.augments : D19.items;
+    const hit = (list || []).find(x => normKey(x.name) === normKey(pretty));
+    return hit ? hit.name : pretty;
+  }
+  if (kind === "trait") {
+    const k = Object.keys(D19.traitIcons || {}).find(n => normKey(n) === normKey(pretty));
+    return k || pretty;
+  }
+  const k = Object.keys(D19.championDetails || {}).find(n => normKey(n) === normKey(pretty));
+  return k || pretty;
+}
+function playerSaveSearch(id, region) {
+  const entry = region && region !== "EUW" ? id + " @ " + region : id;
+  const list = playerSearches();
+  if (entry && !list.includes(entry)) { list.unshift(entry); try { localStorage.setItem(PLAYER_KEY, JSON.stringify(list.slice(0, 20))); } catch (err) {} }
+}
+function parseSavedSearch(entry) {
+  const m = String(entry || "").match(/^(.*?) @ ([A-Z]+)$/);
+  if (m && PLAYER_REGIONS.includes(m[2])) return { id: m[1], region: m[2] };
+  return { id: String(entry || ""), region: "EUW" };
+}
+function playerRankHtml(rank) {
+  if (!rank || !rank.tier) return `<p class="meta">Unranked in ranked TFT.</p>`;
+  const tier = String(rank.tier).charAt(0) + String(rank.tier).slice(1).toLowerCase();
+  return `<p class="kv"><b>${esc(tier)}${rank.division ? " " + esc(rank.division) : ""}</b> · ${esc(rank.lp == null ? "—" : rank.lp + " LP")}</p>
+  <p class="meta">${esc(rank.wins == null ? "—" : rank.wins + "W")} – ${esc(rank.losses == null ? "—" : rank.losses + "L")} ranked</p>`;
+}
+function playerMatchHtml(m) {
+  const place = m.placement || 0;
+  const placeStyle = place === 1 ? "color:#f5c542" : place <= 4 ? "color:var(--teal)" : "color:var(--muted)";
+  const date = m.date ? new Date(m.date).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+  const units = (m.units || []).map(u => {
+    const name = riotCatalogName(u.characterId, "champ");
+    const det = champDetails19(name);
+    const cls = COST[(det && det.cost) || ""] || "c1";
+    const items = (u.itemNames || []).map(n => riotCatalogName(n, "item"));
+    return `<span title="${esc(name)}${items.length ? " — " + esc(items.join(", ")) : ""}">${faceHtml(champIcon19(name), name, cls, items)}${u.tier > 1 ? `<span class="muted small">${"★".repeat(Math.min(u.tier, 3))}</span>` : ""}</span>`;
+  }).join("");
+  const augs = (m.augments || []).map(a => {
+    const name = riotCatalogName(a, "augment");
+    return `<span class="item-chip" style="cursor:default">${augThumbHtml(name)}${esc(name)}</span>`;
+  }).join("");
+  const traits = (m.traits || []).filter(t => (t.numUnits || 0) >= 2).map(t => {
+    const name = riotCatalogName(t.name, "trait");
+    return `<span class="item-chip" style="cursor:default">${thumbHtml(traitIcon19(name), name)}${esc(name)} ×${esc(t.numUnits)}</span>`;
+  }).join("");
+  return `<div class="row" style="cursor:default;align-items:flex-start"><span class="body" style="min-width:52px;text-align:center"><b style="${placeStyle};font-size:18px">#${esc(place)}</b><span>${esc(date)}</span><span>Lvl ${esc(m.level == null ? "—" : m.level)}</span></span>
+  <span class="body"><span class="tag-row" style="margin:0">${units || `<span class="muted small">No units recorded</span>`}</span>
+  ${augs ? `<span class="tag-row" style="margin-top:6px">${augs}</span>` : ""}
+  ${traits ? `<span class="tag-row" style="margin-top:6px">${traits}</span>` : ""}</span></div>`;
+}
+async function runPlayerLookup(gameName, tag, region) {
+  const res = $("#playerResult");
+  res.innerHTML = `<p class="muted">Searching ${esc(gameName)}#${esc(tag)} (${esc(region)})…</p>`;
+  const btn = $("#playerSearchBtn");
+  if (btn) btn.disabled = true;
+  try {
+    const url = "/api/player?gameName=" + encodeURIComponent(gameName) + "&tagLine=" + encodeURIComponent(tag) + "&region=" + encodeURIComponent(region);
+    const r = await fetch(url);
+    let data = null;
+    try { data = await r.json(); } catch (e) {}
+    if (r.ok && data) {
+      playerSaveSearch(gameName + "#" + tag, region);
+      const note = $("#playerKeyNotice");
+      if (note) note.style.display = "none";
+      res.innerHTML = `
+      <div class="card"><h3>${esc(data.riotId.gameName)}#${esc(data.riotId.tagLine)} <span class="muted small">(${esc(data.region)})</span></h3>
+      ${playerRankHtml(data.rank)}
+      <p class="muted small" style="margin-top:6px">Last ${esc((data.matches || []).length)} ranked Set 19 games${data.cached ? " · served from cache" : ""}.</p></div>
+      ${(data.matches || []).length ? (data.matches || []).map(playerMatchHtml).join("") : `<div class="empty">No ranked Set 19 games found for this player yet.</div>`}`;
+      renderPlayerSaved();
+      toast("Player found");
+    } else if (r.status === 503 && data && data.error === "not_configured") {
+      playerSaveSearch(gameName + "#" + tag, region);
+      renderPlayerSaved();
+      res.innerHTML = `<div class="notice"><b>Not live yet — needs a Riot API key.</b><br>Player lookup needs a Riot Games API key, and no key has been added to the server. Your search was saved on this device only; no player data was fetched.</div>`;
+      toast("Saved — waiting for the Riot API key");
+    } else if (r.status === 404) {
+      res.innerHTML = `<div class="notice">No player found with that Riot ID — check the spelling, tagline and region.</div>`;
+    } else if (r.status === 503 && data && data.error === "rate_limited") {
+      res.innerHTML = `<div class="notice">Riot is rate-limiting lookups right now — try again in ${esc(data.retryAfter || 10)} seconds.</div>`;
+    } else {
+      res.innerHTML = `<div class="notice">Riot's API did not answer — try again in a moment.</div>`;
+    }
+  } catch (e) {
+    res.innerHTML = `<div class="notice">Couldn't reach the lookup service — check your connection and try again.</div>`;
+  }
+  if (btn) btn.disabled = false;
+}
+function renderPlayerSaved() {
   const saved = playerSearches();
+  const host = $("#playerSaved");
+  if (!host) return;
+  host.innerHTML = saved.length ? `<h3 style="margin-top:14px">Saved searches</h3>${saved.map(s => { const p = parseSavedSearch(s); return `<div class="row" data-player-search="${esc(s)}" style="cursor:pointer"><span class="body"><b>${esc(p.id)}</b><span>${esc(p.region)}</span></span><span class="chev">›</span></div>`; }).join("")}<button class="btn ghost" id="playerClear">Clear saved searches</button>` : "";
+  $$("#playerSaved [data-player-search]").forEach(row => row.addEventListener("click", () => {
+    const p = parseSavedSearch(row.dataset.playerSearch);
+    const parts = p.id.split("#");
+    if (parts.length < 2) return;
+    const form = $("#playerForm");
+    if (form) { form.gameName.value = parts[0]; form.tag.value = parts.slice(1).join("#"); form.region.value = p.region; }
+    runPlayerLookup(parts[0], parts.slice(1).join("#"), p.region);
+  }));
+  const clr = $("#playerClear");
+  if (clr) clr.addEventListener("click", () => { try { localStorage.removeItem(PLAYER_KEY); } catch (e) {} renderPlayerSaved(); });
+}
+function renderPlayer() {
   $("#view").innerHTML = `
   <section>
     <p><a href="#/">← Home</a></p>
     <h1>Player lookup — Riot ID search</h1>
     <p class="sub">Rank, LP, recent placements, comps played and augments taken — for any Riot ID.</p>
-    <div class="card gold-border">
+    <div class="card gold-border" id="playerKeyNotice">
       <h3>⚠️ Not live yet — needs a Riot API key</h3>
-      <p class="meta">Player lookup needs a Riot Games API key, and no key has been added to the site. Until one exists, searches are saved on this device only and no player data is fetched — nothing shown below is real player data, because there is none.</p>
-      <p class="meta" style="margin-top:8px">When a key is added, this same search will return: rank + LP, the last 20 placements in order, the comps played in those games, and the augments taken. Saved players will sync with the app's Google sign-in, like comp favorites do.</p>
+      <p class="meta">Player lookup needs a Riot Games API key, and no key has been added to the server. Until one exists, searches are saved on this device only and no player data is fetched — nothing shown below is real player data, because there is none.</p>
+      <p class="meta" style="margin-top:8px">When a key is added, this same search will return: rank + LP, the last 20 placements in order, the comps played in those games, and the augments taken.</p>
     </div>
     <div class="card">
       <h3>Search a Riot ID</h3>
@@ -1765,24 +1885,30 @@ function renderPlayer() {
         <label>Tagline (after the #)
           <input name="tag" type="text" placeholder="e.g. EUW" autocomplete="off" required>
         </label>
-        <button class="btn gold" type="submit">Search player</button>
-        <p class="muted small">Saved on this device only, as an ID — no data is fetched without a Riot API key.</p>
+        <label>Region
+          <select name="region">${PLAYER_REGIONS.map(r => `<option value="${r}"${r === "EUW" ? " selected" : ""}>${r}</option>`).join("")}</select>
+        </label>
+        <button class="btn gold" type="submit" id="playerSearchBtn">Search player</button>
+        <p class="muted small">Rank and match history come from the official Riot API via our server — the API key is never in your browser. Searches are saved on this device only.</p>
       </form>
       <div id="playerResult" style="margin-top:12px"></div>
-      ${saved.length ? `<h3 style="margin-top:14px">Saved searches</h3>${saved.map(s => `<div class="row" style="cursor:default"><span class="body"><b>${esc(s)}</b><span>Waiting for the Riot API key</span></span></div>`).join("")}<button class="btn ghost" id="playerClear">Clear saved searches</button>` : ""}
+      <div id="playerSaved"></div>
     </div>
   </section>`;
+  renderPlayerSaved();
   $("#playerForm").addEventListener("submit", e => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const id = ((fd.get("gameName") || "").toString().trim() + "#" + (fd.get("tag") || "").toString().trim());
-    const list = playerSearches();
-    if (id && !list.includes(id)) { list.unshift(id); try { localStorage.setItem(PLAYER_KEY, JSON.stringify(list.slice(0, 20))); } catch (err) {} }
-    $("#playerResult").innerHTML = `<div class="notice"><b>${esc(id)}</b> saved. Player data will appear here once a Riot API key is added — no lookup was run, and no rank, placements or comps are shown because none were fetched.</div>`;
-    toast("Saved — waiting for the Riot API key");
+    runPlayerLookup((fd.get("gameName") || "").toString().trim(), (fd.get("tag") || "").toString().trim(), (fd.get("region") || "EUW").toString().trim().toUpperCase());
   });
-  const clr = $("#playerClear");
-  if (clr) clr.addEventListener("click", () => { try { localStorage.removeItem(PLAYER_KEY); } catch (e) {} renderPlayer(); });
+  fetch("/api/player/status").then(r => r.json()).then(st => {
+    const note = $("#playerKeyNotice");
+    if (!note) return;
+    if (st && st.configured) note.style.display = "none";
+  }).catch(() => {
+    const note = $("#playerKeyNotice");
+    if (note) note.querySelector("h3").textContent = "⚠️ Player lookup is temporarily unavailable";
+  });
 }
 
 /* ---------- PATCH DIFFS + TREND MOVERS (Patches page) ---------- */

@@ -4,7 +4,7 @@
    Strategy: navigation + data JSONs = network-first with cache fallback
    (fresh when online, last copy when offline); icons/assets = cache-first.
    Bump CACHE when the shell changes. */
-const CACHE = "tfh-v3";
+const CACHE = "tfh-v4";
 const CORE = [
   "./", "index.html", "style.css", "app.js", "auth.js",
   "manifest.webmanifest", "icon-192.png", "icon-512.png",
@@ -23,6 +23,9 @@ self.addEventListener("activate", e => {
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== self.location.origin) return;
+  /* Player lookup is live server data, never a cached copy: a cached
+     503 not_configured (or a stale result) would lie to the player. */
+  if (url.pathname.startsWith("/api/")) return;
   const isData = url.pathname.includes("/data/");
   const isNav = e.request.mode === "navigate";
   if (isData || isNav) {

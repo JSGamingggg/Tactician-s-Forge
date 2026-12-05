@@ -1,0 +1,20 @@
+[Unit]
+Description=TFT's Helper player lookup backend (Riot API proxy)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# The script lives in the site source dir so the 5-min poller deploys it
+# with the site (website/server/player_api.py -> /root/tft-website/server/).
+# The KEY lives outside that tree (see EnvironmentFile) because the poller
+# syncs /root/tft-website with --delete — anything not in the repo would
+# be wiped on the next deploy.
+ExecStart=/usr/bin/python3 /root/tft-website/server/player_api.py
+EnvironmentFile=/root/tft-player-api.env
+Restart=on-failure
+RestartSec=5
+# No secrets in the unit itself; the env file holds RIOT_API_KEY only.
+
+[Install]
+WantedBy=multi-user.target

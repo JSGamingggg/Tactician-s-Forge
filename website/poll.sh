@@ -136,6 +136,16 @@ if "$SRC_DIR/build.sh" "$REPO_DIR" /root/tft; then
   echo "$remote_head" > "$HEAD_FILE"
   rm -f "$FAIL_FILE"
   log "deployed $short"
+  # Player lookup backend (5 Dec 2026): restart it so a pushed server/
+  # change takes effect. Guarded — no-op on hosts without the unit, and
+  # a restart failure never marks the deploy failed (live site first).
+  if [ -f /etc/systemd/system/tft-player-api.service ]; then
+    if systemctl restart tft-player-api.service >>"$LOG" 2>&1; then
+      log "player lookup backend restarted"
+    else
+      log "WARNING: player lookup backend restart failed (live site unaffected)"
+    fi
+  fi
 else
   echo "$remote_head" > "$FAIL_FILE"
   log "ERROR: build failed for $short — live site untouched, will retry on a newer commit"

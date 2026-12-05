@@ -864,7 +864,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && _sheetCurr
 function openItem19Sheet(name, returnTo) {
   const it = (D19.items || []).find(x => x.name === name);
   if (!it) return;
-  const icon = (D19.itemIcons || {})[name] || "";
+  const icon = itemIcon19(name);
   /* Only items in the current set's catalog are shown — stale "Builds
      into"/"Built from" refs from older sets are dropped here (and scrubbed
      at build time in build.sh), so a pop-up never lists an item that
@@ -878,9 +878,9 @@ function openItem19Sheet(name, returnTo) {
     </div>
     ${(it.bonus || []).map(b => `<p class="kv">${esc(b)}</p>`).join("")}
     <h2>Built from</h2>
-    <div class="tag-row">${combine.length ? combine.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml((D19.itemIcons || {})[n], n)}${esc(n)}</button>`).join("") : `<span class="muted">Base component — not crafted.</span>`}</div>
+    <div class="tag-row">${combine.length ? combine.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("") : name.endsWith(" Emblem") ? `<span class="muted">Not craftable.</span>` : `<span class="muted">Base component — not crafted.</span>`}</div>
     <h2>Builds into</h2>
-    <div class="tag-row">${into.length ? into.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml((D19.itemIcons || {})[n], n)}${esc(n)}</button>`).join("") : `<span class="muted">—</span>`}</div>
+    <div class="tag-row">${into.length ? into.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("") : `<span class="muted">—</span>`}</div>
     <div style="margin-top:14px">${favStarBtn("items", it.name, "Save item")}</div>`, returnTo);
 }
 function openAug19Sheet(name, returnTo) {
@@ -917,8 +917,9 @@ function openTrait19Sheet(name, returnTo) {
    — hash unchanged, scroll position kept, closed by ✕ / outside tap /
    Escape / the mobile back button. Comp detail pages stay pages; only the
    champions, traits, items and augments inside them (and everywhere else)
-   open pop-ups. Trait emblems ("Boy Band Emblem") are not items in the
-   catalog, so they open their trait's sheet instead of a dead tap. */
+   open pop-ups. Set 19 emblems ARE items in the catalog, so they open
+   their item sheet; an emblem name with no catalog entry (e.g.
+   "Boy Band Emblem") still opens its trait's sheet instead of a dead tap. */
 document.addEventListener("click", e => {
   const b = e.target && e.target.closest ? e.target.closest("[data-pop]") : null;
   if (!b) return;
@@ -931,8 +932,8 @@ document.addEventListener("click", e => {
   else if (kind === "trait") openTrait19Sheet(name, location.hash);
   else if (kind === "aug") openAug19Sheet(name, location.hash);
   else if (kind === "item") {
-    if (name.endsWith(" Emblem")) openTrait19Sheet(name.slice(0, -" Emblem".length), location.hash);
-    else if ((D19.items || []).some(x => x.name === name)) openItem19Sheet(name, location.hash);
+    if ((D19.items || []).some(x => x.name === name)) openItem19Sheet(name, location.hash);
+    else if (name.endsWith(" Emblem")) openTrait19Sheet(name.slice(0, -" Emblem".length), location.hash);
   }
 });
 
@@ -953,8 +954,8 @@ const item19UI = { tab: "items", q: "", cat: "all", augTier: "all", augSort: "ti
      group is empty for now and the rule is there for future data.
    - Component: no recipe, builds into other items (the 8 base components).
    - Completed: built from two components.
-   Current catalog: 8 components, 36 completed, 5 spatula, 33 artifacts,
-   0 radiant, 0 support — all 82 items classified, none unclassified.
+   Current catalog: 8 components, 36 completed, 26 spatula, 33 artifacts,
+   0 radiant, 0 support — all 103 items classified, none unclassified.
    Radiant and Support are genuinely empty in this catalog (no "Radiant …"
    item, no radiant flag, none of the support names), so their chips are
    hidden by the no-empty-chip rule in renderItems19 — never a "· 0" chip.
@@ -1032,7 +1033,7 @@ function renderItem19List(scope) {
     let list = (D19.items || []).slice().sort((a, b) => a.name.localeCompare(b.name));
     if (item19UI.cat && item19UI.cat !== "all") list = list.filter(i => itemCategory19(i) === item19UI.cat);
     if (q) list = list.filter(i => i.name.toLowerCase().includes(q) || (i.bonus || []).join(" ").toLowerCase().includes(q));
-    L.innerHTML = `<div class="list-2col">${list.length ? list.map(i => `<button type="button" class="row" data-pop="item:${esc(i.name)}">${thumbHtml((D19.itemIcons || {})[i.name], i.name)}<span class="body"><b>${esc(i.name)}</b><span>${esc((i.bonus || [])[0] || "")}${(i.into || []).length ? " · builds into " + i.into.length : ""}</span></span><span class="chev">›</span></button>`).join("") : `<div class="empty">No items match.</div>`}</div>`;
+    L.innerHTML = `<div class="list-2col">${list.length ? list.map(i => `<button type="button" class="row" data-pop="item:${esc(i.name)}">${thumbHtml(itemIcon19(i.name), i.name)}<span class="body"><b>${esc(i.name)}</b><span>${esc((i.bonus || [])[0] || "")}${(i.into || []).length ? " · builds into " + i.into.length : ""}</span></span><span class="chev">›</span></button>`).join("") : `<div class="empty">No items match.</div>`}</div>`;
   } else if (item19UI.tab === "augments") {
     /* Tier sort (5 Dec 2026): augments carry a real Silver/Gold/Prismatic
        tier in the catalog, so they sort top-tier-down (Prismatic first) by
@@ -2021,7 +2022,7 @@ function renderPlayer() {
           <input name="tag" type="text" placeholder="e.g. EUW" autocomplete="off" required>
         </label>
         <label>Region
-          <select name="region">${PLAYER_REGIONS.map(r => `<option value="${r}"${r === "EUW" ? " selected" : ""}>${r}</option>`).join("")}</select>
+          <select name="region" class="sel">${PLAYER_REGIONS.map(r => `<option value="${r}"${r === "EUW" ? " selected" : ""}>${r}</option>`).join("")}</select>
         </label>
         <button class="btn gold" type="submit" id="playerSearchBtn">Search player</button>
         <p class="muted small">Rank and match history come from the official Riot API via our server — the API key is never in your browser. Searches are saved on this device only.</p>

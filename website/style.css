@@ -2,6 +2,7 @@
    Mobile-first, but a real PC website at desktop widths: full-width content,
    top header navigation, multi-column layouts. */
 :root{
+  color-scheme: dark;
   --bg:#0a1128; --bg2:#0d1533; --card:#141b3d; --card2:#1a2347; --line:#2a3560;
   --gold:#f2b01e; --gold-dim:#c8930f; --teal:#2dd4bf; --teal-dim:#0f766e;
   --text:#eef1ff; --muted:#9aa3c7; --muted2:#6b7599;
@@ -175,6 +176,12 @@ nav.bottomnav{position:fixed; left:0; right:0; bottom:0; z-index:40; background:
 .sheet h2{margin-top:0}
 .detail-head{display:flex; gap:14px; align-items:center; margin-bottom:10px}
 .detail-head .face{width:76px; height:76px; border-radius:14px; border:3px solid var(--cost1)}
+/* Item sheets use a .thumb header with no size of its own: 64px item art
+   rendered at natural size, but trait icons (256px, used as the emblem
+   fallback) blew the header out and pushed the title off-screen. Pin it
+   to 64px — the size item headers already rendered at — so emblem sheets
+   (and trait sheets, same markup) show a proper icon + full title. */
+.detail-head .thumb{width:64px; height:64px; border-radius:14px; border:1px solid var(--line)}
 .detail-head .face .init{font-size:28px}
 .detail-head.c2 .face{border-color:var(--cost2)} .detail-head.c3 .face{border-color:var(--cost3)}
 .detail-head.c4 .face{border-color:var(--cost4)} .detail-head.c5 .face{border-color:var(--cost5)}
@@ -303,8 +310,12 @@ button.unit{padding:0; text-align:left; width:100%}
 .contact-card{max-width:640px}
 .contact-form{display:flex; flex-direction:column; gap:12px; margin-top:12px}
 .contact-form label{font-size:13px; font-weight:700; color:var(--muted); display:flex; flex-direction:column; gap:6px}
-.contact-form input,.contact-form textarea{width:100%; padding:11px 14px; border-radius:12px; border:1px solid var(--line); background:var(--bg2); color:var(--text); outline:none; font:inherit; resize:vertical}
-.contact-form input:focus,.contact-form textarea:focus{border-color:var(--teal)}
+.contact-form input,.contact-form textarea,.contact-form select{width:100%; padding:11px 14px; border-radius:12px; border:1px solid var(--line); background:var(--bg2); color:var(--text); outline:none; font:inherit; resize:vertical}
+.contact-form input:focus,.contact-form textarea:focus,.contact-form select:focus{border-color:var(--teal)}
+/* Native drop-down lists (desktop): without this the closed control is
+   dark but the opened list can render light. color-scheme: dark on :root
+   covers it too; this is belt-and-braces for older browsers. */
+select option{background:var(--bg2); color:var(--text)}
 .donate-block{margin-top:18px; border-top:1px solid var(--line); padding-top:16px}
 .donate-block p{color:var(--muted); font-size:13.5px; margin:0 0 10px}
 

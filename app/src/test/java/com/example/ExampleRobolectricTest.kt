@@ -5939,7 +5939,135 @@ class ExampleRobolectricTest {
             commitBullets
         )
     }
+
+    @Test
+    fun sharedCatalogSyncKeepsArmiesIdenticalAdoptsFutureSetsAndPrunesOldSets() = kotlinx.coroutines.runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        com.example.data.repository.SharedCatalogSync.clearStoredState(ctx)
+
+        val set18Json = """{"set":18,"setName":"Set 18","live":[{"id":"old","title":"Old Comp","tier":"S","hex":[{"unit":"Ahri","row":3,"col":0,"cost":4},{"unit":"Garen","row":0,"col":3,"cost":4},{"unit":"Lux","row":3,"col":6,"cost":3}]}],"pbe":[]}"""
+        org.junit.Assert.assertNull(
+            "Old Set 18 payload must be rejected",
+            com.example.data.repository.SharedCatalogSync.parseSharedPayload(set18Json, "19.1", "19.2-PBE", minSetNumber = 19)
+        )
+
+        val set20Json = """
+            {
+              "set": 20,
+              "pbeSet": 20,
+              "setName": "Set 20: Astral Horizon",
+              "livePatch": "20.1",
+              "pbePatch": "20.2-PBE",
+              "live": [
+                {
+                  "id": "set20_star_ahri",
+                  "title": "Astral Ahri",
+                  "tier": "S",
+                  "playstyle": "Fast 8",
+                  "avgPlacement": 3.85,
+                  "top4Rate": 62.5,
+                  "winRate": 17.0,
+                  "pickRate": 1.4,
+                  "carryName": "Ahri",
+                  "traits": ["4 Astral", "2 Spellweaver"],
+                  "teamPlannerCode": "02010020030000000000000000000000TFTSet20",
+                  "hex": [
+                    {"unit": "Ahri", "row": 3, "col": 0, "cost": 4, "carry": true, "items": ["Spear of Shojin"]},
+                    {"unit": "Garen", "row": 0, "col": 3, "cost": 4},
+                    {"unit": "Lux", "row": 3, "col": 6, "cost": 3}
+                  ]
+                }
+              ],
+              "pbe": [
+                {
+                  "id": "set20_pbe_yone",
+                  "title": "Astral Yone",
+                  "tier": "A",
+                  "hex": [
+                    {"unit": "Yone", "row": 0, "col": 2, "cost": 4, "carry": true},
+                    {"unit": "Garen", "row": 0, "col": 3, "cost": 4},
+                    {"unit": "Lux", "row": 3, "col": 6, "cost": 3}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val validSha = com.example.data.repository.SharedCatalogSync.sha256Hex(set20Json)
+        val versionJson = """{"version":42,"compsSha256":"$validSha"}"""
+        val mockClient = okhttp3.OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val url = chain.request().url.toString()
+                val body = if (url.contains("catalog_version.json")) versionJson else set20Json
+                okhttp3.Response.Builder()
+                    .request(chain.request())
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(okhttp3.ResponseBody.create(null, body))
+                    .build()
+            }
+            .build()
+
+        // 1. First fetch downloads, verifies SHA-256, and adopts future Set 20 automatically
+        val first = com.example.data.repository.SharedCatalogSync.fetchLatest(
+            client = mockClient,
+            context = ctx,
+            minSetNumber = 19
+        )
+        assertTrue("Expected Updated result, got $first", first is com.example.data.repository.SharedCatalogFetchResult.Updated)
+        val updated = first as com.example.data.repository.SharedCatalogFetchResult.Updated
+        assertEquals(20, updated.payload.setNumber)
+        assertEquals("Set 20: Astral Horizon", updated.payload.setName)
+        assertEquals("20.1", updated.payload.livePatch)
+        assertEquals("20.2-PBE", updated.payload.pbePatch)
+        assertEquals(1, updated.payload.liveComps.size)
+        assertEquals("Astral Ahri", updated.payload.liveComps.first().title)
+        assertEquals("20.1", updated.payload.liveComps.first().patchTag)
+
+        // 2. Second fetch with same version + SHA returns UpToDate (NOT Unavailable), keeping website armies intact
+        val second = com.example.data.repository.SharedCatalogSync.fetchLatest(
+            client = mockClient,
+            context = ctx,
+            minSetNumber = 20
+        )
+        assertTrue("Expected UpToDate on unchanged version, got $second", second is com.example.data.repository.SharedCatalogFetchResult.UpToDate)
+
+        // 3. Old-set patches (19.x) are pruned automatically once Set 20 patches exist
+        val repo = MetaRepository(ctx)
+        val mixedPatches = listOf(
+            com.example.data.model.PatchUpdateRecord(
+                id = "riot_20_1",
+                environment = TftEnvironment.LIVE,
+                version = "20.1",
+                title = "TFT Patch 20.1",
+                releaseDate = "2027-03-01",
+                isMajorPatch = true,
+                headline = "Set 20 Launch",
+                highlights = listOf("Set 20"),
+                balanceChanges = emptyList(),
+                trendingCompIds = emptyList(),
+                sourceUrl = "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-20-1/"
+            ),
+            com.example.data.model.PatchUpdateRecord(
+                id = "riot_19_1",
+                environment = TftEnvironment.LIVE,
+                version = "19.1",
+                title = "TFT Patch 19.1",
+                releaseDate = "2026-12-02",
+                isMajorPatch = true,
+                headline = "Set 19 Launch",
+                highlights = listOf("Set 19"),
+                balanceChanges = emptyList(),
+                trendingCompIds = emptyList(),
+                sourceUrl = "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-19-1/"
+            )
+        )
+        val pruned = repo.pruneOldSetPatches(mixedPatches, activeSetNumber = 20)
+        assertEquals(listOf("20.1"), pruned.map { it.version })
+    }
 }
+
 
 
 

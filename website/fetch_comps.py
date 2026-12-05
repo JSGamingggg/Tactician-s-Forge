@@ -29,11 +29,12 @@ from collections import Counter
 
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"}
 
-ACADEMY_COMPS = "https://tftacademy.com/api/tierlist/comps?set=19"
+ACADEMY_COMPS_FMT = "https://tftacademy.com/api/tierlist/comps?set=%d"
 METATFT_LIVE_DATA = "https://api-hc.metatft.com/tft-comps-api/comps_data"
 METATFT_LIVE_STATS = "https://api-hc.metatft.com/tft-comps-api/comps_stats"
 METATFT_PBE_DATA = "https://api-hc.metatft.com/tft-comps-api/comps_data?queue=pbe"
 METATFT_PBE_STATS = "https://api-hc.metatft.com/tft-comps-api/comps_stats?queue=pbe"
+MIN_SUPPORTED_SET = 19
 
 TIER_ORDER = {"S": 0, "A": 1, "B": 2, "C": 3, "X": 4}
 # Tier-derived placeholder stats — the same fallbacks the app uses for
@@ -115,8 +116,7 @@ class Catalog:
         if not api_name:
             return None
         raw = strip_prefixes(api_name)
-        raw = re.sub(r"19(?=_|$)", "", raw)    # Seraphine19_Indie -> Seraphine_Indie
-        raw = re.sub(r"18(?=_|$)", "", raw)
+        raw = re.sub(r"(?:1[5-9]|[2-9]\d)(?=_|$)", "", raw)    # Seraphine19_Indie -> Seraphine_Indie
         key = norm(raw)
         if key in SPECIAL_CHAMPS:
             disp = SPECIAL_CHAMPS[key]
@@ -159,7 +159,7 @@ class Catalog:
             return ""
         raw = strip_prefixes(api_name)
         raw = re.sub(r"^(Artifact|Component)_", "", raw)
-        raw = re.sub(r"19(?=_|$)", "", raw)
+        raw = re.sub(r"(?:1[5-9]|[2-9]\d)(?=_|$)", "", raw)
         radiant = raw.endswith("Radiant")
         if radiant:
             raw = raw[:-len("Radiant")]
@@ -186,7 +186,7 @@ class Catalog:
         if api_name in self.aug_by_id:
             return self.aug_by_id[api_name]
         raw = strip_prefixes(api_name)
-        raw = re.sub(r"19(?=_|$)", "", raw)
+        raw = re.sub(r"(?:1[5-9]|[2-9]\d)(?=_|$)", "", raw)
         raw = re.sub(r"_(Gold|Silver|Bronze|Prismatic)$", "", raw)
         raw = re.sub(r"^Augment_", "", raw)
         raw = re.sub(r"Augment$", "", raw)
@@ -203,7 +203,7 @@ class Catalog:
         """Trait apiName (optionally with a _N count suffix) -> display name."""
         raw = strip_prefixes(api_name)
         raw = re.sub(r"_?\d+$", "", raw)       # DA_Jazz19_2 -> Jazz
-        raw = re.sub(r"19$", "", raw)
+        raw = re.sub(r"(?:1[5-9]|[2-9]\d)$", "", raw)
         raw = raw.replace("Emblem", "").strip()
         disp = camel_split(raw)
         if disp == "Rn B":
@@ -715,24 +715,26 @@ def merge_live(guides, clusters):
 # source — CDragon's teamplanner JSON only has sets up to 18, so it cannot
 # supply Set 19 codes), and the alias table is copied from the encoder's
 # championLookupAliases (Set 19 entries).
-TEAM_PLANNER_LIVE = "https://data.metatft.com/lookups/TFTSet19_latest_en_us.json"
-TEAM_PLANNER_PBE = "https://data.metatft.com/lookups/TFTSet19_pbe_en_us.json"
-TEAM_PLANNER_CODE_RE = re.compile(r"^02[0-9a-f]{30}TFTSet19$")
+TEAM_PLANNER_LIVE_FMT = "https://data.metatft.com/lookups/TFTSet%d_latest_en_us.json"
+TEAM_PLANNER_PBE_FMT = "https://data.metatft.com/lookups/TFTSet%d_pbe_en_us.json"
+TEAM_PLANNER_CODE_RE = re.compile(r"^02[0-9a-f]{30}TFTSet\d+$")
 TEAM_PLANNER_ALIASES = {
-    "akalikda": ["akalikda", "tft19akalikda", "akali", "tft19akali"],
-    "akalitruedamage": ["akalitruedamage", "tft19akalitruedamage", "akalitd", "tft19akalitd"],
-    "renataglasc": ["renataglasc", "renata", "tft19renataglasc", "tft19renata"],
-    "renata": ["renata", "renataglasc", "tft19renata", "tft19renataglasc"],
-    "drmundo": ["drmundo", "mundo", "tft19drmundo", "tft19mundo"],
-    "nunu": ["nunu", "nunuwillump", "tft19nunu", "tft19nunuwillump"],
-    "nunuwillump": ["nunu", "nunuwillump", "tft19nunu", "tft19nunuwillump"],
-    "wukong": ["monkeyking", "wukong", "tft19monkeyking", "tft19wukong"],
-    "monkeyking": ["wukong", "monkeyking", "tft19monkeyking", "tft19wukong"],
+    "akalikda": ["akalikda", "akali"],
+    "akalitruedamage": ["akalitruedamage", "akalitd"],
+    "renataglasc": ["renataglasc", "renata"],
+    "renata": ["renata", "renataglasc"],
+    "drmundo": ["drmundo", "mundo"],
+    "nunu": ["nunu", "nunuwillump"],
+    "nunuwillump": ["nunu", "nunuwillump"],
+    "wukong": ["monkeyking", "wukong"],
+    "monkeyking": ["wukong", "monkeyking"],
 }
 
 
-def team_planner_lookup(units):
+def team_planner_lookup(units, set_num=MIN_SUPPORTED_SET):
     """MetaTFT lookups units -> normalized name key -> 3-hex planner code."""
+    prefix = "tft%d" % set_num
+    set_str = str(set_num)
     lookup = {}
     for u in units or []:
         cv = u.get("codeValue")
@@ -742,27 +744,28 @@ def team_planner_lookup(units):
         keys = set()
         for raw in (u.get("name", ""), u.get("apiName", ""), u.get("characterName", "")):
             keys.add(norm(raw))
-            keys.add("tft19" + norm(raw))
+            keys.add(prefix + norm(raw))
             s = re.sub(r"(?i)^(da|tft)_?", "", raw)
-            s = re.sub(r"19", "", s)
+            s = re.sub(re.escape(set_str), "", s)
             keys.add(norm(s))
-            keys.add("tft19" + norm(s))
+            keys.add(prefix + norm(s))
         for k in keys:
             if k:
                 lookup.setdefault(k, hx)
     return lookup
 
 
-def team_planner_match(name, lookup):
+def team_planner_match(name, lookup, set_num=MIN_SUPPORTED_SET):
+    prefix = "tft%d" % set_num
     n = norm(name)
     hx = lookup.get(n)
     if hx:
         return hx
     for a in TEAM_PLANNER_ALIASES.get(n, []):
-        hx = lookup.get(a)
+        hx = lookup.get(a) or lookup.get(prefix + a)
         if hx:
             return hx
-    return lookup.get("tft19" + n)
+    return lookup.get(prefix + n)
 
 
 def ordered_unit_candidates(comp):
@@ -787,31 +790,35 @@ def ordered_unit_candidates(comp):
     return ordered
 
 
-def encode_team_code(comp, lookup):
+def encode_team_code(comp, lookup, set_num=MIN_SUPPORTED_SET):
     """(code, matched units, skipped units) — the app's encodeCompWithCatalog."""
     slots, matched, skipped = [], [], []
     for name in ordered_unit_candidates(comp)[:10]:
-        hx = team_planner_match(name, lookup)
+        hx = team_planner_match(name, lookup, set_num=set_num)
         if hx:
             slots.append(hx)
             matched.append(name)
         else:
             skipped.append(name)
-    code = "02" + "".join(slots) + "000" * (10 - len(slots)) + "TFTSet19"
+    code = "02" + "".join(slots) + "000" * (10 - len(slots)) + ("TFTSet%d" % set_num)
     return code, matched, skipped
 
 
-def load_team_planner_lookups(site_dir, log):
+def load_team_planner_lookups(site_dir, log, live_set=MIN_SUPPORTED_SET, pbe_set=MIN_SUPPORTED_SET):
     """Fetch the live + PBE MetaTFT lookups; fall back to the committed
     data/teamplanner_codes.json when a fetch fails. Returns
     {"live": {...}, "pbe": {...}} of normalized-key -> 3-hex code maps."""
     out = {}
     fresh = True
-    for env, url in (("live", TEAM_PLANNER_LIVE), ("pbe", TEAM_PLANNER_PBE)):
+    targets = (
+        ("live", TEAM_PLANNER_LIVE_FMT % live_set, live_set),
+        ("pbe", TEAM_PLANNER_PBE_FMT % pbe_set, pbe_set),
+    )
+    for env, url, snum in targets:
         try:
             data = fetch_json(url)
-            out[env] = team_planner_lookup(data.get("units", []))
-            log("  team planner %s lookups: %d units" % (env, len(data.get("units", []))))
+            out[env] = team_planner_lookup(data.get("units", []), set_num=snum)
+            log("  team planner %s (Set %d) lookups: %d units" % (env, snum, len(data.get("units", []))))
         except Exception as e:
             log("  team planner %s fetch failed (%s) — using committed codes file" % (env, e))
             out[env] = None
@@ -831,10 +838,10 @@ def load_team_planner_lookups(site_dir, log):
     for env in ("live", "pbe"):
         out[env] = out[env] or {}
     if fresh:
-        # Persist the resolved code maps as the offline fallback for the
-        # next build (small: ~390 keys per environment).
         tmp = os.path.join(site_dir, "data", "teamplanner_codes.json.tmp")
         payload = {
+            "set": live_set,
+            "pbeSet": pbe_set,
             "updatedAt": __import__("datetime").datetime.now(
                 __import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "live": out["live"], "pbe": out["pbe"],
@@ -888,13 +895,52 @@ def build_icon_resolvers(d19):
 
 # ---------------------------------------------------------------- main
 
+def extract_catalog_set(obj, default=MIN_SUPPORTED_SET):
+    if not isinstance(obj, dict):
+        return default
+    raw = obj.get("setNumber") or obj.get("set")
+    if isinstance(raw, int) and raw >= MIN_SUPPORTED_SET:
+        return raw
+    m = re.search(r"Set\s*(\d+)", str(obj.get("setName") or ""), re.I)
+    if m and int(m.group(1)) >= MIN_SUPPORTED_SET:
+        return int(m.group(1))
+    return default
+
+
+def resolve_set_name(d19, set_num):
+    if set_num == 19:
+        return "Set 19: Prismatic Tour"
+    raw = str(d19.get("setName") or "").strip()
+    if raw and ("set %d" % set_num) in raw.lower() and "revival" not in raw.lower():
+        return raw
+    return "Set %d" % set_num
+
+
+def read_patch_tags(site_dir, live_set):
+    live_patch = "%d.1" % live_set
+    pbe_patch = "%d.2-PBE" % live_set
+    p = os.path.join(site_dir, "data", "patch_notes.json")
+    if os.path.isfile(p):
+        try:
+            with open(p, encoding="utf-8") as fh:
+                pn = json.load(fh)
+            if pn.get("set") in (None, live_set):
+                lp = str(pn.get("livePatch") or "").strip()
+                pp = str(pn.get("pbePatch") or "").strip()
+                if lp.startswith("%d." % live_set):
+                    live_patch = lp
+                if pp.startswith("%d." % live_set):
+                    pbe_patch = pp
+        except Exception:
+            pass
+    return live_patch, pbe_patch
+
+
 def catalog_path(site_dir):
-    """Single catalog source of truth: the app's repo asset
-    (app/src/main/assets/set19_pbe_catalog_preload.json) — the exact file
-    build.sh serves to the site. The website/data copy is only the
-    fallback when no repo checkout is present. If both exist and their
-    champion/item/augment NAME sets differ, fail loudly: the two sides
-    must never resolve names from different catalogs."""
+    """Single catalog source of truth: prefers whichever of the app's repo
+    asset or the auto-upgraded website/data catalog holds the newer TFT set.
+    When both are on the same set, enforces strict champion/item/augment
+    parity so app and website never resolve names from different catalogs."""
     cands = []
     repo_dir = os.environ.get("TFT_REPO_DIR") or os.environ.get("REPO_DIR")
     if repo_dir:
@@ -913,15 +959,22 @@ def catalog_path(site_dir):
                         a = json.load(fh)
                     with open(local, encoding="utf-8") as fh:
                         b = json.load(fh)
-                    for key, names in (
-                            ("championDetails", lambda d: set(d.get("championDetails", {}))),
-                            ("items", lambda d: {i["name"] for i in d.get("items", [])}),
-                            ("augments", lambda d: {i["name"] for i in d.get("augments", [])})):
-                        if names(a) != names(b):
-                            raise SystemExit(
-                                "catalog mismatch: %s names differ between %s and %s "
-                                "(%d vs %d) — sync the repo asset and the website copy"
-                                % (key, p, local, len(names(a)), len(names(b))))
+                    set_a = extract_catalog_set(a)
+                    set_b = extract_catalog_set(b)
+                    if set_b > set_a:
+                        print("[fetch_comps] using auto-upgraded local Set %d catalog over repo Set %d"
+                              % (set_b, set_a))
+                        return local
+                    if set_a == set_b:
+                        for key, names in (
+                                ("championDetails", lambda d: set(d.get("championDetails", {}))),
+                                ("items", lambda d: {i["name"] for i in d.get("items", [])}),
+                                ("augments", lambda d: {i["name"] for i in d.get("augments", [])})):
+                            if names(a) != names(b):
+                                raise SystemExit(
+                                    "catalog mismatch: %s names differ between %s and %s "
+                                    "(%d vs %d) — sync the repo asset and the website copy"
+                                    % (key, p, local, len(names(a)), len(names(b))))
                 except SystemExit:
                     raise
                 except Exception as e:
@@ -936,11 +989,20 @@ def main():
     out_path = os.path.join(site_dir, "data", "set19_comps.json")
     with open(d19_path, encoding="utf-8") as fh:
         d19 = json.load(fh)
+    live_set = extract_catalog_set(d19)
+    pbe_set = live_set
+    live_set_name = resolve_set_name(d19, live_set)
+    live_patch, pbe_patch = read_patch_tags(site_dir, live_set)
     cat = Catalog(d19)
     log = lambda *a: print("[fetch_comps]", *a)
 
-    log("fetching TFT Academy guides…")
-    academy = fetch_json(ACADEMY_COMPS)
+    academy_url = ACADEMY_COMPS_FMT % live_set
+    log("fetching TFT Academy guides (Set %d)…" % live_set)
+    try:
+        academy = fetch_json(academy_url)
+    except Exception as e:
+        log("  TFT Academy fetch failed (%s) — continuing with stat clusters only" % e)
+        academy = {}
     guides_raw = academy.get("guides") or []
     log("  %d guides (set=%s)" % (len(guides_raw), academy.get("set")))
 
@@ -986,20 +1048,13 @@ def main():
                  key=lambda c: (TIER_ORDER[c["tier"]], c["avgPlacement"],
                                 -c["top4Rate"], c["title"].lower()))
 
-    # ---- trend vs the previous fetch + total games counted --------------
-    # The feeds carry no "vs yesterday" field and no daily history, so the
-    # trend is the honest version: this run's avg placement minus the
-    # previous written file's, per comp id (negative = placing better).
-    # A comp with no previous entry gets trend None ("new"). gamesTotal is
-    # the sum of the real game counts behind the comps that carry one —
-    # guide-only comps have no cluster behind them, so they contribute no
-    # games and the site shows "—" for their sample size, never a guess.
     prev_by_id = {}
     try:
         with open(out_path, encoding="utf-8") as fh:
             _prev = json.load(fh)
-        for _c in (_prev.get("live") or []) + (_prev.get("pbe") or []):
-            prev_by_id[_c.get("id")] = _c
+        if _prev.get("set") == live_set:
+            for _c in (_prev.get("live") or []) + (_prev.get("pbe") or []):
+                prev_by_id[_c.get("id")] = _c
     except Exception:
         prev_by_id = {}
     for _c in live + pbe:
@@ -1011,26 +1066,29 @@ def main():
     games_total = sum(int(_c["games"]) for _c in live + pbe if _c.get("games"))
 
     # ---- team planner codes: the app's "Code" button copies these --------
-    lookups = load_team_planner_lookups(site_dir, log)
+    lookups = load_team_planner_lookups(site_dir, log, live_set=live_set, pbe_set=pbe_set)
     for comp in live:
-        code, matched, skipped = encode_team_code(comp, lookups["live"])
+        code, matched, skipped = encode_team_code(comp, lookups["live"], set_num=live_set)
         comp["teamPlannerCode"] = code
         comp["teamPlannerUnits"] = len(matched)
         comp["teamPlannerSkipped"] = skipped
         if skipped:
             log("  WARN %s: team code skips unencodable units %s" % (comp["id"], skipped))
     for comp in pbe:
-        code, matched, skipped = encode_team_code(comp, lookups["pbe"])
+        code, matched, skipped = encode_team_code(comp, lookups["pbe"], set_num=pbe_set)
         comp["teamPlannerCode"] = code
         comp["teamPlannerUnits"] = len(matched)
         comp["teamPlannerSkipped"] = skipped
         if skipped:
             log("  WARN %s: team code skips unencodable units %s" % (comp["id"], skipped))
-    log("  team codes encoded: %d live, %d pbe" % (len(live), len(pbe)))
+    log("  team codes encoded: %d live, %d pbe (Set %d)" % (len(live), len(pbe), live_set))
 
     payload = {
-        "set": 19,
-        "setName": "Set 19: Prismatic Tour",
+        "set": live_set,
+        "pbeSet": pbe_set,
+        "setName": live_set_name,
+        "livePatch": live_patch,
+        "pbePatch": pbe_patch,
         "updatedAt": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "gamesTotal": games_total,
         "live": live,
@@ -1040,8 +1098,9 @@ def main():
     # ---- validation: no stale-set traits, every unit/item/augment resolved
     # ---- (and no third-party site names anywhere in the served data) ----
     blob = json.dumps(payload, ensure_ascii=False)
-    for bad in ("Lunar", "lunar"):
-        assert bad not in blob, "stale trait still present: %s" % bad
+    if live_set == 19:
+        for bad in ("Lunar", "lunar"):
+            assert bad not in blob, "stale trait still present: %s" % bad
     for bad in ("metatft", "tftacademy", "MetaTFT", "TFTAcademy"):
         assert bad not in blob, "third-party site name in comps data: %s" % bad
     champ_ok, trait_ok, item_ok, aug_ok = build_icon_resolvers(d19)
@@ -1086,20 +1145,16 @@ def main():
                 bad_icons.append("carousel item %r in %s" % (i, comp["id"]))
     assert not bad_icons, "unresolvable icons: %s" % bad_icons[:12]
     top = cat.unresolved.most_common(12)
-    log("live=%d pbe=%d  unresolved=%d  top: %s"
-        % (len(live), len(pbe), sum(cat.unresolved.values()), top))
-    # Idempotent write: updatedAt is stamped fresh on every fetch, so a
-    # naive write would make the file differ every time — and
-    # refresh_comps.sh ("rebuild only when the data changed") would
-    # rebuild + redeploy every hour for nothing. If the comp data itself
-    # is identical to the file already on disk, keep that file (and its
-    # updatedAt) untouched; the timestamp then means "last real change",
-    # which is also what the site shows.
+    log("set=%d live=%d pbe=%d  unresolved=%d  top: %s"
+        % (live_set, len(live), len(pbe), sum(cat.unresolved.values()), top))
     try:
         with open(out_path, encoding="utf-8") as fh:
             prev = json.load(fh)
         same = (prev.get("set") == payload["set"]
+                and prev.get("pbeSet") == payload["pbeSet"]
                 and prev.get("setName") == payload["setName"]
+                and prev.get("livePatch") == payload["livePatch"]
+                and prev.get("pbePatch") == payload["pbePatch"]
                 and prev.get("live") == payload["live"]
                 and prev.get("pbe") == payload["pbe"])
     except Exception:

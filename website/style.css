@@ -543,11 +543,6 @@ select option{background:var(--bg2); color:var(--text)}
 .search-panel{display:flex; gap:8px; margin-bottom:10px}
 .search-panel .search{margin-bottom:0; flex:1; min-width:0}
 .search-panel .btn{flex:none; padding:10px 12px}
-/* `hidden` must actually hide: .search-panel is display:flex and .btn is
-   display:inline-flex, which both override the UA [hidden]{display:none}
-   rule — without this, a closed search panel and an empty-query Clear
-   button stayed visible on #/comps. */
-.search-panel[hidden], .btn[hidden]{display:none}
 .fav-toggle{display:inline-flex; align-items:center; gap:6px; padding:7px 12px; margin-bottom:10px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--muted); font-size:13px; font-weight:600; cursor:pointer}
 .fav-toggle.on{color:var(--gold); border-color:var(--gold); background:rgba(242,176,30,.1)}
 

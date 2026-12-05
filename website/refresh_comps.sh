@@ -1,31 +1,18 @@
 #!/bin/bash
-# TFT's Helper — 5-minute comps refresh (cron).
+# TFT's Helper — 5-minute automatic refresh (cron).
 #
 #   */5 * * * * /root/tft-website/refresh_comps.sh >> /root/tft-website/update.log 2>&1
 #
-# The gap it closes: build.sh re-fetches comps from the feeds on every
-# build, but the poller only builds when the repo HEAD changes — so a new
-# comp could sit in the feeds for days and an old one stay listed. This
-# job re-fetches the comps every 5 minutes and rebuilds ONLY when the data
-# actually changed (a comp added, a comp removed, stats moved). It takes
-# the same flock as poll.sh, so it never races a poller build.
-#
-# Every 5 minutes, not hourly: the feeds move constantly (clusters merge
-# and expire within minutes — the LIVE count moved 64 -> 61 in nine
-# minutes on 5 Dec), and Jordon asked for updates with no waiting for an
-# hourly job. The fetch is idempotent (fetch_comps.py keeps the old file
-# when nothing changed) and a no-change run costs one small API round-trip,
-# so 288 runs a day cost nothing. A failed fetch changes nothing and
-# exits 0 — the next run retries. A failed build restores the previous
-# comps file, so the next run re-detects the change and retries the build
-# instead of going quiet.
-#
-# Instant propagation: when a rebuild deploys new data, build.sh pushes
-# the new version to Firestore (sharedCatalog/set19) so open website/app
-# clients update in seconds via their live listeners; clients that missed
-# the push poll data/catalog_version.json every 60s. This job also retries
-# any unpushed version at the top of every run (cheap, idempotent), so a
-# single failed push self-heals within 5 minutes.
+# Keeps the live website AND the Android app (via sharedCatalog/set19 +
+# set19_comps.json) permanently up to date without manual commits:
+#   1. Checks for a brand-new TFT set (fetch_catalog.py) and automatically
+#      upgrades the catalog while dropping all old-set champions/traits/items.
+#   2. Refreshes Riot patch notes every 30 min (or immediately on set change)
+#      via fetch_patch_notes.py, dropping old-set patches automatically.
+#   3. Refreshes LIVE + PBE comps every 5 min via fetch_comps.py, adding new
+#      compositions and removing dropped ones automatically.
+#   4. Rebuilds & deploys atomically + pings Firestore ONLY when catalog,
+#      patch notes, or comps actually changed.
 set -uo pipefail
 
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -34,46 +21,82 @@ LOG="$SRC_DIR/update.log"
 log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [refresh] $*" | tee -a "$LOG"; }
 
 exec 9>"$SRC_DIR/poll.lock"
-# Wait up to 5 min for the lock instead of skipping: the 5-min poller tick
-# at :00 collides with this 5-min run almost every cycle, and a skipped run
-# delays comps updates. A poller run is seconds when nothing changed,
-# ~80s for a full build, so 300s always covers it.
 if ! flock -w 300 9; then
   log "lock still held after 5 min, skipping"
   exit 0
 fi
 
-# Retry any catalog-ping version that hasn't reached Firestore yet (a
-# build.sh push can fail on network/rules; the push is idempotent and the
-# script remembers the last pushed version, so this is a no-op normally).
+# Retry any catalog-ping version that hasn't reached Firestore yet.
 python3 "$SRC_DIR/publish_catalog_ping.py" "$SRC_DIR" --push-only >>"$LOG" 2>&1 \
   || log "catalog ping push failed — will retry next run"
 
-BEFORE="$SRC_DIR/data/set19_comps.json"
-TMP_BEFORE="$(mktemp)"
-cp "$BEFORE" "$TMP_BEFORE" 2>/dev/null || { log "ERROR: no current comps file"; rm -f "$TMP_BEFORE"; exit 1; }
+COMPS_FILE="$SRC_DIR/data/set19_comps.json"
+CATALOG_FILE="$SRC_DIR/data/set19_pbe_catalog_preload.json"
+NOTES_FILE="$SRC_DIR/data/patch_notes.json"
+NOTES_STAMP="$SRC_DIR/.last_patch_notes_check"
 
+TMP_COMPS="$(mktemp)"
+TMP_CATALOG="$(mktemp)"
+TMP_NOTES="$(mktemp)"
+cleanup() { rm -f "$TMP_COMPS" "$TMP_CATALOG" "$TMP_NOTES"; }
+trap cleanup EXIT
+
+cp "$COMPS_FILE" "$TMP_COMPS" 2>/dev/null || { log "ERROR: no current comps file"; exit 1; }
+[ -f "$CATALOG_FILE" ] && cp "$CATALOG_FILE" "$TMP_CATALOG" 2>/dev/null || true
+[ -f "$NOTES_FILE" ] && cp "$NOTES_FILE" "$TMP_NOTES" 2>/dev/null || true
+
+# 1. Check for a new live TFT set (fast no-op when same set)
+python3 "$SRC_DIR/fetch_catalog.py" "$SRC_DIR" >>"$LOG" 2>&1 \
+  || log "catalog check failed — keeping current catalog"
+
+CATALOG_CHANGED=0
+if [ -f "$CATALOG_FILE" ] && ! cmp -s "$TMP_CATALOG" "$CATALOG_FILE"; then
+  CATALOG_CHANGED=1
+  log "catalog upgraded to a new set!"
+fi
+
+# 2. Check official Riot patch notes every 30 min (or immediately if set changed)
+NOW_EPOCH="$(date +%s)"
+LAST_NOTES="$(cat "$NOTES_STAMP" 2>/dev/null || echo 0)"
+NOTES_CHANGED=0
+if [ "$CATALOG_CHANGED" -eq 1 ] || [ $((NOW_EPOCH - LAST_NOTES)) -ge 1800 ]; then
+  if python3 "$SRC_DIR/fetch_patch_notes.py" "$SRC_DIR" >>"$LOG" 2>&1; then
+    echo "$NOW_EPOCH" > "$NOTES_STAMP"
+  else
+    log "patch notes fetch failed — keeping current patch notes"
+  fi
+  if [ -f "$NOTES_FILE" ] && ! cmp -s "$TMP_NOTES" "$NOTES_FILE"; then
+    NOTES_CHANGED=1
+    log "patch notes changed!"
+  fi
+fi
+
+# 3. Fetch latest LIVE + PBE comps (every 5 minutes)
 if ! python3 "$SRC_DIR/fetch_comps.py" "$SRC_DIR" >>"$LOG" 2>&1; then
   log "comps fetch failed — keeping current comps"
-  rm -f "$TMP_BEFORE"
+  if [ "$CATALOG_CHANGED" -eq 0 ] && [ "$NOTES_CHANGED" -eq 0 ]; then
+    exit 0
+  fi
+fi
+
+COMPS_CHANGED=0
+if ! cmp -s "$TMP_COMPS" "$COMPS_FILE"; then
+  COMPS_CHANGED=1
+fi
+
+if [ "$COMPS_CHANGED" -eq 0 ] && [ "$CATALOG_CHANGED" -eq 0 ] && [ "$NOTES_CHANGED" -eq 0 ]; then
+  log "comps, patches, and catalog unchanged — no rebuild"
   exit 0
 fi
 
-if cmp -s "$TMP_BEFORE" "$BEFORE"; then
-  log "comps unchanged — no rebuild"
-  rm -f "$TMP_BEFORE"
-  exit 0
-fi
-
-log "comps changed — rebuilding"
+log "data changed (comps=$COMPS_CHANGED patches=$NOTES_CHANGED catalog=$CATALOG_CHANGED) — rebuilding"
 if "$SRC_DIR/build.sh" /root/tft-repo /root/tft >>"$LOG" 2>&1; then
-  log "redeployed with new comps"
-  rm -f "$TMP_BEFORE"
+  log "redeployed with updated data"
 else
-  # Build failed: put the old comps back so the next run re-detects the
-  # change and retries, instead of the live site silently going stale.
-  cp "$TMP_BEFORE" "$BEFORE"
-  rm -f "$TMP_BEFORE"
+  # Build failed: restore previous data so the next run re-detects and retries.
+  cp "$TMP_COMPS" "$COMPS_FILE" 2>/dev/null || true
+  [ -s "$TMP_CATALOG" ] && cp "$TMP_CATALOG" "$CATALOG_FILE" 2>/dev/null || true
+  [ -s "$TMP_NOTES" ] && cp "$TMP_NOTES" "$NOTES_FILE" 2>/dev/null || true
   log "ERROR: build failed — live site untouched, will retry next run"
   exit 1
 fi

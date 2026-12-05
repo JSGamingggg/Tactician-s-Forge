@@ -95,8 +95,9 @@ def build_payload(site_dir):
             raise SystemExit("missing data file: %s" % p)
     with open(comps_path, encoding="utf-8") as fh:
         comps = json.load(fh)
-    if comps.get("set") != 19:
-        raise SystemExit("set19_comps.json set != 19")
+    set_num = comps.get("set")
+    if not isinstance(set_num, int) or set_num < 19:
+        raise SystemExit("set19_comps.json invalid set: %r" % (set_num,))
     live = comps.get("live") or []
     pbe = comps.get("pbe") or []
     payload = {

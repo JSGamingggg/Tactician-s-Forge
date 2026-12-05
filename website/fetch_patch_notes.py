@@ -1,25 +1,17 @@
 #!/usr/bin/env python3
 """TFT's Helper — fetch official Riot TFT patch notes at build time.
 
-Downloads the official patch-notes article for each patch from Riot's
-TFT news site, extracts the article body from the page's __NEXT_DATA__
-JSON (patchNotesRichText + characterChanges blades), sanitizes the HTML
-to a safe subset (paragraphs, lists, emphasis, links — no images, no
-scripts, no styles, no tracking), and writes data/patch_notes.json.
+Automatically discovers the active TFT set's live and PBE patch-notes
+articles from Riot's TFT game-updates index AND probes the current/next
+minor versions for the active set, dropping older-set patches once a new
+set is live.
 
-Why build-time: the site is static and the client must never fetch Riot
-directly — and the fetch URL must never appear in served files (it lives
-only here, like fetch_comps.py). The Patches page renders the stored
-notes inline under each patch card; if a patch's notes aren't published
-yet (19.2 and 19.2-PBE both 404 as of 5 Dec 2026) the page falls back
-to the Riot link-out instead of an empty section.
+Downloads each article, extracts the body from __NEXT_DATA__ JSON,
+sanitizes the HTML to a safe subset (no images, scripts, styles, or
+third-party site lists), and writes data/patch_notes.json atomically
+(idempotently — only rewritten when patch content or versions change).
 
 Usage: fetch_patch_notes.py <site-dir>
-  Reads <site-dir>/data/patch_notes.json first (kept as the fallback).
-  Writes it atomically (tmp + replace).
-  Exit 0 if the file was written (even if some patches are unpublished);
-  exit 1 only if nothing could be written — build.sh then keeps the
-  committed copy.
 """
 import html as html_mod
 import json
@@ -30,32 +22,27 @@ import sys
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 
-PATCHES = {
-    "19.1": "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-19-1/",
-    "19.2": "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-19-2/",
-    "19.2-pbe": "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-19-2-pbe/",
-}
+NEWS_INDEX_URL = "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/"
+PATCH_URL_FMT = "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-%d-%d%s/"
+MIN_SUPPORTED_SET = 19
+
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
 
 ALLOWED_TAGS = {"p", "ul", "ol", "li", "strong", "em", "b", "i", "br",
                 "blockquote", "a"}
-# Tags whose entire subtree is dropped (no text kept).
 DROP_TAGS = {"script", "style", "iframe", "video",
              "audio", "svg", "form", "button", "noscript"}
-# Void tags to drop outright — they never get an end tag, so they must
-# NOT touch the drop depth (a <meta> inside a paragraph would otherwise
-# swallow the rest of the document).
 DROP_VOID_TAGS = {"img", "meta", "link", "input", "hr"}
+
+PATCH_SLUG_RE = re.compile(
+    r"/en-us/news/game-updates/teamfight-tactics-patch-(\d+)-(\d+)([a-z]?)(?:-pbe)?/?",
+    re.I,
+)
 
 
 class Sanitizer(HTMLParser):
-    """Whitelist HTML sanitizer: keeps safe text tags, drops the rest.
-
-    Unknown tags are unwrapped (their text is kept, the tag is not).
-    Only <a href> survives, and only http(s) targets. All other
-    attributes are stripped. Empty paragraphs/list items are dropped.
-    """
+    """Whitelist HTML sanitizer: keeps safe text tags, drops the rest."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -105,7 +92,6 @@ class Sanitizer(HTMLParser):
 
     def result(self):
         s = "".join(self.out)
-        # Drop empty paragraphs / list items left behind by stripped tags.
         s = re.sub(r"<p>(\s|&nbsp;|<br>)*</p>", "", s)
         s = re.sub(r"<li>(\s|&nbsp;|<br>)*</li>", "", s)
         s = re.sub(r"<ul>(\s|&nbsp;|<br>)*</ul>", "", s)
@@ -143,6 +129,86 @@ def fetch_page(url):
     return int(m.group(1)), text[:m.start()]
 
 
+def parse_patch_key(key):
+    """Parse '19.2b-pbe' -> (major:int, minor:int, letter:str, is_pbe:bool)."""
+    m = re.match(r"^(\d+)\.(\d+)([a-z]?)(-pbe)?$", str(key or "").strip().lower())
+    if not m:
+        return (0, 0, "", False)
+    return (int(m.group(1)), int(m.group(2)), m.group(3) or "", bool(m.group(4)))
+
+
+def detect_active_set(site_dir):
+    best = MIN_SUPPORTED_SET
+    for fname in ("set19_comps.json", "set19_pbe_catalog_preload.json"):
+        p = os.path.join(site_dir, "data", fname)
+        if not os.path.isfile(p):
+            continue
+        try:
+            with open(p, encoding="utf-8") as fh:
+                obj = json.load(fh)
+            for k in ("set", "setNumber"):
+                v = obj.get(k)
+                if isinstance(v, int) and v > best:
+                    best = v
+            m = re.search(r"Set\s*(\d+)", str(obj.get("setName") or ""), re.I)
+            if m and int(m.group(1)) > best:
+                best = int(m.group(1))
+        except Exception:
+            pass
+    return best
+
+
+def discover_patch_candidates(active_set, old_patches):
+    """Discover patch URLs for the active set from Riot's news index + probes.
+
+    Returns (target_set, {patch_key: url}) containing ONLY the target set's
+    live + next + PBE patches (older sets are dropped automatically).
+    """
+    found = {}
+    code, index_html = fetch_page(NEWS_INDEX_URL)
+    if code == 200 and index_html:
+        for m in PATCH_SLUG_RE.finditer(index_html):
+            maj = int(m.group(1))
+            min_v = int(m.group(2))
+            letter = (m.group(3) or "").lower()
+            slug = m.group(0).rstrip("/")
+            is_pbe = slug.lower().endswith("-pbe")
+            if maj < active_set:
+                continue
+            key = "%d.%d%s%s" % (maj, min_v, letter, "-pbe" if is_pbe else "")
+            found[key] = "https://teamfighttactics.leagueoflegends.com" + slug + "/"
+
+    # Include any existing current-set keys so a transient index failure keeps tracking them
+    for k, v in (old_patches or {}).items():
+        maj, _, _, _ = parse_patch_key(k)
+        if maj >= active_set and isinstance(v, dict) and v.get("sourceUrl"):
+            found.setdefault(k, v["sourceUrl"])
+
+    # Determine the highest set that has a live or discovered patch
+    target_set = active_set
+    live_minors = []
+    for k in found:
+        maj, min_v, _, is_pbe = parse_patch_key(k)
+        if maj == target_set and not is_pbe:
+            live_minors.append(min_v)
+
+    highest_minor = max(live_minors) if live_minors else 1
+    # Always probe current minor, next minor, and next minor PBE for target_set
+    for minor in sorted({1, highest_minor, highest_minor + 1}):
+        live_k = "%d.%d" % (target_set, minor)
+        found.setdefault(live_k, PATCH_URL_FMT % (target_set, minor, ""))
+    pbe_minor = highest_minor + 1
+    pbe_k = "%d.%d-pbe" % (target_set, pbe_minor)
+    found.setdefault(pbe_k, PATCH_URL_FMT % (target_set, pbe_minor, "-pbe"))
+
+    # Keep strictly target_set patches (older sets dropped)
+    filtered = {
+        k: u for k, u in found.items()
+        if parse_patch_key(k)[0] == target_set
+    }
+    return target_set, filtered
+
+
 def parse_notes(html_text, url):
     """Extract the article from a Riot news page's __NEXT_DATA__ JSON."""
     m = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>',
@@ -166,10 +232,6 @@ def parse_notes(html_text, url):
             blocks = []
             for ch in blade.get("characters", []):
                 for c in ch.get("changes", []):
-                    # The site never names third-party feed/tool sites in
-                    # visible text (stats are "Community Data"), so Riot's
-                    # "3RD PARTY FRIENDS" link list is dropped here — the
-                    # rest of the official notes is rendered in full.
                     if (c.get("title") or "").strip().upper() == "3RD PARTY FRIENDS":
                         continue
                     body = sanitize((c.get("description") or {}).get("body") or "")
@@ -184,23 +246,72 @@ def parse_notes(html_text, url):
             "sourceUrl": url, "intro": intro, "sections": sections}
 
 
+def compute_patch_summary(target_set, patches):
+    """Derive livePatch, nextPatch, and pbePatch strings from fetched patches."""
+    live_published = []
+    live_all = []
+    pbe_keys = []
+    for k, v in patches.items():
+        maj, min_v, letter, is_pbe = parse_patch_key(k)
+        if maj != target_set:
+            continue
+        if is_pbe:
+            pbe_keys.append((min_v, letter, k, v.get("status") == "published"))
+        else:
+            live_all.append((min_v, letter, k))
+            if v.get("status") == "published":
+                live_published.append((min_v, letter, k))
+
+    if live_published:
+        live_published.sort()
+        live_min, _, live_key = live_published[-1]
+    elif live_all:
+        live_all.sort()
+        live_min, _, live_key = live_all[0]
+    else:
+        live_min, live_key = 1, "%d.1" % target_set
+
+    next_key = "%d.%d" % (target_set, live_min + 1)
+    # Pick matching PBE key (prefer next minor's PBE)
+    pbe_key = "%d.%d-pbe" % (target_set, live_min + 1)
+    if pbe_keys:
+        published_pbes = [p for p in pbe_keys if p[3] and p[0] >= live_min]
+        if published_pbes:
+            published_pbes.sort()
+            pbe_key = published_pbes[-1][2]
+    pbe_display = re.sub(r"-pbe$", "-PBE", pbe_key, flags=re.I)
+    return live_key, next_key, pbe_display
+
+
 def main(argv):
     if len(argv) < 2:
         print("usage: fetch_patch_notes.py <site-dir>", file=sys.stderr)
         return 2
     site_dir = argv[1]
     out_path = os.path.join(site_dir, "data", "patch_notes.json")
-    old = {}
+    old_doc = {}
+    old_patches = {}
     if os.path.exists(out_path):
         try:
             with open(out_path, encoding="utf-8") as fh:
-                old = json.load(fh).get("patches", {}) or {}
+                old_doc = json.load(fh)
+                old_patches = old_doc.get("patches", {}) or {}
         except Exception:
-            old = {}
+            old_doc, old_patches = {}, {}
+
+    active_set = detect_active_set(site_dir)
+    target_set, candidates = discover_patch_candidates(active_set, old_patches)
+
+    # Sort keys deterministically (oldest minor to newest minor, live before pbe)
+    ordered_keys = sorted(
+        candidates.keys(),
+        key=lambda k: (parse_patch_key(k)[0], parse_patch_key(k)[1], parse_patch_key(k)[3], parse_patch_key(k)[2]),
+    )
 
     patches = {}
     wrote_any = False
-    for key, url in PATCHES.items():
+    for key in ordered_keys:
+        url = candidates[key]
         code, html_text = fetch_page(url)
         if code == 404:
             print("  %s: not published yet (404)" % key)
@@ -209,8 +320,8 @@ def main(argv):
             continue
         if code != 200 or not html_text:
             print("  %s: fetch failed (http %s) — keeping previous entry" % (key, code))
-            if key in old:
-                patches[key] = old[key]
+            if key in old_patches:
+                patches[key] = old_patches[key]
             else:
                 patches[key] = {"status": "not-published", "sourceUrl": url}
             continue
@@ -220,15 +331,42 @@ def main(argv):
             wrote_any = True
         except Exception as e:
             print("  %s: parse failed (%s) — keeping previous entry" % (key, e))
-            if key in old:
-                patches[key] = old[key]
+            if key in old_patches:
+                patches[key] = old_patches[key]
             else:
                 patches[key] = {"status": "not-published", "sourceUrl": url}
 
-    if not wrote_any and not old:
+    if not wrote_any and not old_patches:
         print("no patch notes could be fetched and no previous copy exists")
         return 1
+
+    # Ensure the derived nextPatch and pbePatch keys exist in patches
+    live_patch, next_patch, pbe_patch = compute_patch_summary(target_set, patches)
+    pbe_key = pbe_patch.lower()
+    if next_patch not in patches:
+        maj, mn, _, _ = parse_patch_key(next_patch)
+        patches[next_patch] = {"status": "not-published", "sourceUrl": PATCH_URL_FMT % (maj, mn, "")}
+    if pbe_key not in patches:
+        maj, mn, _, _ = parse_patch_key(pbe_key)
+        patches[pbe_key] = {"status": "not-published", "sourceUrl": PATCH_URL_FMT % (maj, mn, "-pbe")}
+
+    # Idempotent check: skip rewrite if nothing materially changed
+    same = (
+        old_doc.get("set") == target_set
+        and old_doc.get("livePatch") == live_patch
+        and old_doc.get("nextPatch") == next_patch
+        and old_doc.get("pbePatch") == pbe_patch
+        and old_doc.get("patches") == patches
+    )
+    if same:
+        print("patch notes unchanged (set=%d live=%s pbe=%s)" % (target_set, live_patch, pbe_patch))
+        return 0
+
     payload = {
+        "set": target_set,
+        "livePatch": live_patch,
+        "nextPatch": next_patch,
+        "pbePatch": pbe_patch,
         "fetchedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "patches": patches,
     }
@@ -236,7 +374,7 @@ def main(argv):
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, ensure_ascii=False)
     os.replace(tmp, out_path)
-    print("patch notes written: %s" % out_path)
+    print("patch notes written: %s (set=%d live=%s pbe=%s)" % (out_path, target_set, live_patch, pbe_patch))
     return 0
 
 

@@ -827,10 +827,13 @@ object TftAssetIconResolver {
         val cleanNorm = normalizeLookupKey(formatChampionDisplayName(nameOrId))
         if (environment == TftEnvironment.PBE) {
             (pbeChampionTraits[norm] ?: pbeChampionTraits[cleanNorm])?.let { return it }
+            if (pbeCatalogLoaded) return emptyList()
         }
-        return liveSetChampionTraits[norm]
-            ?: liveSetChampionTraits[cleanNorm]
-            ?: championTraitsCatalog[norm]
+        (liveSetChampionTraits[norm] ?: liveSetChampionTraits[cleanNorm])?.let { return it }
+        if (liveSetCatalogLoaded) {
+            return pbeChampionTraits[norm] ?: pbeChampionTraits[cleanNorm] ?: emptyList()
+        }
+        return championTraitsCatalog[norm]
             ?: championTraitsCatalog[cleanNorm]
             ?: pbeChampionTraits[norm]
             ?: pbeChampionTraits[cleanNorm]
@@ -842,10 +845,13 @@ object TftAssetIconResolver {
         val cleanNorm = normalizeLookupKey(formatChampionDisplayName(nameOrId))
         if (environment == TftEnvironment.PBE) {
             (pbeChampionCosts[norm] ?: pbeChampionCosts[cleanNorm])?.let { return it }
+            if (pbeCatalogLoaded) return null
         }
-        return liveSetChampionCosts[norm]
-            ?: liveSetChampionCosts[cleanNorm]
-            ?: championCostsCatalog[norm]
+        (liveSetChampionCosts[norm] ?: liveSetChampionCosts[cleanNorm])?.let { return it }
+        if (liveSetCatalogLoaded) {
+            return pbeChampionCosts[norm] ?: pbeChampionCosts[cleanNorm]
+        }
+        return championCostsCatalog[norm]
             ?: championCostsCatalog[cleanNorm]
             ?: pbeChampionCosts[norm]
             ?: pbeChampionCosts[cleanNorm]

@@ -6066,10 +6066,90 @@ class ExampleRobolectricTest {
         val pruned = repo.pruneOldSetPatches(mixedPatches, activeSetNumber = 20)
         assertEquals(listOf("20.1"), pruned.map { it.version })
     }
+
+    @Test
+    fun activeSetCatalogPurgesStaleSet18ChampionsAndBlocksCdragonSetRegression() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val cacheStore = OfflineMetaCacheStore(ctx)
+        val seeded = cacheStore.readOrSeedBundle()
+
+        // 1. Freshly seeded Set 19 bundle must contain zero Set 18 champions or Set 18 traits
+        val retiredNames = setOf("Elder Dragon", "Ivern", "Lux (Blackthorn)", "Lux (Blossom)")
+        val retiredTraits = setOf("Riftbeast", "Apex Predator", "Greenfather", "Blackthorn", "Blossom", "Avatar")
+        assertTrue("Expected full Set 19 LIVE roster", seeded.liveChampions.size >= 80)
+        assertTrue("Expected full Set 19 PBE roster", seeded.pbeChampions.size >= 80)
+        assertTrue(
+            "Seeded LIVE champions leaked Set 18 units: ${seeded.liveChampions.filter { it.name in retiredNames }.map { it.name }}",
+            seeded.liveChampions.none { it.name in retiredNames }
+        )
+        assertTrue(
+            "Seeded PBE champions leaked Set 18 units: ${seeded.pbeChampions.filter { it.name in retiredNames }.map { it.name }}",
+            seeded.pbeChampions.none { it.name in retiredNames }
+        )
+        assertTrue(
+            "Seeded LIVE traits leaked Set 18 traits",
+            seeded.liveTraits.none { it.name in retiredTraits }
+        )
+
+        // 2. Poisoned Set 18 champions in existingChampions + stale Set 18 CDragon snapshot must all be stripped
+        val poisonedChamps = listOf(
+            com.example.data.model.ChampionTierEntry("live_elderdragon", "Elder Dragon", 5, TierRank.A, TftEnvironment.LIVE, listOf("Apex Predator", "Riftbeast"), "5-Cost Flex", 3.92, 56.4, emptyList(), emptyList()),
+            com.example.data.model.ChampionTierEntry("live_ivern", "Ivern", 5, TierRank.A, TftEnvironment.LIVE, listOf("Greenfather"), "5-Cost Flex", 3.92, 56.4, emptyList(), emptyList()),
+            com.example.data.model.ChampionTierEntry("live_luxblackthorn", "Lux (Blackthorn)", 5, TierRank.A, TftEnvironment.LIVE, listOf("Blackthorn", "Avatar"), "5-Cost Flex", 3.92, 56.4, emptyList(), emptyList()),
+            com.example.data.model.ChampionTierEntry("live_luxblossom", "Lux (Blossom)", 5, TierRank.A, TftEnvironment.LIVE, listOf("Blossom", "Avatar"), "5-Cost Flex", 3.92, 56.4, emptyList(), emptyList())
+        )
+        val staleSet18CDragon = com.example.data.network.CDragonSetCatalogSnapshot(
+            environment = TftEnvironment.LIVE,
+            setNumber = 18,
+            setName = "Set 18",
+            champions = listOf(
+                com.example.data.network.CDragonChampionRecord("DA_18_ElderDragon", "Elder Dragon", 5, listOf("Apex Predator", "Riftbeast"), "Heat Without Equal", "Burn", ""),
+                com.example.data.network.CDragonChampionRecord("DA_18_Ivern", "Ivern", 5, listOf("Greenfather"), "Triggerseed", "Shield", "")
+            ),
+            traits = emptyList(),
+            items = emptyList(),
+            augments = emptyList(),
+            championIcons = emptyMap(),
+            championCosts = emptyMap(),
+            championTraits = emptyMap(),
+            championAbilities = emptyMap(),
+            traitIcons = emptyMap(),
+            traitDescriptions = emptyMap(),
+            itemIcons = emptyMap(),
+            itemDescriptions = emptyMap(),
+            itemComponents = emptyMap(),
+            augmentIcons = emptyMap(),
+            augmentDescriptions = emptyMap(),
+            fetchedFromNetwork = true
+        )
+        val refreshed = com.example.data.repository.MetaCatalogSyncHelper.refreshLiveCatalog(
+            existingChampions = seeded.liveChampions + poisonedChamps,
+            existingItems = seeded.liveItems,
+            existingAugments = seeded.liveAugments,
+            liveComps = emptyList(),
+            liveSetNumber = 19,
+            ddragonChampJson = null,
+            ddragonItemJson = null,
+            ddragonAugmentJson = null,
+            academyTiers = null,
+            previousSetNumber = 19,
+            cdragonCatalog = staleSet18CDragon,
+            existingTraits = seeded.liveTraits
+        )
+        assertTrue(
+            "Poisoned Set 18 champions must be purged on refresh",
+            refreshed.champions.none { it.name in retiredNames }
+        )
+        assertTrue(
+            "Set 19 champions must survive refresh intact",
+            refreshed.champions.any { it.name.equals("Ahri", ignoreCase = true) } && refreshed.champions.size >= 80
+        )
+
+        // 3. Mismatched CDragon setName labels (like Riot's 'Set10' on Set 18) are rejected
+        val repo = MetaRepository(ctx)
+        assertTrue(repo.hasMismatchedSetNumberLabel("Set10", expectedSetNumber = 19))
+        assertTrue(repo.hasMismatchedSetNumberLabel("Set 18", expectedSetNumber = 19))
+        assertFalse(repo.hasMismatchedSetNumberLabel("Set 19: Prismatic Tour", expectedSetNumber = 19))
+        assertEquals(35, OfflineMetaBundle.CURRENT_CACHE_VERSION)
+    }
 }
-
-
-
-
-
-

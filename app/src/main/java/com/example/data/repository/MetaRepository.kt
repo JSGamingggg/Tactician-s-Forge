@@ -303,11 +303,14 @@ class MetaRepository(
                 Regex("""Set\s*(\d+)""", RegexOption.IGNORE_CASE).find(it)?.groupValues?.getOrNull(1)?.toIntOrNull()
             }
             val phase1LiveSetNumber = listOfNotNull(
+                liveSetHint,
                 sharedUpdated?.payload?.setNumber,
                 metaTftLiveResult?.detectedSet,
                 academyLiveSetNum
             ).maxOrNull() ?: liveSetHint
             val phase1PbeSetNumber = listOfNotNull(
+                pbeSetHint,
+                phase1LiveSetNumber,
                 sharedUpdated?.payload?.pbeSetNumber,
                 metaTftPbeResult?.detectedSet,
                 mobalyticsPbeResult?.detectedPbeSet
@@ -417,13 +420,19 @@ class MetaRepository(
                 cdragonLive?.fetchedFromNetwork == true ||
                 cdragonPbe?.fetchedFromNetwork == true
 
+            // Set numbers are strictly monotonic (>= current active set, floor Set 19):
+            // when SharedCatalogSync returns UpToDate and per-source scrapers are skipped,
+            // a stale CommunityDragon snapshot (e.g. Set 18) must NEVER downgrade Set 19+ back to Set 18.
             val detectedLiveSet = listOfNotNull(
+                liveSetHint,
                 sharedUpdated?.payload?.setNumber,
                 cdragonLive?.setNumber,
                 metaTftLiveResult?.detectedSet,
                 academyLiveSetNum
             ).maxOrNull() ?: liveSetHint
             val detectedPbeSet = listOfNotNull(
+                pbeSetHint,
+                detectedLiveSet,
                 sharedUpdated?.payload?.pbeSetNumber,
                 cdragonPbe?.setNumber,
                 metaTftPbeResult?.detectedSet,
@@ -431,21 +440,23 @@ class MetaRepository(
             ).maxOrNull() ?: pbeSetHint
 
             // Guard: only merge a CDragon catalog whose set number matches
-            // the detected set so a stale set's traits can never leak in.
+            // the detected set so a stale set's champions/traits can never leak in.
             val cdragonLiveForMerge = cdragonLive?.takeIf { it.setNumber == detectedLiveSet }
             val cdragonPbeForMerge = cdragonPbe?.takeIf { it.setNumber == detectedPbeSet }
 
             val liveSetName = when {
-                cdragonLive != null && cdragonLive.setNumber == detectedLiveSet && cdragonLive.setName.isNotBlank() ->
-                    cdragonLive.setName
+                cdragonLiveForMerge != null && cdragonLiveForMerge.setName.isNotBlank() &&
+                    !hasMismatchedSetNumberLabel(cdragonLiveForMerge.setName, detectedLiveSet) ->
+                    cdragonLiveForMerge.setName
                 sharedUpdated != null && sharedUpdated.payload.setNumber == detectedLiveSet && sharedUpdated.payload.setName.isNotBlank() ->
                     sharedUpdated.payload.setName
                 detectedLiveSet == 19 -> TftEnvironment.LIVE.setName
                 else -> "Set $detectedLiveSet"
             }
             val pbeSetName = when {
-                cdragonPbe != null && cdragonPbe.setNumber == detectedPbeSet && cdragonPbe.setName.isNotBlank() -> {
-                    val base = cdragonPbe.setName
+                cdragonPbeForMerge != null && cdragonPbeForMerge.setName.isNotBlank() &&
+                    !hasMismatchedSetNumberLabel(cdragonPbeForMerge.setName, detectedPbeSet) -> {
+                    val base = cdragonPbeForMerge.setName
                     if (base.contains("PBE", ignoreCase = true)) base else "$base (PBE)"
                 }
                 detectedPbeSet == 19 -> TftEnvironment.PBE.setName
@@ -673,7 +684,7 @@ class MetaRepository(
                         academyTiers = tftAcademyCatalog,
                         ninjaChampRecommendations = liveChampRecs,
                         previousSetNumber = liveSetHint,
-                        cdragonCatalog = cdragonLive,
+                        cdragonCatalog = cdragonLiveForMerge,
                         latestPatch = mergedLivePatches.firstOrNull(),
                         existingTraits = currentBundle.liveTraits,
                         ddragonTraitJson = ddragonTraitJson,
@@ -692,7 +703,7 @@ class MetaRepository(
                         ninjaChampRecommendations = pbeChampRecs,
                         pbeSetNumber = detectedPbeSet,
                         previousPbeSetNumber = pbeSetHint,
-                        cdragonCatalog = cdragonPbe,
+                        cdragonCatalog = cdragonPbeForMerge,
                         latestPatch = mergedPbePatches.firstOrNull(),
                         existingTraits = currentBundle.pbeTraits,
                         metaTftCatalogStats = metaTftPbeCatalogStats
@@ -1061,5 +1072,11 @@ class MetaRepository(
             major == null || major >= activeSetNumber
         }
         return if (currentSetPatches.isNotEmpty()) currentSetPatches else patches
+    }
+
+    internal fun hasMismatchedSetNumberLabel(setName: String, expectedSetNumber: Int): Boolean {
+        val embedded = Regex("""Set\s*(\d+)""", RegexOption.IGNORE_CASE)
+            .find(setName)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        return embedded != null && embedded != expectedSetNumber
     }
 }

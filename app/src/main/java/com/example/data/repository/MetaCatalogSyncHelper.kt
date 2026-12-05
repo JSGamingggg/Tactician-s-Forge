@@ -311,10 +311,23 @@ object MetaCatalogSyncHelper {
             emptySet()
         }
 
-        // 1. Keep existing champions unless they belong to a foreign set, the Set rolled over, or an authoritative CDragon roster replaces them
+        // Compute authoritative trait norms from CDragon (when matching liveSetNumber) so
+        // retired-set champions (e.g., Set 18 Riftbeast/Greenfather/Blackthorn/Blossom/Avatar)
+        // are ALWAYS pruned even if a previous cache was poisoned, while future sets that
+        // legitimately re-use any trait name are never blocked.
+        val cdragonActiveTraitNorms = HashSet<String>().apply {
+            cdragonCatalog?.takeIf { it.setNumber == liveSetNumber }?.let { snap ->
+                snap.traits.forEach { t -> normKey(cleanTraitDisplayName(t.name)).takeIf { it.length >= 2 }?.let(::add) }
+                snap.champions.forEach { c -> c.traits.forEach { t -> normKey(cleanTraitDisplayName(t)).takeIf { it.length >= 2 }?.let(::add) } }
+            }
+        }
+
+        // 1. Keep existing champions unless they belong to a foreign/retired set, the Set rolled over, or an authoritative CDragon roster replaces them
         existing.forEach { champ ->
-            if (isForeignSetId(champ.id, liveSetNumber)) return@forEach
             val norm = normKey(champ.name)
+            if (isForeignSetChampion(champ, liveSetNumber, cdragonActiveTraitNorms) && !displayNameByUnit.containsKey(norm)) {
+                return@forEach
+            }
             if (shouldPurgeRetiredChamps && activeSetNorms.isNotEmpty() && !activeSetNorms.contains(norm)) {
                 return@forEach
             }
@@ -1553,6 +1566,39 @@ object MetaCatalogSyncHelper {
         return setNum in 1..99 && setNum != activeSetNumber
     }
 
+    /**
+     * Returns true when [champ] clearly belongs to a retired/foreign TFT set
+     * (e.g., Set 18's `Elder Dragon`, `Ivern`, `Lux (Blackthorn)`, `Lux (Blossom)`
+     * with retired traits like `Riftbeast`, `Apex Predator`, `Greenfather`, `Blackthorn`,
+     * `Blossom`, `Avatar`, etc.). Any trait present in [authoritativeTraitNorms] for the
+     * active set is exempt, so future sets reusing a trait name are never blocked.
+     */
+    internal fun isForeignSetChampion(
+        champ: ChampionTierEntry,
+        activeSetNumber: Int,
+        authoritativeTraitNorms: Set<String> = emptySet()
+    ): Boolean {
+        if (isForeignSetId(champ.id, activeSetNumber)) return true
+        if (activeSetNumber < 19) return false
+
+        // Multi-form Set 18 Avatar Lux variants (e.g. "Lux (Blackthorn)", "Lux (Blossom)")
+        val variantTrait = PAREN_VARIANT_REGEX.find(champ.name.trim())?.groupValues?.getOrNull(1)?.let { normKey(it) }
+        if (!variantTrait.isNullOrBlank() &&
+            variantTrait in RETIRED_SET_TRAIT_NORMS &&
+            variantTrait !in authoritativeTraitNorms
+        ) {
+            return true
+        }
+
+        if (champ.traits.isEmpty()) return false
+        val champTraitNorms = champ.traits.map { normKey(cleanTraitDisplayName(it)) }.filter { it.length >= 2 }
+        if (champTraitNorms.isEmpty()) return false
+        // If ALL of the champion's traits are retired-set-exclusive traits not present in the active set, drop it.
+        return champTraitNorms.all { traitNorm ->
+            traitNorm in RETIRED_SET_TRAIT_NORMS && traitNorm !in authoritativeTraitNorms
+        }
+    }
+
     internal fun isForeignTraitOrRetiredEntry(
         name: String,
         description: String,
@@ -1621,9 +1667,10 @@ object MetaCatalogSyncHelper {
     }
 
     private val FOREIGN_SET_ID_REGEX = Regex(
-        """(?:^|_)(?:da|tft|tftset|tft_set|set)_?(\d{1,2})_""",
+        """(?:^|_)(?:da(?:[a-z]{2,8})?|tft|tftset|tft_set|set)_?(\d{1,2})(?:_|[a-z])""",
         RegexOption.IGNORE_CASE
     )
+    private val PAREN_VARIANT_REGEX = Regex("""\(([A-Za-z\s]+)\)$""")
     private val TRAIT_SUFFIX_NAME_REGEX = Regex(
         """^([A-Za-z0-9'&/\-\s]+?)\s+(?:Emblem|Crest|Crown|Heart|Soul)$""",
         RegexOption.IGNORE_CASE
@@ -1647,6 +1694,9 @@ object MetaCatalogSyncHelper {
         "elderwood" to "elderwood",
         "blossom" to "blossom",
         "riftbeast" to "riftbeast",
+        "apex predator" to "apexpredator",
+        "emerald aspect" to "emeraldaspect",
+        "avatar" to "avatar",
         "sprykin" to "sprykin",
         "coven" to "coven",
         "inferno" to "inferno",
@@ -1671,6 +1721,7 @@ object MetaCatalogSyncHelper {
         "ascendant" to "ascendant",
         "grove" to "grove"
     )
+    private val RETIRED_SET_TRAIT_NORMS: Set<String> = RETIRED_SET_TOKENS.mapTo(HashSet()) { it.second }
 
     private fun normKey(raw: String): String =
         raw.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")

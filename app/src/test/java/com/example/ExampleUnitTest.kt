@@ -1186,7 +1186,69 @@ class ExampleUnitTest {
         val compactRow3NameBottom = overlayCompact.rowStepYDp * 3f + overlayCompact.hexHeightDp - overlayCompact.itemIconSizeDp * 0.92f + overlayCompact.itemIconSizeDp + 3.5f + overlayCompact.namePillHeightDp
         assertTrue("Compact bottom row name pill must fit cleanly inside board height", compactRow3NameBottom <= overlayCompact.totalBoardHeightDp)
     }
+
+    @Test
+    fun set18ChampionsArePurgedFromSet19CatalogAndStaleCdragonSet18IsIgnored() {
+        val set19Champs = listOf(
+            ChampionTierEntry("live_champ_sona", "Sona", 7, TierRank.S, TftEnvironment.LIVE, listOf("Composer", "Prodigy"), "7-Cost Unlockable", 3.5, 65.0, emptyList(), emptyList()),
+            ChampionTierEntry("live_champ_ahri", "Ahri", 4, TierRank.S, TftEnvironment.LIVE, listOf("KDA", "Arcanist"), "KDA Unit", 3.7, 61.0, emptyList(), emptyList()),
+            ChampionTierEntry("live_champ_lux", "Lux", 3, TierRank.A, TftEnvironment.LIVE, listOf("Disco", "Arcanist"), "Disco Unit", 4.1, 54.0, emptyList(), emptyList())
+        )
+        val poisonedSet18Champs = listOf(
+            ChampionTierEntry("live_elderdragon", "Elder Dragon", 5, TierRank.A, TftEnvironment.LIVE, listOf("Apex Predator", "Riftbeast"), "5-Cost Flex", 3.92, 56.4, emptyList(), emptyList()),
+            ChampionTierEntry("live_ivern", "Ivern", 5, TierRank.A, TftEnvironment.LIVE, listOf("Greenfather"), "5-Cost Flex", 3.92, 56.4, emptyList(), emptyList()),
+            ChampionTierEntry("live_luxblackthorn", "Lux (Blackthorn)", 5, TierRank.A, TftEnvironment.LIVE, listOf("Blackthorn", "Avatar"), "5-Cost Flex", 3.92, 56.4, emptyList(), emptyList()),
+            ChampionTierEntry("live_luxblossom", "Lux (Blossom)", 5, TierRank.A, TftEnvironment.LIVE, listOf("Blossom", "Avatar"), "5-Cost Flex", 3.92, 56.4, emptyList(), emptyList()),
+            ChampionTierEntry("live_da18elderdragon", "Elder Dragon", 5, TierRank.A, TftEnvironment.LIVE, listOf("Apex Predator", "Riftbeast"), "Carry", 3.85, 57.7, emptyList(), emptyList())
+        )
+        val staleSet18CDragon = com.example.data.network.CDragonSetCatalogSnapshot(
+            environment = TftEnvironment.LIVE,
+            setNumber = 18,
+            setName = "Set 18",
+            champions = listOf(
+                com.example.data.network.CDragonChampionRecord("DA_18_ElderDragon", "Elder Dragon", 5, listOf("Apex Predator", "Riftbeast"), "Heat Without Equal", "Burn", ""),
+                com.example.data.network.CDragonChampionRecord("DA_18_Ivern", "Ivern", 5, listOf("Greenfather"), "Triggerseed", "Shield", ""),
+                com.example.data.network.CDragonChampionRecord("DA_Lux18_Blackthorn", "Lux (Blackthorn)", 5, listOf("Blackthorn", "Avatar"), "Final Spark", "Mana", "")
+            ),
+            traits = emptyList(),
+            items = emptyList(),
+            augments = emptyList(),
+            championIcons = emptyMap(),
+            championCosts = emptyMap(),
+            championTraits = emptyMap(),
+            championAbilities = emptyMap(),
+            traitIcons = emptyMap(),
+            traitDescriptions = emptyMap(),
+            itemIcons = emptyMap(),
+            itemDescriptions = emptyMap(),
+            itemComponents = emptyMap(),
+            augmentIcons = emptyMap(),
+            augmentDescriptions = emptyMap(),
+            fetchedFromNetwork = true
+        )
+
+        val refreshed = MetaCatalogSyncHelper.refreshLiveCatalog(
+            existingChampions = set19Champs + poisonedSet18Champs,
+            existingItems = emptyList(),
+            existingAugments = emptyList(),
+            liveComps = emptyList(),
+            liveSetNumber = 19,
+            ddragonChampJson = null,
+            ddragonItemJson = null,
+            ddragonAugmentJson = null,
+            academyTiers = null,
+            previousSetNumber = 19,
+            cdragonCatalog = staleSet18CDragon
+        )
+
+        val names = refreshed.champions.map { it.name }.toSet()
+        assertFalse("Elder Dragon must be purged", "Elder Dragon" in names)
+        assertFalse("Ivern must be purged", "Ivern" in names)
+        assertFalse("Lux (Blackthorn) must be purged", "Lux (Blackthorn)" in names)
+        assertFalse("Lux (Blossom) must be purged", "Lux (Blossom)" in names)
+        assertTrue("Set 19 Sona must remain", "Sona" in names)
+        assertTrue("Set 19 Ahri must remain", "Ahri" in names)
+        assertTrue("Set 19 Lux must remain", "Lux" in names)
+        assertEquals(35, OfflineMetaBundle.CURRENT_CACHE_VERSION)
+    }
 }
-
-
-

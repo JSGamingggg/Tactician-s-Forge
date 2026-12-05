@@ -158,7 +158,10 @@ class CommunityDragonTftCatalogFetcher(
             val setNumber = chosenSet.first
             val setObj = chosenSet.second
             val rawSetName = setObj.optString("name").trim()
+            val rawEmbeddedSetNum = Regex("""Set\s*(\d+)""", RegexOption.IGNORE_CASE)
+                .find(rawSetName)?.groupValues?.getOrNull(1)?.toIntOrNull()
             val setName = when {
+                rawEmbeddedSetNum != null && rawEmbeddedSetNum != setNumber -> "Set $setNumber"
                 rawSetName.contains("Set", ignoreCase = true) -> rawSetName
                 rawSetName.isNotBlank() -> "Set $setNumber: $rawSetName"
                 else -> "Set $setNumber"
@@ -188,6 +191,8 @@ class CommunityDragonTftCatalogFetcher(
                     }
                     if (cost !in 1..7 || traits.isEmpty()) continue
                     if (isNonPlayableUnit(apiName, rawName)) continue
+                    val explicitChampSet = extractExplicitSetNumber(apiName)
+                    if (explicitChampSet != null && explicitChampSet != setNumber) continue
 
                     val displayName = formatChampionDisplayName(rawName.ifBlank { apiName })
                     if (displayName.isBlank()) continue

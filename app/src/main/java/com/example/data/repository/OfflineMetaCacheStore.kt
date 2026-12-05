@@ -111,13 +111,12 @@ data class OfflineMetaBundle(
     }
 
     companion object {
-        // Bumped 33 -> 34 on 5 Dec 2026: bundles persisted before this
-        // version may contain a poisoned per-champion trait map (a stale
-        // Set 18 CommunityDragon catalog merged into the live Set 19
-        // catalog, e.g. Lunar on Alune/Aphelios). The bump forces a
-        // re-seed from the bundled Set 19 catalog; MetaRepository now
-        // guards the merge by set number so it cannot re-poison.
-        const val CURRENT_CACHE_VERSION = 34
+        // Bumped 34 -> 35 on 5 Dec 2026: on UpToDate shared-catalog ticks,
+        // detectedLiveSet/detectedPbeSet previously lacked liveSetHint/pbeSetHint
+        // in maxOrNull() and regressed from 19 -> 18 when CommunityDragon still
+        // served Set 18, letting Set 18 champions (Elder Dragon, Ivern, Lux variants)
+        // overwrite Set 19 in v34 caches. Bumping to 35 purges all poisoned caches.
+        const val CURRENT_CACHE_VERSION = 35
     }
 }
 
@@ -235,81 +234,124 @@ class OfflineMetaCacheStore(context: Context) {
                         .filter { it.id.startsWith("tftips_") || it.sourceUrl.contains("tftips.app", ignoreCase = true) }
                         .distinctBy { it.id.trim().lowercase().ifBlank { "${it.environment.name}_${it.version.lowercase()}" } }
                         .ifEmpty { MetaCatalogData.pbePatches }
-                    val resolvedLiveTraits = parsed.liveTraits.ifEmpty {
-                        MetaCatalogSyncHelper.buildSeededTraitsFromChampions(
-                            champions = parsed.liveChampions,
-                            environment = TftEnvironment.LIVE,
-                            traitDescriptions = parsed.liveTraitDescriptions
-                        )
+                    val liveSetNum = (Regex("""Set\s*(\d+)""", RegexOption.IGNORE_CASE)
+                        .find(parsed.liveVersionInfo.liveSetName)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 19)
+                        .coerceAtLeast(19)
+                    val pbeSetNum = (Regex("""Set\s*(\d+)""", RegexOption.IGNORE_CASE)
+                        .find(parsed.liveVersionInfo.pbeSetName)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 19)
+                        .coerceAtLeast(liveSetNum)
+                    val cleanLiveChamps = parsed.liveChampions.filterNot {
+                        MetaCatalogSyncHelper.isForeignSetChampion(it, liveSetNum)
                     }
-                    val resolvedPbeTraits = parsed.pbeTraits.ifEmpty {
-                        MetaCatalogSyncHelper.buildSeededTraitsFromChampions(
-                            champions = parsed.pbeChampions,
-                            environment = TftEnvironment.PBE,
-                            traitDescriptions = parsed.pbeTraitDescriptions
-                        )
+                    val cleanPbeChamps = parsed.pbeChampions.filterNot {
+                        MetaCatalogSyncHelper.isForeignSetChampion(it, pbeSetNum)
                     }
-                    val liveSetNum = Regex("""Set\s*(\d+)""", RegexOption.IGNORE_CASE)
-                        .find(parsed.liveVersionInfo.liveSetName)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 19
-                    val pbeSetNum = Regex("""Set\s*(\d+)""", RegexOption.IGNORE_CASE)
-                        .find(parsed.liveVersionInfo.pbeSetName)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 19
-                    val liveActiveTraits = MetaCatalogSyncHelper.buildActiveTraitNormsFromChampions(parsed.liveChampions, resolvedLiveTraits)
-                    val pbeActiveTraits = MetaCatalogSyncHelper.buildActiveTraitNormsFromChampions(parsed.pbeChampions, resolvedPbeTraits)
+                    // If a cached bundle's champion roster was severely poisoned by a retired set,
+                    // fall through to re-seed cleanly from the bundled active-set catalog.
+                    val rosterLooksHealthy = cleanLiveChamps.size >= 40 && cleanPbeChamps.size >= 40
+                    if (rosterLooksHealthy) {
+                        val liveChampTraitNorms = MetaCatalogSyncHelper.buildActiveTraitNormsFromChampions(cleanLiveChamps)
+                        val pbeChampTraitNorms = MetaCatalogSyncHelper.buildActiveTraitNormsFromChampions(cleanPbeChamps)
+                        val resolvedLiveTraits = parsed.liveTraits
+                            .filter { t ->
+                                val norm = t.name.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
+                                liveChampTraitNorms.isEmpty() || norm in liveChampTraitNorms
+                            }
+                            .ifEmpty {
+                                MetaCatalogSyncHelper.buildSeededTraitsFromChampions(
+                                    champions = cleanLiveChamps,
+                                    environment = TftEnvironment.LIVE,
+                                    traitDescriptions = parsed.liveTraitDescriptions
+                                )
+                            }
+                        val resolvedPbeTraits = parsed.pbeTraits
+                            .filter { t ->
+                                val norm = t.name.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
+                                pbeChampTraitNorms.isEmpty() || norm in pbeChampTraitNorms
+                            }
+                            .ifEmpty {
+                                MetaCatalogSyncHelper.buildSeededTraitsFromChampions(
+                                    champions = cleanPbeChamps,
+                                    environment = TftEnvironment.PBE,
+                                    traitDescriptions = parsed.pbeTraitDescriptions
+                                )
+                            }
+                        val liveActiveTraits = MetaCatalogSyncHelper.buildActiveTraitNormsFromChampions(cleanLiveChamps, resolvedLiveTraits)
+                        val pbeActiveTraits = MetaCatalogSyncHelper.buildActiveTraitNormsFromChampions(cleanPbeChamps, resolvedPbeTraits)
 
-                    val cleanLiveItems = parsed.liveItems.filterNot {
-                        TftAssetIconResolver.isBoardPropOrInstrument(it.name) ||
-                            MetaCatalogSyncHelper.isForeignTraitOrRetiredEntry(it.name, it.statsSummary, it.id, liveActiveTraits, liveSetNum)
+                        val cleanLiveItems = parsed.liveItems.filterNot {
+                            TftAssetIconResolver.isBoardPropOrInstrument(it.name) ||
+                                MetaCatalogSyncHelper.isForeignTraitOrRetiredEntry(it.name, it.statsSummary, it.id, liveActiveTraits, liveSetNum)
+                        }
+                        val cleanPbeItems = parsed.pbeItems.filterNot {
+                            TftAssetIconResolver.isBoardPropOrInstrument(it.name) ||
+                                MetaCatalogSyncHelper.isForeignTraitOrRetiredEntry(it.name, it.statsSummary, it.id, pbeActiveTraits, pbeSetNum)
+                        }
+                        val cleanLiveAugments = parsed.liveAugments.filterNot {
+                            MetaCatalogSyncHelper.isForeignTraitOrRetiredEntry(it.name, it.description, it.id, liveActiveTraits, liveSetNum)
+                        }
+                        val cleanPbeAugments = parsed.pbeAugments.filterNot {
+                            MetaCatalogSyncHelper.isForeignTraitOrRetiredEntry(it.name, it.description, it.id, pbeActiveTraits, pbeSetNum)
+                        }
+                        val normalizedLiveSetName = parsed.liveVersionInfo.liveSetName.let { raw ->
+                            val emb = Regex("""Set\s*(\d+)""", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                            if (emb == null || emb < 19) TftEnvironment.LIVE.setName else raw
+                        }
+                        val normalizedPbeSetName = parsed.liveVersionInfo.pbeSetName.let { raw ->
+                            val emb = Regex("""Set\s*(\d+)""", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                            if (emb == null || emb < 19) TftEnvironment.PBE.setName else raw
+                        }
+                        val sanitized = if (cleanLive != parsed.liveComps ||
+                            cleanPbe != parsed.pbeComps ||
+                            cleanLiveChamps.size != parsed.liveChampions.size ||
+                            cleanPbeChamps.size != parsed.pbeChampions.size ||
+                            cleanLivePatches.size != parsed.livePatches.size ||
+                            cleanPbePatches.size != parsed.pbePatches.size ||
+                            cleanLiveItems.size != parsed.liveItems.size ||
+                            cleanPbeItems.size != parsed.pbeItems.size ||
+                            cleanLiveAugments.size != parsed.liveAugments.size ||
+                            cleanPbeAugments.size != parsed.pbeAugments.size ||
+                            resolvedLiveTraits != parsed.liveTraits ||
+                            resolvedPbeTraits != parsed.pbeTraits ||
+                            normalizedLiveSetName != parsed.liveVersionInfo.liveSetName ||
+                            normalizedPbeSetName != parsed.liveVersionInfo.pbeSetName
+                        ) {
+                            parsed.copy(
+                                liveVersionInfo = parsed.liveVersionInfo.copy(
+                                    liveSetName = normalizedLiveSetName,
+                                    pbeSetName = normalizedPbeSetName
+                                ),
+                                liveComps = cleanLive,
+                                pbeComps = cleanPbe,
+                                liveChampions = cleanLiveChamps,
+                                pbeChampions = cleanPbeChamps,
+                                liveTraits = resolvedLiveTraits,
+                                pbeTraits = resolvedPbeTraits,
+                                liveItems = cleanLiveItems,
+                                pbeItems = cleanPbeItems,
+                                liveAugments = cleanLiveAugments,
+                                pbeAugments = cleanPbeAugments,
+                                livePatches = cleanLivePatches,
+                                pbePatches = cleanPbePatches,
+                                compsSignature = TftNinjaCompsScraper.computeCompsSignature(cleanLive, cleanPbe)
+                            )
+                        } else {
+                            parsed
+                        }
+                        sharedBundlesByPath[cacheKey] = sanitized
+                        if (!skipResolverSync) {
+                            TftAssetIconResolver.updateDdragonCatalog(
+                                version = sanitized.ddragonVersion,
+                                championJson = sanitized.ddragonChampionJson,
+                                itemJson = sanitized.ddragonItemJson,
+                                augmentJson = sanitized.ddragonAugmentJson,
+                                traitJson = sanitized.ddragonTraitJson
+                            )
+                            applyPersistedLiveSetCatalogIfPresent(sanitized)
+                            applyPersistedPbeCatalogIfPresent(sanitized)
+                        }
+                        return sanitized
                     }
-                    val cleanPbeItems = parsed.pbeItems.filterNot {
-                        TftAssetIconResolver.isBoardPropOrInstrument(it.name) ||
-                            MetaCatalogSyncHelper.isForeignTraitOrRetiredEntry(it.name, it.statsSummary, it.id, pbeActiveTraits, pbeSetNum)
-                    }
-                    val cleanLiveAugments = parsed.liveAugments.filterNot {
-                        MetaCatalogSyncHelper.isForeignTraitOrRetiredEntry(it.name, it.description, it.id, liveActiveTraits, liveSetNum)
-                    }
-                    val cleanPbeAugments = parsed.pbeAugments.filterNot {
-                        MetaCatalogSyncHelper.isForeignTraitOrRetiredEntry(it.name, it.description, it.id, pbeActiveTraits, pbeSetNum)
-                    }
-                    val sanitized = if (cleanLive != parsed.liveComps ||
-                        cleanPbe != parsed.pbeComps ||
-                        cleanLivePatches.size != parsed.livePatches.size ||
-                        cleanPbePatches.size != parsed.pbePatches.size ||
-                        cleanLiveItems.size != parsed.liveItems.size ||
-                        cleanPbeItems.size != parsed.pbeItems.size ||
-                        cleanLiveAugments.size != parsed.liveAugments.size ||
-                        cleanPbeAugments.size != parsed.pbeAugments.size ||
-                        resolvedLiveTraits != parsed.liveTraits ||
-                        resolvedPbeTraits != parsed.pbeTraits
-                    ) {
-                        parsed.copy(
-                            liveComps = cleanLive,
-                            pbeComps = cleanPbe,
-                            liveTraits = resolvedLiveTraits,
-                            pbeTraits = resolvedPbeTraits,
-                            liveItems = cleanLiveItems,
-                            pbeItems = cleanPbeItems,
-                            liveAugments = cleanLiveAugments,
-                            pbeAugments = cleanPbeAugments,
-                            livePatches = cleanLivePatches,
-                            pbePatches = cleanPbePatches,
-                            compsSignature = TftNinjaCompsScraper.computeCompsSignature(cleanLive, cleanPbe)
-                        )
-                    } else {
-                        parsed
-                    }
-                    sharedBundlesByPath[cacheKey] = sanitized
-                    if (!skipResolverSync) {
-                        TftAssetIconResolver.updateDdragonCatalog(
-                            version = sanitized.ddragonVersion,
-                            championJson = sanitized.ddragonChampionJson,
-                            itemJson = sanitized.ddragonItemJson,
-                            augmentJson = sanitized.ddragonAugmentJson,
-                            traitJson = sanitized.ddragonTraitJson
-                        )
-                        applyPersistedLiveSetCatalogIfPresent(sanitized)
-                        applyPersistedPbeCatalogIfPresent(sanitized)
-                    }
-                    return sanitized
                 }
             }
         }
@@ -347,8 +389,7 @@ class OfflineMetaCacheStore(context: Context) {
         val preloadedPbeAugments = preloadedSet19Catalog?.augments.orEmpty()
 
         val enrichedLiveChamps = (preloadedSet19LiveChamps.ifEmpty {
-            preloadedLegacyCatalog?.champions?.takeIf { it.isNotEmpty() }
-                ?: baseSeed.liveChampions.map { it.copy(synergyComps = emptyList()) }
+            baseSeed.liveChampions.map { it.copy(synergyComps = emptyList()) }
         }).map { champ ->
             val resolvedAbility = TftAssetIconResolver.resolveChampionAbility(champ.name, TftEnvironment.LIVE)
             val abilityName = champ.abilityName.ifBlank { resolvedAbility?.first.orEmpty() }
@@ -358,7 +399,7 @@ class OfflineMetaCacheStore(context: Context) {
             else champ.copy(abilityName = abilityName, abilityDescription = abilityDesc)
         }
         val enrichedLiveItems = (preloadedSet19LiveItems.ifEmpty {
-            preloadedLegacyCatalog?.items?.takeIf { it.isNotEmpty() } ?: baseSeed.liveItems
+            baseSeed.liveItems
         }).map { item ->
             val desc = sanitizeTftDescription(item.statsSummary)
                 .ifBlank { TftAssetIconResolver.resolveItemDescription(item.name, TftEnvironment.LIVE).orEmpty() }
@@ -367,8 +408,7 @@ class OfflineMetaCacheStore(context: Context) {
             else item.copy(statsSummary = desc, components = comps)
         }
         val enrichedLiveAugments = (preloadedSet19LiveAugments.ifEmpty {
-            preloadedLegacyCatalog?.augments?.takeIf { it.isNotEmpty() }
-                ?: baseSeed.liveAugments.map { it.copy(synergyComps = emptyList()) }
+            baseSeed.liveAugments.map { it.copy(synergyComps = emptyList()) }
         }).map { aug ->
             val resolvedDesc = TftAssetIconResolver.resolveAugmentDescription(aug.name, TftEnvironment.LIVE)
             val cleanDesc = resolvedDesc?.takeIf { it.isNotBlank() } ?: sanitizeTftDescription(aug.description)

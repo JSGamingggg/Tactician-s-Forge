@@ -175,9 +175,28 @@ function faceHtml(url, name, extraCls, items) {
   const safe = safeUrl(url);
   return `<span class="face ${extraCls || ""}" data-champ="${esc(name)}"${itemsAttr}><span class="init">${esc(initials(name))}</span>${safe ? `<img src="${esc(safe)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}</span>`;
 }
-function thumbHtml(url, name) {
+function thumbHtml(url, name, extraCls) {
   const safe = safeUrl(url);
-  return `<span class="thumb"><span class="init">${esc(initials(name))}</span>${safe ? `<img src="${esc(safe)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}</span>`;
+  return `<span class="thumb${extraCls ? " " + esc(extraCls) : ""}"><span class="init">${esc(initials(name))}</span>${safe ? `<img src="${esc(safe)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}</span>`;
+}
+/* Augment tier (from the catalog — the source of truth) and its icon with
+   a tier frame, so the frame always matches the augment's real tier even
+   when Riot's single-version icon art is gold-toned (e.g. Deadlier Caps
+   is Prismatic, but Data Dragon only serves its gold _II art). */
+function augTier19(name) {
+  const a = (D19 && D19.augments || []).find(x => x.name === name);
+  return (a && a.tier) || "";
+}
+function augThumbHtml(name) {
+  const t = augTier19(name);
+  return thumbHtml(augIcon19(name), name, t ? "aug-" + t.toLowerCase() : "");
+}
+/* Items that exist in the current set's catalog (82 in Set 19). Pop-ups
+   only ever show these — stale refs from older sets (Guardbreaker,
+   Redemption, Runaan's Hurricane in "Builds into") are dropped. */
+function knownItems19(names) {
+  const s = new Set((D19.items || []).map(i => i.name));
+  return (names || []).filter(n => s.has(n));
 }
 /* 56px square face for comp-detail unit rows (was unstyled -> 1024px blow-up) */
 function ufaceHtml(url, name, costCls, items) {
@@ -353,10 +372,10 @@ function champPopupHtml(name, contextItems, hasContextItems) {
   const itemsLabel = hasContextItems ? "Items on this board" : "Suggested items";
   const iconUrl = champIcon19(displayName);
   const traitsHtml = traits.length
-    ? traits.map(t => `<span class="item-chip">${thumbHtml(traitIcon19(t), t)}${esc(t)}</span>`).join("")
+    ? traits.map(t => `<button type="button" class="item-chip" data-pop="trait:${esc(t)}">${thumbHtml(traitIcon19(t), t)}${esc(t)}</button>`).join("")
     : `<span class="muted small">No traits in the data.</span>`;
   const itemsHtml = items.length
-    ? items.map(n => `<span class="item-chip" title="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</span>`).join("")
+    ? items.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}" title="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")
     : `<span class="muted small">${hasContextItems ? "No items on this board." : "No suggested items."}</span>`;
   return `<button class="champ-pop-close" data-champpop-close aria-label="Close">✕</button>
     <div class="champ-pop-head">
@@ -425,13 +444,26 @@ document.addEventListener("click", e => {
   const closeBtn = e.target && e.target.closest ? e.target.closest("[data-champpop-close]") : null;
   if (closeBtn) { hideChampPopup(); return; }
   const t = e.target && e.target.closest ? e.target.closest("[data-champ]") : null;
+  /* Faces inside an open sheet belong to the sheet: roster faces are
+     detail buttons (the data-pop handler opens their sheet), the sheet's
+     own head face does nothing — never pin a hover preview over a sheet. */
+  if (t && t.closest("#sheetRoot")) return;
   if (!_champPopTouch) {
-    /* Desktop: hover owns the popup; a click elsewhere dismisses a pinned one. */
+    /* Desktop: hover owns the preview; a click on a bare champion face
+       opens its detail sheet (faces inside a detail button are owned by
+       the button — the delegated data-pop handler opens the sheet). */
+    if (t && !t.closest("[data-pop]")) { openChamp19Sheet(t.dataset.champ, location.hash); return; }
     if (!t && _champPopEl && !_champPopEl.contains(e.target)) hideChampPopup();
     return;
   }
   if (t) {
-    if (_champPopPinned && _champPopName === t.dataset.champ) return; /* 2nd tap: let the link work */
+    /* A face inside a detail button belongs to the button: the tap opens
+       the detail sheet on the FIRST tap — it must not be hijacked into
+       the hover preview (that was the Rakan bug: tap did nothing but pin
+       the small preview). A bare face (comp boards, rosters) pins the
+       preview on the first tap and opens the detail sheet on the second. */
+    if (t.closest("[data-pop]")) return;
+    if (_champPopPinned && _champPopName === t.dataset.champ) { openChamp19Sheet(t.dataset.champ, location.hash); return; }
     e.preventDefault(); e.stopPropagation();
     showChampPopup(t, t.dataset.champ, true);
     return;
@@ -497,8 +529,8 @@ function renderHome() {
 function browseCats() {
   return [
     { id: "champs", label: "Champions", desc: "Every champion in the set, grouped by cost", count: d19Champs().length + " champions", banner: "assets/home/Jinx_0.jpg" },
-    { id: "items", label: "Items", desc: "Combined items, components and artifacts", count: (D19.items || []).length + " items", banner: "assets/home/browse-items.jpg" },
-    { id: "augments", label: "Augments", desc: "Every augment in the set, by tier", count: (D19.augments || []).length + " augments", banner: "assets/home/browse-augments.jpg" }
+    { id: "items", label: "Items", desc: "Combined items, components and artifacts", count: (D19.items || []).length + " items", banner: "assets/home/browse-items.jpg", strip: true },
+    { id: "augments", label: "Augments", desc: "Every augment in the set, by tier", count: (D19.augments || []).length + " augments", banner: "assets/home/browse-augments.jpg", strip: true }
   ];
 }
 function renderBrowse(cat) {
@@ -524,7 +556,7 @@ function renderBrowse(cat) {
       <h1 class="browse-title">Browse the set</h1>
       <p class="browse-sub">Set 19 · ${esc(LIVE_SET_LABEL)} · ${envLabel()}</p>
       ${cats.map(c => `<a class="browse-cat ${cat === c.id ? "on" : ""}" data-cat="${c.id}" href="#/browse/${c.id}">
-        <span class="browse-cat-banner" style="background-image:url('${esc(c.banner)}')"></span>
+        <span class="browse-cat-banner${c.strip ? " banner-strip" : ""}" style="background-image:url('${esc(c.banner)}')"></span>
         <span class="browse-cat-foot"><span class="browse-cat-body"><b>${esc(c.label)}</b><i>${esc(c.desc)}</i></span>
         <span class="browse-cat-count">${esc(c.count)}</span></span></a>`).join("")}
       <p class="browse-nav-note">Tap a category — it slides to the side and the list opens beside it. Both sides stay scrollable.</p>
@@ -593,6 +625,12 @@ const champ19UI = { q: "", cost: "all", trait: "all" };
 function renderChamps19(root) {
   const view = root || $("#view");
   const traits = d19Traits();
+  /* No filter chip with 0 items, anywhere on the site: costs with no
+     champions in the current set are hidden (same rule as item categories
+     and augment tiers below). */
+  const costCounts = {};
+  d19Champs().forEach(c => { costCounts[c.cost] = (costCounts[c.cost] || 0) + 1; });
+  const costs = ["all", "1", "2", "3", "4", "5", "7"].filter(c => c === "all" || (costCounts[c] || 0) > 0);
   view.innerHTML = `
   <section>
     ${root ? "" : `<p><a href="#/">← Home</a></p>`}
@@ -604,7 +642,7 @@ function renderChamps19(root) {
       <input class="search" id="cq" type="search" placeholder="Search champions…" value="${esc(champ19UI.q)}" autocomplete="off">
       <select class="sel" id="traitSel" style="margin-bottom:10px"><option value="all">All traits</option>${traits.map(t => `<option ${champ19UI.trait === t ? "selected" : ""} value="${esc(t)}">${esc(t)}</option>`).join("")}</select>
     </div>
-    <div class="chips" id="costChips">${["all", "1", "2", "3", "4", "5", "7"].map(c => `<button class="chip ${champ19UI.cost === c ? "on" : ""}" data-cost="${c}">${c === "all" ? "All costs" : c + " cost"}</button>`).join("")}</div>
+    <div class="chips" id="costChips">${costs.map(c => `<button class="chip ${champ19UI.cost === c ? "on" : ""}" data-cost="${c}">${c === "all" ? "All costs" : c + " cost"}</button>`).join("")}</div>
     <div id="champList"></div>
     <p class="muted small" style="margin-top:10px">Champions are grouped by cost. Meta tiers live on the <a href="#/comps">Comps</a> page.</p>
   </section>`;
@@ -626,11 +664,11 @@ function renderChamp19List(scope) {
     if (!group.length) return "";
     return `<div class="cost-head"><b class="c${cost}">${cost}-cost</b><span class="bar"></span><span class="muted small">${group.length}</span></div>
     <div class="grid">${group.map(c => `
-      <a class="unit ${COST[c.cost] || "c1"}" href="#/champ/${encodeURIComponent(c.name)}">
+      <button type="button" class="unit ${COST[c.cost] || "c1"}" data-pop="champ:${esc(c.name)}">
         ${faceHtml(champIcon19(c.name), c.name)}
         <span class="nm">${esc(c.name)}</span>
         <span class="sub2">${c.cost} cost · ${esc((c.traits || []).join(" · "))}</span>
-      </a>`).join("")}</div>`;
+      </button>`).join("")}</div>`;
   }).join("");
 }
 function openChamp19Sheet(name, returnTo) {
@@ -642,17 +680,20 @@ function openChamp19Sheet(name, returnTo) {
       <div class="tag-row">${costPill(c.cost)}<span class="pill gold">LIVE · ${LIVE_PATCH}</span></div></div>
     </div>
     <h2>Traits</h2>
-    <div class="tag-row">${(c.traits || []).map(t => `<a class="item-chip" href="#/trait/${encodeURIComponent(t)}">${thumbHtml((D19.traitIcons || {})[t], t)}${esc(t)}</a>`).join("") || `<span class="muted">—</span>`}</div>
+    <div class="tag-row">${(c.traits || []).map(t => `<button type="button" class="item-chip" data-pop="trait:${esc(t)}">${thumbHtml((D19.traitIcons || {})[t], t)}${esc(t)}</button>`).join("") || `<span class="muted">—</span>`}</div>
     <h2>Ability — ${esc(c.abilityName || "")}</h2>
     <p class="kv">${esc(c.abilityDescription || "No ability text in the data.")}</p>
     <h2>Suggested items</h2>
-    <div class="tag-row">${(c.items || []).map(n => `<a class="item-chip" href="#/item/${encodeURIComponent(n)}">${thumbHtml((D19.itemIcons || {})[n], n)}${esc(n)}</a>`).join("") || `<span class="muted">—</span>`}</div>
+    <div class="tag-row">${(c.items || []).map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml((D19.itemIcons || {})[n], n)}${esc(n)}</button>`).join("") || `<span class="muted">—</span>`}</div>
     <p class="muted small" style="margin-top:10px">Set 19 · ${envLabel()}.</p>
     <div style="margin-top:14px">${favStarBtn("champs", c.name, "Save champion")}</div>`, returnTo);
 }
 
 /* ---------- SHEETS (bottom sheets on phones, centred modal on PC) ---------- */
 function openSheet(html, returnTo) {
+  /* A sheet replaces any hover pop-up: the pop-up sits above the sheet
+     layer (z-index 90 vs 60), so it must go or it floats over the sheet. */
+  hideChampPopup();
   const root = $("#sheetRoot");
   root.innerHTML = `<div class="sheet-wrap" id="sheetWrap"><div class="sheet"><div class="grab"></div>
     <button class="close" id="sheetClose" aria-label="Close">✕</button>${html}</div></div>`;
@@ -666,7 +707,11 @@ function openItem19Sheet(name, returnTo) {
   const it = (D19.items || []).find(x => x.name === name);
   if (!it) return;
   const icon = (D19.itemIcons || {})[name] || "";
-  const into = it.into || [], combine = it.combine || [];
+  /* Only items in the current set's catalog are shown — stale "Builds
+     into"/"Built from" refs from older sets are dropped here (and scrubbed
+     at build time in build.sh), so a pop-up never lists an item that
+     doesn't exist in Set 19. */
+  const into = knownItems19(it.into), combine = knownItems19(it.combine);
   const cat = itemCategory19(it);
   openSheet(`
     <div class="detail-head">${thumbHtml(icon, it.name)}
@@ -675,17 +720,16 @@ function openItem19Sheet(name, returnTo) {
     </div>
     ${(it.bonus || []).map(b => `<p class="kv">${esc(b)}</p>`).join("")}
     <h2>Built from</h2>
-    <div class="tag-row">${combine.length ? combine.map(n => `<a class="item-chip" href="#/item/${encodeURIComponent(n)}">${thumbHtml((D19.itemIcons || {})[n], n)}${esc(n)}</a>`).join("") : `<span class="muted">Base component — not crafted.</span>`}</div>
+    <div class="tag-row">${combine.length ? combine.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml((D19.itemIcons || {})[n], n)}${esc(n)}</button>`).join("") : `<span class="muted">Base component — not crafted.</span>`}</div>
     <h2>Builds into</h2>
-    <div class="tag-row">${into.length ? into.map(n => `<a class="item-chip" href="#/item/${encodeURIComponent(n)}">${thumbHtml((D19.itemIcons || {})[n], n)}${esc(n)}</a>`).join("") : `<span class="muted">—</span>`}</div>
+    <div class="tag-row">${into.length ? into.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml((D19.itemIcons || {})[n], n)}${esc(n)}</button>`).join("") : `<span class="muted">—</span>`}</div>
     <div style="margin-top:14px">${favStarBtn("items", it.name, "Save item")}</div>`, returnTo);
 }
 function openAug19Sheet(name, returnTo) {
   const a = (D19.augments || []).find(x => x.name === name);
   if (!a) return;
-  const icon = (D19.augmentIcons || {})[name] || "";
   openSheet(`
-    <div class="detail-head">${thumbHtml(icon, a.name)}
+    <div class="detail-head">${augThumbHtml(a.name)}
       <div><h2 style="margin:0">${esc(a.name)}</h2>
       <div class="tag-row"><span class="pill gold">LIVE · ${LIVE_PATCH}</span><span class="pill">${esc(a.tier || "")}</span></div></div>
     </div>
@@ -695,14 +739,44 @@ function openAug19Sheet(name, returnTo) {
 function openTrait19Sheet(name, returnTo) {
   const holders = d19Champs().filter(c => (c.traits || []).includes(name)).sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
   if (!holders.length && !d19Traits().includes(name)) return;
+  /* The catalog carries no trait description or breakpoint text (no
+     traits/traitDetails in the data — only icons and the champion->trait
+     map), so none is invented: the sheet shows the icon, the name, the
+     champion count and every unit with the trait — tap one for its sheet. */
   openSheet(`
     <div class="detail-head">${thumbHtml((D19.traitIcons || {})[name], name)}
       <div><h2 style="margin:0">${esc(name)}</h2><p class="meta">${holders.length} champions · Set 19 · LIVE</p></div>
     </div>
     <h2>Champions</h2>
-    <div class="roster">${holders.map(c => `<a href="#/champ/${encodeURIComponent(c.name)}" title="${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name, COST[c.cost] || "c1")}</a>`).join("")}</div>
+    <div class="roster">${holders.map(c => `<button type="button" class="face-btn" data-pop="champ:${esc(c.name)}" title="${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name, COST[c.cost] || "c1")}</button>`).join("")}</div>
     <p class="muted small" style="margin-top:10px">Set 19 · patch ${LIVE_PATCH}. Trait breakpoints come with the app's Set 19 data update.</p>`, returnTo);
 }
+
+/* ---------- same-page detail pop-ups (champion / trait / item / augment)
+   NOTHING for these four types navigates: every tappable one, everywhere
+   on the site, is a real <button data-pop="kind:name"> and this one
+   delegated handler opens the matching detail sheet over the current page
+   — hash unchanged, scroll position kept, closed by ✕ / outside tap /
+   Escape / the mobile back button. Comp detail pages stay pages; only the
+   champions, traits, items and augments inside them (and everywhere else)
+   open pop-ups. Trait emblems ("Boy Band Emblem") are not items in the
+   catalog, so they open their trait's sheet instead of a dead tap. */
+document.addEventListener("click", e => {
+  const b = e.target && e.target.closest ? e.target.closest("[data-pop]") : null;
+  if (!b) return;
+  const raw = b.dataset.pop || "";
+  const i = raw.indexOf(":");
+  if (i < 0) return;
+  const kind = raw.slice(0, i), name = raw.slice(i + 1);
+  if (!name) return;
+  if (kind === "champ") openChamp19Sheet(name, location.hash);
+  else if (kind === "trait") openTrait19Sheet(name, location.hash);
+  else if (kind === "aug") openAug19Sheet(name, location.hash);
+  else if (kind === "item") {
+    if (name.endsWith(" Emblem")) openTrait19Sheet(name.slice(0, -" Emblem".length), location.hash);
+    else if ((D19.items || []).some(x => x.name === name)) openItem19Sheet(name, location.hash);
+  }
+});
 
 /* ---------- ITEMS / AUGMENTS / TRAITS — SET 19 LIVE ---------- */
 const item19UI = { tab: "items", q: "", cat: "all", augTier: "all" };
@@ -722,7 +796,11 @@ const item19UI = { tab: "items", q: "", cat: "all", augTier: "all" };
    - Component: no recipe, builds into other items (the 8 base components).
    - Completed: built from two components.
    Current catalog: 8 components, 36 completed, 5 spatula, 33 artifacts,
-   0 radiant, 0 support — all 82 items classified, none unclassified. */
+   0 radiant, 0 support — all 82 items classified, none unclassified.
+   Radiant and Support are genuinely empty in this catalog (no "Radiant …"
+   item, no radiant flag, none of the support names), so their chips are
+   hidden by the no-empty-chip rule in renderItems19 — never a "· 0" chip.
+   If a later catalog gains them, the chips reappear on their own. */
 const ITEM_CATS = [
   ["all", "All"],
   ["component", "Components"],
@@ -773,8 +851,8 @@ function renderItems19(root, tab) {
     <div class="chips" id="itemTabs">
       ${[["items", "Items"], ["augments", "Augments"], ["traits", "Traits"]].map(([k, l]) => `<button class="chip ${item19UI.tab === k ? "on teal-on" : ""}" data-tab="${k}">${l}</button>`).join("")}
     </div>
-    ${item19UI.tab === "items" ? `<div class="chips" id="itemCatChips">${(() => { const counts = itemCatCounts(); return ITEM_CATS.map(([k, l]) => `<button class="chip ${item19UI.cat === k ? "on" : ""}" data-cat="${k}">${esc(l)} · ${counts[k] || 0}</button>`).join(""); })()}</div>` : ""}
-    ${item19UI.tab === "augments" ? `<div class="chips" id="augTierChips">${(() => { const counts = { all: (D19.augments || []).length, Silver: 0, Gold: 0, Prismatic: 0 }; (D19.augments || []).forEach(a => { if (counts[a.tier] != null) counts[a.tier]++; }); return [["all", "All"], ["Silver", "Silver"], ["Gold", "Gold"], ["Prismatic", "Prismatic"]].map(([k, l]) => `<button class="chip ${item19UI.augTier === k ? "on" : ""}" data-tiert="${k}">${esc(l)} · ${counts[k] || 0}</button>`).join(""); })()}</div>` : ""}
+    ${item19UI.tab === "items" ? `<div class="chips" id="itemCatChips">${(() => { const counts = itemCatCounts(); return ITEM_CATS.filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, l]) => `<button class="chip ${item19UI.cat === k ? "on" : ""}" data-cat="${k}">${esc(l)} · ${counts[k] || 0}</button>`).join(""); })()}</div>` : ""}
+    ${item19UI.tab === "augments" ? `<div class="chips" id="augTierChips">${(() => { const counts = { all: (D19.augments || []).length, Silver: 0, Gold: 0, Prismatic: 0 }; (D19.augments || []).forEach(a => { if (counts[a.tier] != null) counts[a.tier]++; }); return [["all", "All"], ["Silver", "Silver"], ["Gold", "Gold"], ["Prismatic", "Prismatic"]].filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, l]) => `<button class="chip ${item19UI.augTier === k ? "on" : ""}" data-tiert="${k}">${esc(l)} · ${counts[k] || 0}</button>`).join(""); })()}</div>` : ""}
     <input class="search" id="iq" type="search" placeholder="Search…" value="${esc(item19UI.q)}" autocomplete="off">
     <div id="itemList"></div>
   </section>`;
@@ -791,7 +869,7 @@ function renderItem19List(scope) {
     let list = (D19.items || []).slice().sort((a, b) => a.name.localeCompare(b.name));
     if (item19UI.cat && item19UI.cat !== "all") list = list.filter(i => itemCategory19(i) === item19UI.cat);
     if (q) list = list.filter(i => i.name.toLowerCase().includes(q) || (i.bonus || []).join(" ").toLowerCase().includes(q));
-    L.innerHTML = `<div class="list-2col">${list.length ? list.map(i => `<a class="row" href="#/item/${encodeURIComponent(i.name)}">${thumbHtml((D19.itemIcons || {})[i.name], i.name)}<span class="body"><b>${esc(i.name)}</b><span>${esc((i.bonus || [])[0] || "")}${(i.into || []).length ? " · builds into " + i.into.length : ""}</span></span><span class="chev">›</span></a>`).join("") : `<div class="empty">No items match.</div>`}</div>`;
+    L.innerHTML = `<div class="list-2col">${list.length ? list.map(i => `<button type="button" class="row" data-pop="item:${esc(i.name)}">${thumbHtml((D19.itemIcons || {})[i.name], i.name)}<span class="body"><b>${esc(i.name)}</b><span>${esc((i.bonus || [])[0] || "")}${(i.into || []).length ? " · builds into " + i.into.length : ""}</span></span><span class="chev">›</span></button>`).join("") : `<div class="empty">No items match.</div>`}</div>`;
   } else if (item19UI.tab === "augments") {
     /* NOTE (5 Dec 2026): no quality sort (S/A/B/C) on augments — the catalog
        carries no quality rating for augments (fields are bonus/id/name/tier/
@@ -802,11 +880,11 @@ function renderItem19List(scope) {
     let list = (D19.augments || []).slice().sort((a, b) => a.name.localeCompare(b.name));
     if (item19UI.augTier && item19UI.augTier !== "all") list = list.filter(a => a.tier === item19UI.augTier);
     if (q) list = list.filter(a => a.name.toLowerCase().includes(q) || (a.bonus || "").toLowerCase().includes(q));
-    L.innerHTML = `<div class="list-2col">${list.length ? list.map(a => `<a class="row" href="#/aug/${encodeURIComponent(a.name)}">${thumbHtml((D19.augmentIcons || {})[a.name], a.name)}<span class="body"><b>${esc(a.name)}</b><span>${esc(a.tier || "")} · ${esc((a.bonus || "").slice(0, 70))}</span></span><span class="chev">›</span></a>`).join("") : `<div class="empty">No augments match.</div>`}</div>`;
+    L.innerHTML = `<div class="list-2col">${list.length ? list.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>${esc(a.tier || "")} · ${esc((a.bonus || "").slice(0, 70))}</span></span><span class="chev">›</span></button>`).join("") : `<div class="empty">No augments match.</div>`}</div>`;
   } else {
     let list = d19Traits();
     if (q) list = list.filter(t => t.toLowerCase().includes(q));
-    L.innerHTML = `<div class="list-2col">${list.length ? list.map(t => `<a class="row" href="#/trait/${encodeURIComponent(t)}">${thumbHtml((D19.traitIcons || {})[t], t)}<span class="body"><b>${esc(t)}</b><span>${d19TraitCount(t)} champions</span></span><span class="chev">›</span></a>`).join("") : `<div class="empty">No traits match.</div>`}</div>`;
+    L.innerHTML = `<div class="list-2col">${list.length ? list.map(t => `<button type="button" class="row" data-pop="trait:${esc(t)}">${thumbHtml((D19.traitIcons || {})[t], t)}<span class="body"><b>${esc(t)}</b><span>${d19TraitCount(t)} champions</span></span><span class="chev">›</span></button>`).join("") : `<div class="empty">No traits match.</div>`}</div>`;
   }
 }
 
@@ -835,7 +913,11 @@ const compUI = { q: "", tier: "all", favOnly: false };
 function renderComps(root) {
   const view = root || $("#view");
   const list = compsForEnv();
-  const tiers = ["S", "A", "B", "C", "X"];
+  /* No filter chip with 0 items: tiers with no comps in this environment
+     are hidden (same rule as item categories and augment tiers). */
+  const tierCounts = {};
+  list.forEach(c => { tierCounts[c.tier] = (tierCounts[c.tier] || 0) + 1; });
+  const tiers = ["S", "A", "B", "C", "X"].filter(t => (tierCounts[t] || 0) > 0);
   view.innerHTML = `
   <section class="comps-view">
     ${root ? "" : `<p><a href="#/">← Home</a></p>`}
@@ -896,10 +978,10 @@ function hexBoardHtml(comp) {
 function unitRowHtml(h) {
   const cost = (D19.championCosts && D19.championCosts[h.unit]) || h.cost || 3;
   return `<div class="urow">
-    <a href="#/champ/${encodeURIComponent(h.unit)}">${ufaceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items)}</a>
-    <div class="ubody"><b><a href="#/champ/${encodeURIComponent(h.unit)}">${esc(h.unit)}</a>${h.carry ? ` <span class="pill gold">Carry</span>` : ""}${h.stars >= 3 ? ` <span class="pill">3★</span>` : ""}</b>
+    <button type="button" class="face-btn" data-pop="champ:${esc(h.unit)}" aria-label="${esc(h.unit)}">${ufaceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items)}</button>
+    <div class="ubody"><b><button type="button" class="linklike" data-pop="champ:${esc(h.unit)}">${esc(h.unit)}</button>${h.carry ? ` <span class="pill gold">Carry</span>` : ""}${h.stars >= 3 ? ` <span class="pill">3★</span>` : ""}</b>
     <span>${cost} cost${(h.items || []).length ? " · " + esc(h.items.join(" · ")) : " · no items"}</span></div>
-    <div class="uitems">${(h.items || []).map(n => `<span class="item-chip" title="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</span>`).join("")}</div>
+    <div class="uitems">${(h.items || []).map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}" title="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>
   </div>`;
 }
 function renderCompDetail(id) {
@@ -927,7 +1009,7 @@ function renderCompDetail(id) {
         <h2>Traits</h2>
         <div class="tag-row">${(c.traits || []).map(t => {
           const name = t.replace(/^\d+\s+/, "");
-          return `<a class="item-chip" href="#/trait/${encodeURIComponent(name)}">${thumbHtml(traitIcon19(name), name)}${esc(t)}</a>`;
+          return `<button type="button" class="item-chip" data-pop="trait:${esc(name)}">${thumbHtml(traitIcon19(name), name)}${esc(t)}</button>`;
         }).join("") || `<span class="muted">—</span>`}</div>
         ${carries.length ? `<h2>Carry</h2>${carries.map(unitRowHtml).join("")}` : ""}
         ${collapsibleHtml("Units & items", (c.hex || []).length + " units", (c.hex || []).map(unitRowHtml).join(""))}
@@ -938,8 +1020,8 @@ function renderCompDetail(id) {
         <div class="roster">${(c.early || []).map(u => faceHtml(champIcon19(u.unit), u.unit, COST[(D19.championCosts && D19.championCosts[u.unit]) || 3] || "c1", u.items)).join("") || `<span class="muted">—</span>`}</div>
         ${(c.early || []).some(u => (u.items || []).length) ? `<p class="muted small" style="margin-top:6px">${(c.early || []).filter(u => (u.items || []).length).map(u => esc(u.unit) + ": " + esc(u.items.join(", "))).join(" · ")}</p>` : ""}
         ${c.levelUps && c.levelUps.length ? `<h2>Level-up units</h2><div class="roster">${c.levelUps.map(u => faceHtml(champIcon19(u), u, COST[(D19.championCosts && D19.championCosts[u]) || 3] || "c1")).join("")}</div>` : ""}
-        ${(c.augments || []).length ? collapsibleHtml("Augments", c.augments.length + " augments", `<div class="tag-row">${c.augments.map(n => `<a class="item-chip" href="#/aug/${encodeURIComponent(n)}">${thumbHtml(augIcon19(n), n)}${esc(n)}</a>`).join("")}</div>`) : ""}
-        ${(c.carousel || []).length ? collapsibleHtml("Carousel priority", c.carousel.length + " items", `<div class="tag-row">${c.carousel.map(n => `<a class="item-chip" href="#/item/${encodeURIComponent(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</a>`).join("")}</div>`) : ""}
+        ${(c.augments || []).length ? collapsibleHtml("Augments", c.augments.length + " augments", `<div class="tag-row">${c.augments.map(n => `<button type="button" class="item-chip" data-pop="aug:${esc(n)}">${augThumbHtml(n)}${esc(n)}</button>`).join("")}</div>`) : ""}
+        ${(c.carousel || []).length ? collapsibleHtml("Carousel priority", c.carousel.length + " items", `<div class="tag-row">${c.carousel.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>`) : ""}
         ${(c.tips || []).length ? collapsibleHtml("Tips", c.tips.length + " tips", `<ul class="tips">${c.tips.map(t => `<li><b>${esc(t.stage)}:</b> ${esc(t.tip)}</li>`).join("")}</ul>`) : ""}
         <div style="margin-top:14px">${favStarBtn("comps", c.id, "Save comp")}</div>
         <p class="muted small" style="margin-top:12px">Source: ${esc(c.sourceLabel || "")} · Set 19 · ${esc(c.env === "pbe" ? "PBE" : "LIVE")}<br>Made By JS96 + MK</p>
@@ -1045,7 +1127,7 @@ function renderContact() {
           <textarea name="message" rows="6" placeholder="Tell us what's on your mind…" required></textarea>
         </label>
         <button class="btn gold" type="submit">Send feedback</button>
-        <p class="muted small">This opens your email app with the message pre-filled — nothing is sent until you press send there.</p>
+        <p class="muted small">This opens your email app with the message pre-filled — nothing is sent until you press send there. Replies come from Jordon.</p>
       </form>
       <div class="donate-block">
         <p>Enjoying Tactician's Forge? If you'd like to support Jordon and help keep the site running, you can donate — you choose the amount.</p>
@@ -1087,9 +1169,9 @@ function renderFavs() {
     <div id="syncCard"></div>
     ${empty ? `<div class="empty">Nothing saved yet.<br><span class="small">Tap ☆ on any champion, item, augment or comp to save it here.</span></div>` : `
     ${compFavs.length ? `<h2>Comps</h2>${compFavs.map(c => `<a class="row" href="#/comp/${encodeURIComponent(c.id)}">${faceHtml(champIcon19(c.carryName || (c.coreUnits || [])[0]), c.title)}<span class="body"><b>${esc(c.title)}</b><span>${esc(c.tier)}-tier · ${esc(c.playstyle || "")} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")}</span></span><span class="chev">›</span></a>`).join("")}` : ""}
-    ${champ19Favs.length ? `<h2>Set 19 champions</h2><div class="grid">${champ19Favs.map(c => `<a class="unit ${COST[c.cost] || "c1"}" href="#/champ/${encodeURIComponent(c.name)}">${faceHtml(champIcon19(c.name), c.name)}<span class="nm">${esc(c.name)}</span></a>`).join("")}</div>` : ""}
-    ${item19Favs.length ? `<h2>Set 19 items</h2>${item19Favs.map(i => `<a class="row" href="#/item/${encodeURIComponent(i.name)}">${thumbHtml((D19.itemIcons || {})[i.name], i.name)}<span class="body"><b>${esc(i.name)}</b><span>Set 19</span></span></a>`).join("")}` : ""}
-    ${aug19Favs.length ? `<h2>Set 19 augments</h2>${aug19Favs.map(a => `<a class="row" href="#/aug/${encodeURIComponent(a.name)}">${thumbHtml((D19.augmentIcons || {})[a.name], a.name)}<span class="body"><b>${esc(a.name)}</b><span>Set 19</span></span></a>`).join("")}` : ""}`}
+    ${champ19Favs.length ? `<h2>Set 19 champions</h2><div class="grid">${champ19Favs.map(c => `<button type="button" class="unit ${COST[c.cost] || "c1"}" data-pop="champ:${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name)}<span class="nm">${esc(c.name)}</span></button>`).join("")}</div>` : ""}
+    ${item19Favs.length ? `<h2>Set 19 items</h2>${item19Favs.map(i => `<button type="button" class="row" data-pop="item:${esc(i.name)}">${thumbHtml((D19.itemIcons || {})[i.name], i.name)}<span class="body"><b>${esc(i.name)}</b><span>Set 19</span></span></button>`).join("")}` : ""}
+    ${aug19Favs.length ? `<h2>Set 19 augments</h2>${aug19Favs.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>Set 19</span></span></button>`).join("")}` : ""}`}
   </section>`;
   if (window.TFHAuth) window.TFHAuth.paintSyncCard();
 }

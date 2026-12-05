@@ -57,6 +57,55 @@ MAGIC = (
 )
 
 
+def _tier_suffix(tier):
+    return {"Silver": "I", "Gold": "II", "Prismatic": "III"}.get(tier)
+
+
+def _probe_url(url):
+    """True when Data Dragon actually serves this URL (it 403s on missing
+       files, so -f failing means "doesn't exist", not a network error)."""
+    try:
+        r = subprocess.run(
+            ["curl", "-fsSL", "--max-time", "10", "-o", os.devnull, url],
+            capture_output=True, timeout=20,
+        )
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def fix_augment_tier_icons(data):
+    """Data Dragon filenames carry the tier suffix (_I/_II/_III), but the
+       catalog maps a few augments to the wrong tier's art — e.g. Prismatic
+       "Deadlier Caps" -> DeadlierCaps_II.png, gold art. Where the correct
+       tier's file exists upstream, point the icon at it (Bonus Gift is the
+       only one of the 9 mismatches with a corrected file; the other 8 have
+       no tier variant on Data Dragon, so they keep Riot's single-version
+       art and the tier frame drawn in CSS carries the tier instead)."""
+    augments = data.get("augments") or []
+    icons = data.get("augmentIcons") or {}
+    fixed = 0
+    for a in augments:
+        tier, name = a.get("tier"), a.get("name")
+        want = _tier_suffix(tier)
+        url = icons.get(name)
+        if not want or not isinstance(url, str) or not url.startswith("http"):
+            continue
+        m = re.search(r"(III|II|I|3|2|1)(\.png)$", url)
+        if not m:
+            continue
+        have = {"1": "I", "2": "II", "3": "III"}.get(m.group(1), m.group(1))
+        if have == want:
+            continue
+        fixed_url = url[:m.start(1)] + want + m.group(2)
+        if _probe_url(fixed_url):
+            icons[name] = fixed_url
+            fixed += 1
+    if fixed:
+        print("augment tier icons fixed: %d" % fixed)
+    return fixed
+
+
 def sniff(data):
     """Return the image type from magic bytes, or None if not an image."""
     if not data or len(data) < 16:
@@ -133,6 +182,10 @@ def main(argv):
 
     with open(json_path, encoding="utf-8") as fh:
         data = json.load(fh)
+
+    # Correct any augment icon URL whose tier suffix is wrong for the
+    # augment's tier (see fix_augment_tier_icons) before downloading.
+    fix_augment_tier_icons(data)
 
     # Collect every icon URL, in sorted order so filenames are deterministic.
     jobs = []  # (dict_name, key, url)

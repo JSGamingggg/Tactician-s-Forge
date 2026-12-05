@@ -11,7 +11,12 @@
 }
 *{box-sizing:border-box; margin:0; padding:0}
 html{-webkit-text-size-adjust:100%}
-body{background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; font-size:15px; line-height:1.45; padding-bottom:calc(var(--nav-h) + 18px); min-height:100vh}
+body{background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; font-size:15px; line-height:1.45; padding-bottom:calc(var(--nav-h) + 18px); min-height:100vh; display:flex; flex-direction:column}
+/* Every page's main content fills the viewport height: short pages end
+   at the bottom of the screen instead of leaving a dead empty gap below
+   the content (the fixed bottom nav still floats above, on phones). */
+main{flex:1; display:flex; flex-direction:column; width:100%}
+main>*{width:100%}
 a{color:var(--teal); text-decoration:none}
 img{display:block; max-width:100%}
 button{font:inherit; color:inherit; background:none; border:none; cursor:pointer}
@@ -173,6 +178,22 @@ nav.bottomnav{position:fixed; left:0; right:0; bottom:0; z-index:40; background:
 .item-chip{display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line); background:var(--card); border-radius:999px; padding:5px 10px 5px 5px; font-size:13px}
 .item-chip .thumb{width:24px; height:24px; border-radius:7px}
 .item-chip .thumb .init{font-size:11px}
+/* Tappable cards and chips are real <button>s: a tap opens the detail
+   pop-up and must never select text or summon the phone browser's
+   tap-to-search bar (the bug in the Rakan pop-up screenshots). */
+.item-chip, .unit, .row, .face-btn, .linklike, [data-pop]{
+  -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none;
+  user-select:none; -webkit-user-select:none; touch-action:manipulation}
+button.unit{padding:0; text-align:left; width:100%}
+.face-btn{padding:0; background:none; border:0; border-radius:10px; line-height:0}
+.linklike{padding:0; color:var(--text); font:inherit; text-align:left}
+/* Augment tier frame — drawn from the catalog tier (the source of truth),
+   so the frame always matches the augment's real tier even when Riot's
+   single-version icon art is gold-toned. Silver: grey, Gold: gold,
+   Prismatic: pale lavender-blue with a glow. */
+.thumb.aug-silver{border:2px solid #b9c2d4}
+.thumb.aug-gold{border:2px solid var(--gold)}
+.thumb.aug-prismatic{border:2px solid #c7d2fe; box-shadow:0 0 10px rgba(165,180,252,.55)}
 .tips{margin:6px 0}
 .tips li{margin:0 0 8px 18px; font-size:14px}
 .tips li b{color:var(--gold)}
@@ -186,6 +207,7 @@ nav.bottomnav{position:fixed; left:0; right:0; bottom:0; z-index:40; background:
    Two full-height halves (BROWSE / COMPOSITIONS), each a big clickable
    button over self-hosted League of Legends splash art. Hover lifts the
    image and reveals the "explore" line; focus does the same for keys. */
+.home{flex:1; display:flex; flex-direction:column}
 .home-banner{display:flex; align-items:center; gap:14px; flex-wrap:wrap; border:1px solid var(--line); border-radius:20px; padding:16px 18px; margin-bottom:14px; background:
   radial-gradient(220px 170px at 88% -10%, rgba(242,176,30,.30), transparent 70%),
   radial-gradient(260px 190px at -10% 115%, rgba(45,212,191,.24), transparent 70%),
@@ -194,7 +216,7 @@ nav.bottomnav{position:fixed; left:0; right:0; bottom:0; z-index:40; background:
 .home-title{font-size:28px; line-height:1.1; margin:0}
 .home-sub{color:var(--muted); font-size:13.5px; margin-top:3px}
 .home-count{margin-left:auto}
-.home-split{display:grid; grid-template-columns:1fr 1fr; gap:12px; min-height:52vh}
+.home-split{display:grid; grid-template-columns:1fr 1fr; gap:12px; flex:1; min-height:300px}
 .home-half{position:relative; display:block; border-radius:20px; overflow:hidden; border:1px solid var(--line); min-height:340px; cursor:pointer; isolation:isolate}
 .home-half-bg{position:absolute; inset:0; background-size:cover; background-position:center; transition:transform .6s cubic-bezier(.22,1,.36,1), filter .6s ease; z-index:0}
 .home-half-shade{position:absolute; inset:0; z-index:1; background:linear-gradient(180deg, rgba(10,17,40,.18) 0%, rgba(10,17,40,.42) 52%, rgba(6,9,24,.88) 100%); transition:opacity .4s ease}
@@ -240,6 +262,12 @@ nav.bottomnav{position:fixed; left:0; right:0; bottom:0; z-index:40; background:
 .browse-cat:hover{border-color:var(--gold); transform:translateY(-2px)}
 .browse-cat.on{border-color:var(--gold); background:rgba(242,176,30,.1)}
 .browse-cat-banner{display:block; height:190px; background-size:cover; background-position:center; border-bottom:1px solid var(--line); transition:height .4s ease}
+/* Icon-strip banners (Items / Augments): the strip must fit the card at
+   every width — the icons run edge to edge in the artwork, so `cover`
+   cropped them at the sides. Sizing to the card's full width (height
+   auto, centred) shows the whole strip, never clipped at the edges; the
+   Champions splash keeps `cover` — it sits properly as a photo. */
+.browse-cat-banner.banner-strip{background-size:100% auto; background-repeat:no-repeat; background-color:#070d1f}
 .browse-cat-foot{display:flex; gap:12px; align-items:center; padding:14px 16px}
 .browse-wrap.split .browse-cat-banner{display:none}
 .browse-wrap.split .browse-cat-foot{padding:10px 12px}
@@ -348,7 +376,8 @@ nav.bottomnav{position:fixed; left:0; right:0; bottom:0; z-index:40; background:
   h1{font-size:26px}
   .home-title{font-size:34px}
   .home-logo{width:72px; height:72px}
-  .home-split{min-height:56vh}
+  .home-split{flex:1; min-height:300px}
+  .home-half{min-height:0}
   .meta-grid{display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start}
   .meta-grid .card{margin-bottom:0}
   .comp-layout{display:grid; grid-template-columns:minmax(0,7fr) minmax(0,5fr); gap:18px; align-items:start}
@@ -363,12 +392,41 @@ nav.bottomnav{position:fixed; left:0; right:0; bottom:0; z-index:40; background:
 
 /* ---------- Phones: split stacks, Browse panes stack with a back control ---------- */
 @media (max-width:899px){
-  .home-split{grid-template-columns:1fr; min-height:0}
-  .home-half{min-height:42vh}
-  .home-half-text b{font-size:26px}
+  /* Phones + tablets: the whole homepage — header card + BROWSE +
+     COMPOSITIONS — fits on one screen with no scrolling, so the halves
+     are compact fixed-height cards (the faces row is hidden: it would
+     collide with the text in a 150px card). */
+  .home-banner{padding:10px 12px; margin-bottom:10px}
+  .home-logo{width:48px; height:48px}
+  .home-title{font-size:22px}
+  .home-sub{font-size:12px; margin-top:2px}
+  .home-split{grid-template-columns:1fr; gap:10px; flex:1; min-height:0; grid-template-rows:1fr 1fr}
+  .home-half{min-height:150px}
+  .home-half-text{padding:14px}
+  .home-half-text b{font-size:22px}
+  .home-half-text i{font-size:12.5px}
+  .home-half-faces{display:none}
+  .home-foot{margin-top:8px; font-size:11.5px}
   .home-count{margin-left:0}
   .mobile-back.show{display:inline-flex}
-  .browse-cat-banner{height:150px}
+  /* Phones + tablets: all three Browse category cards fit on one screen
+     with no scrolling — compact banners, tighter card padding, and the
+     instructional note hidden (the interaction is obvious from the cards). */
+  .browse-title{font-size:19px; margin:0}
+  .browse-sub{margin-bottom:8px}
+  .browse-cat{margin-bottom:8px}
+  .browse-cat-banner{height:84px}
+  .browse-cat-foot{padding:10px 12px}
+  .browse-cat-body b{font-size:16px}
+  .browse-nav-note{display:none}
+  /* The chooser stretches to fill the screen too: the three cards share
+     the spare height (banners grow) instead of leaving dead space below
+     the Augments card. Split mode is unaffected (nav hidden on phones). */
+  .browse-wrap.chooser{flex:1}
+  .browse-wrap.chooser .browse-nav{display:flex; flex-direction:column}
+  .browse-wrap.chooser .browse-cat{display:flex; flex-direction:column; flex:1}
+  .browse-wrap.chooser .browse-cat-banner{flex:1; min-height:84px}
+  .browse-wrap.chooser .browse-cat-foot{flex:none}
   .browse-wrap.split{display:block; height:auto; min-height:0}
   .browse-wrap.split .browse-nav{display:none}
   .browse-wrap.split .browse-content{overflow:visible; opacity:1; transform:none}

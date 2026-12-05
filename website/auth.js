@@ -290,10 +290,10 @@
       return;
     }
     if (user) {
-      var label = (user.displayName || user.email || "?").trim().charAt(0).toUpperCase();
+      var label = (user.displayName || "?").trim().charAt(0).toUpperCase();
       b.textContent = label;
       b.classList.add("on");
-      b.title = "Signed in as " + (user.displayName || user.email || "") + " — tap for favorites";
+      b.title = "Signed in as " + (user.displayName || "Tactician") + " — tap for favorites";
     } else {
       b.textContent = "👤";
       b.classList.remove("on");
@@ -316,7 +316,7 @@
       return;
     }
     el.innerHTML = '<div class="card teal-border"><h3>☁️ Synced as ' + esc(user.displayName || "Tactician") + '</h3>' +
-      '<p class="meta">' + esc(user.email || "") + ' · comp favorites sync with the app.</p>' +
+      '<p class="meta">Signed in — comp favorites sync with the app.</p>' +
       '<div class="btn-row"><button class="btn ghost" id="syncSignOut">Sign out</button></div></div>';
     var o = document.getElementById("syncSignOut");
     if (o) o.addEventListener("click", signOut);

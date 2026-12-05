@@ -11,7 +11,11 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent
-W, H = 1024, 360
+# Wide canvas with generous side margins: the strip is centred in the
+# middle ~70% of the image, so no icon is ever near an edge — with the
+# card's `background-size:100% auto` the whole strip is visible at every
+# card width, and even a `cover` crop at phone aspect can't reach an icon.
+W, H = 1200, 360
 
 ITEM_ICONS = [
     "InfinityEdge.png", "Bloodthirster.png", "RabadonsDeathcap.png",
@@ -82,5 +86,5 @@ def banner(icon_files, icon_dir, icon_size, gap, out_name):
 
 
 if __name__ == "__main__":
-    banner(ITEM_ICONS, "items", 88, 8, "browse-items.jpg")
-    banner(AUGMENT_ICONS, "augments", 120, 20, "browse-augments.jpg")
+    banner(ITEM_ICONS, "items", 80, 8, "browse-items.jpg")
+    banner(AUGMENT_ICONS, "augments", 110, 16, "browse-augments.jpg")

@@ -48,6 +48,16 @@ log "starting (repo=$REPO_DIR live=$LIVE_DIR)"
 for f in index.html style.css app.js auth.js firebase-config.js localize_images.py fetch_comps.py fetch_patch_notes.py validate_icons.py icon-192.png icon-512.png apple-touch-icon.png favicon.ico; do
   [ -s "$SRC_DIR/$f" ] || fail "site source missing/empty: $SRC_DIR/$f"
 done
+# Browse banners: regenerate the Items/Augments icon strips from the
+# current icons so the strip sits inside the card bounds (best-effort —
+# a missing PIL on the build host keeps the previous banners and only
+# logs; the card CSS also contains the strip, so the live banners are
+# correct either way).
+if python3 "$SRC_DIR/make_browse_banners.py" >>"$LOG" 2>&1; then
+  log "browse banners regenerated"
+else
+  log "banner regen skipped (keeping existing banners)"
+fi
 # Homepage + Browse art (self-hosted, binary, NOT in git — synced with the
 # site source). The Browse banners are built by make_browse_banners.py.
 for f in assets/home/Ahri_0.jpg assets/home/Yone_0.jpg assets/home/Jinx_0.jpg assets/home/browse-items.jpg assets/home/browse-augments.jpg; do
@@ -112,9 +122,22 @@ p = sys.argv[1]
 with open(p, encoding="utf-8") as fh:
     d = json.load(fh)
 d.pop("sourceUrl", None)
+# Drop "Builds into"/"Built from" refs that are not items in this set
+# (stale refs from older sets, e.g. Guardbreaker/Redemption on Giant's
+# Belt, Runaan's Hurricane on Negatron Cloak/Recurve Bow) so pop-ups never
+# show an item that doesn't exist in the current set.
+_names = {i.get("name") for i in d.get("items", [])}
+_dropped = 0
+for _it in d.get("items", []):
+    for _k in ("into", "combine"):
+        _v = _it.get(_k)
+        if isinstance(_v, list):
+            _kept = [n for n in _v if n in _names]
+            _dropped += len(_v) - len(_kept)
+            _it[_k] = _kept
 with open(p, "w", encoding="utf-8") as fh:
     json.dump(d, fh, ensure_ascii=False)
-print("catalog scrubbed (sourceUrl removed)")
+print("catalog scrubbed (sourceUrl removed, %d stale item refs dropped)" % _dropped)
 PYEOF
 
 # --- validation (any failure aborts before the live dir is touched) ---
@@ -129,6 +152,10 @@ assert len(d19.get("championDetails", {})) >= 50, "set19 champions suspiciously 
 assert len(d19.get("items", [])) >= 50, "set19 items suspiciously few"
 assert len(d19.get("augments", [])) >= 50, "set19 augments suspiciously few"
 assert "sourceUrl" not in d19, "sourceUrl still in staged catalog"
+_item_names = {i.get("name") for i in d19.get("items", [])}
+assert all(n in _item_names for it in d19.get("items", [])
+           for n in (it.get("into", []) + it.get("combine", []))), \
+    "stale item ref in staged catalog (into/combine outside Set 19)"
 print("data OK: %d champions, %d items, %d augments" % (
     len(d19["championDetails"]), len(d19["items"]), len(d19["augments"])))
 c = os.path.join(stage, "data", "set19_comps.json")

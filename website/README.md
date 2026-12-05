@@ -426,15 +426,15 @@ New pages (all hash routes, all in `app.js`):
   copies owned/out of pool — from the game's shop odds and pool sizes),
   item builder (pick 2 components → item + best holders from the catalog's
   suggested items), "what do I build with what I have". Only Set 19 items.
-- **Player lookup (`#/player`):** live since 5 Dec 2026 via the server
-  backend in `server/` (see "Player lookup backend" below). Search a Riot
-  ID + region → rank/LP, last 20 ranked Set 19 placements, comps played
-  and augments taken, rendered with the Set 19 catalog's own icons. **It
-  only returns real data once a Riot API key is added to the server**
-  (no key yet — the page shows its "needs a Riot API key" notice until
-  then, and searches are saved locally as IDs). No key ever reaches the
-  browser; the backend caches aggressively and answers 503
-  `not_configured` / `rate_limited` cleanly.
+- **Player lookup (`#/player`):** built 5 Dec 2026 — search a Riot ID +
+  region → rank/LP, last 20 ranked Set 19 placements, comps played and
+  augments taken, rendered with the Set 19 catalog's own icons, via the
+  server backend (`server/player_api.py`: official Riot API, server-side
+  key, cached). **Not deployed yet and no key yet** — the backend needs
+  its systemd service + Caddy `/api/` route on the VPS and a Riot API
+  key; until then the page shows its "needs a Riot API key" notice and
+  searches are saved locally as IDs. No key ever reaches the browser;
+  the backend answers 503 `not_configured` / `rate_limited` cleanly.
 - **Patch diffs + movers (on `#/patches`):** 19.1 + 19.1b buff/nerf list with
   before → after numbers (from Riot's own notes), trend movers since the
   last update, and a PBE-vs-LIVE diff table computed from the comp data.
@@ -457,6 +457,112 @@ New pages (all hash routes, all in `app.js`):
   feed/tool sites) is dropped in `fetch_patch_notes.py`, and `build.sh`
   fails the build if any feed/tool site name ever appears in the notes —
   the site never shows a third-party feed name in visible text.
+
+## Follow-ups (5 Dec 2026) — Browse Guides, mobile landscape, Guides layout, footer, Riot audit
+
+- **Browse Guides (4th category):** `#/browse/guides` — same two-pane
+  pattern as Champions / Items / Augments (list docks left, guide opens
+  on the right, both scrollable, phone + desktop). Nine guides:
+  Beginner, Econ & streaks, Levelling, Positioning, Unlocks, Prismatic
+  Quests, Collab, Roll calculator & item builder, plus Patch diffs and
+  Player lookup as plain page links. Beginner + Positioning are new,
+  data-driven guides in `data/set19_guides.json` (6 sections each,
+  grounded in the catalog's own counts: 94 champions, 47 traits, 82
+  items, 216 augments by tier; board geometry from the site's own hex
+  boards). `build.sh` asserts both guides exist with ≥4 sections.
+  **#\/player is NOT a pane guide** — player lookup is owned by a
+  separate builder; the hub only links to it and nothing here touches
+  its data wiring.
+- **Mobile landscape fix:** `@media (orientation: landscape) and
+  (max-height: 500px)` at the end of `style.css` (overrides the portrait
+  phone rules; portrait untouched). Comp detail goes two-column and the
+  board is sized by viewport height (`.board` max-width from `100dvh`),
+  so the whole board + Traits fit in one 844×390 viewport with the
+  bottom nav clear. Homepage halves go side by side again at ~140px;
+  the four Browse cards go in one row. Verified 844×390: board
+  333×188px, fully visible, Traits heading right below it.
+- **Guides page layout fix:** the hub cards were `<a class="card">` /
+  `<button class="card">` with `.card` an inline element and
+  `.meta-grid` only defined at ≥900px, so on phones the card boxes let
+  their text escape and clip at the left edge. Fixed: `.card` is now
+  `display:block` (width 100%) and `.meta-grid` is a real single-column
+  grid on phones (two columns ≥900px). Verified 390×844: all cards
+  full-width at x=14, no text clipped, no horizontal overflow.
+  **Bug found by verification (fixed same day):** a blanket replace had
+  turned `guideBackHtml`'s full-page branch into a call to itself, so
+  `#/unlocks`, `#/tools`, `#/beginner`, `#/leveling`, `#/econ`,
+  `#/quests` and `#/collab` stack-overflowed and stayed on "Loading…"
+  (the Browse pane path, which takes the other branch, still worked —
+  that is why it was missed at first). Fixed in `app.js`; all seven
+  pages re-verified rendering on 390×844.
+- **Portrait Browse fit (4 cards):** chooser banner min-height 84→64px
+  so all four cards still fit on one 390×844 screen (last card bottom
+  750 vs bottom nav at 786).
+- **Footer links removed:** the home-page footer is now plain text
+  only ("Unofficial companion — not endorsed by Riot Games. No ads ·
+  fast · works offline once installed."). Reachability: Contact and
+  Patches are on the bottom nav; Favorites is the header star; Guides /
+  Unlocks / Tools / Player lookup are on the Guides hub (and Browse →
+  Guides); About was only linked from the footer, so it is now linked
+  from the top of the Contact page instead. Nothing is orphaned.
+- **Riot audit (5 Dec 2026, against Riot's "Legal Jibber Jabber" fan
+  content policy):** free non-commercial fan project, no paywall, no
+  ads, no tracking scripts, no Riot logo used as the site's own branding
+  (header/PWA mark is an original gold hex badge), no affiliation or
+  endorsement claim (site calls itself "unofficial" everywhere), full
+  patch notes reproduced with "Notes © Riot Games" + a link to Riot's
+  own notes, Data Dragon credited on About, champion/item/augment art
+  self-hosted. Two fixes: the About page now also carries the policy's
+  required sentence ("created under Riot Games' 'Legal Jibber Jabber'
+  policy using assets owned by Riot Games"); the donate block now says
+  donations are voluntary, unlock nothing, and no Riot content is ever
+  for sale (link unchanged: https://buymeacoffee.com/jsgamingg).
+  Grey area flagged, not changed: the policy lists crowdfunded projects
+  as commercial, while also permitting personal donations — the tip jar
+  is personal support with no paywall and nothing for sale; keeping it
+  is Jordon's call. Player lookup: no API key exists and no data is
+  fetched, so there is no API-policy exposure yet; the separate lookup
+  builder owns the key + backend.
+
+## Profile (5 Dec 2026) — avatar, linked Riot ID, log out
+
+- **Avatar opens the profile:** the top-right avatar (`#authBtn`,
+  shows the signed-in user's initial, e.g. "J") now opens `#/profile`.
+  Signed out it starts Google sign-in first, then opens the profile.
+  Favorites are unaffected — they live on the separate star button.
+- **Linked Riot ID (per-account, Firebase):** the profile lets a
+  signed-in user save game name + tagline + region, stored as
+  `users/{uid}/linkedAccount/profile` (`auth.js`: `getLinkedAccount` /
+  `saveLinkedAccount` / `removeLinkedAccount`; validation game name
+  3–16, tagline 3–5, one of the 17 platform regions). Never in local
+  storage — it follows the account across devices and survives
+  sign-out. Edit + two-tap Remove included.
+- **Firestore rules (`firestore.rules`, repo root):** new
+  `isValidLinkedAccount` + `match /users/{userId}/linkedAccount/{docId}`
+  block — owner-only (`request.auth.uid == userId`), doc id must be
+  `profile`, exact 6-field set, `createdAt` immutable on update.
+  **DEPLOY NOTE: rules are NOT auto-deployed** — paste the file into
+  the Firebase console (Firestore → Rules) and Publish; until then a
+  profile save returns 403 and the page says so plainly.
+- **Recent matches:** the profile calls the lookup backend's
+  `GET /api/player?gameName&tagLine&region` (same endpoint + response
+  shape as `#/player`, rendered with the same rank/match helpers, first
+  5 matches) with a link into the full lookup page. It checks
+  `/api/player/status` first so a missing backend reads as "backend
+  isn't deployed yet", a backend without a key as "needs a Riot API
+  key" — never as "no player found", and never invented data.
+- **Log out:** a Log out button on the profile signs out of Firebase;
+  the avatar reverts to the signed-out 👤, the profile flips back to
+  its sign-in prompt, and the linked Riot ID stays in Firestore — sign
+  back in and it is still there (that round trip is the proof it is
+  per-account, not per-device).
+- **Verification limits (sandbox):** the signed-out prompt, avatar
+  tap → sign-in attempt, validator cases, and the matches "backend
+  isn't deployed yet" state are all verified on 390×844. The live
+  Google sign-in + save/reload + sign-out/sign-in round trip + live
+  matches CANNOT run in the sandbox (interactive Google OAuth, and the
+  backend has no key / isn't deployed) — they need Jordon on his phone
+  once deployed.
 
 ## Google sign-in (Firebase)
 

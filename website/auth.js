@@ -119,8 +119,25 @@
     if (!user) {
       mergedForUid = null;
       cloudDocIdByWebId = {};
+      linkedCache = null;
+      linkedCacheUid = null;
     }
     if (was && !user) toast("Signed out — favorites stay on this device.");
+    /* Tapping the avatar while signed out starts sign-in and then opens
+       the profile (set by the authBtn handler below). Only on a fresh
+       sign-in transition, never on a session restore. */
+    if (user && !was && pendingProfileAfterSignIn) {
+      pendingProfileAfterSignIn = false;
+      location.hash = "#/profile";
+    }
+    /* The profile screen flips between its signed-out prompt and the
+       signed-in view as soon as auth resolves — no manual reload after
+       signing in or out. */
+    if (location.hash === "#/profile" && window.TFH && window.TFH.route) {
+      whenDataReady().then(function () {
+        if (location.hash === "#/profile") window.TFH.route();
+      });
+    }
   }
 
   function signIn() {
@@ -153,6 +170,77 @@
   function signOut() {
     if (!fb) { toast("Not signed in."); return; }
     fb.authMod.signOut(fb.auth).catch(function () { toast("Sign-out failed — please try again."); });
+  }
+
+  /* ---------- linked LoL account (profile) ----------
+     One doc: users/{uid}/linkedAccount/profile —
+     {userId, gameName, tagLine, region, createdAt, updatedAt}.
+     Owner-only (see firestore.rules isValidLinkedAccount). The Riot ID
+     lives in Firebase, never in local storage, so it follows the account
+     across devices — signing out never deletes it; signing back in reads
+     it again. The website never resolves the Riot ID itself: match data
+     comes from the server lookup backend (/api/player). */
+  var LINKED_REGIONS = ["EUW", "EUNE", "NA", "BR", "LAN", "LAS", "KR", "JP", "OCE", "TR", "RU", "PH", "SG", "TH", "TW", "VN", "ME"];
+  var linkedCache = null;      // last fetched linked account (or null)
+  var linkedCacheUid = null;
+  var pendingProfileAfterSignIn = false;
+
+  function validateLinkedAccount(gameName, tagLine, region) {
+    var g = String(gameName || "").trim();
+    var t = String(tagLine || "").trim();
+    var r = String(region || "").trim().toUpperCase();
+    if (g.length < 3 || g.length > 16) return "Game name must be 3–16 characters.";
+    if (!/^[A-Za-z0-9 ]+$/.test(g)) return "Game name may only use letters, numbers and spaces.";
+    if (t.length < 3 || t.length > 5 || !/^[A-Za-z0-9]+$/.test(t)) return "Tagline must be 3–5 letters or numbers (the part after the #).";
+    if (LINKED_REGIONS.indexOf(r) < 0) return "Pick a region.";
+    return null;
+  }
+  function getLinkedAccount() {
+    if (!user) return Promise.resolve(null);
+    if (linkedCacheUid === user.uid && linkedCache !== undefined) return Promise.resolve(linkedCache);
+    return loadSdk().then(function () {
+      var ref = fb.fsMod.doc(fb.db, "users", user.uid, "linkedAccount", "profile");
+      return fb.fsMod.getDoc(ref).then(function (snap) {
+        linkedCacheUid = user.uid;
+        linkedCache = snap.exists() ? (snap.data() || null) : null;
+        return linkedCache;
+      });
+    }).catch(function () { return linkedCache; });
+  }
+  function saveLinkedAccount(gameName, tagLine, region) {
+    var err = validateLinkedAccount(gameName, tagLine, region);
+    if (err) return Promise.reject(new Error(err));
+    if (!user) return Promise.reject(new Error("not-signed-in"));
+    var g = String(gameName).trim(), t = String(tagLine).trim(), r = String(region).trim().toUpperCase();
+    return loadSdk().then(function () {
+      var ref = fb.fsMod.doc(fb.db, "users", user.uid, "linkedAccount", "profile");
+      return fb.fsMod.getDoc(ref).then(function (snap) {
+        var existing = snap.exists() ? (snap.data() || {}) : null;
+        /* createdAt is preserved on update: the rules require it to stay
+           equal to the stored value. updatedAt is always fresh. */
+        var payload = { userId: user.uid, gameName: g, tagLine: t, region: r,
+          createdAt: (existing && existing.createdAt) || fb.fsMod.serverTimestamp(),
+          updatedAt: fb.fsMod.serverTimestamp() };
+        return fb.fsMod.setDoc(ref, payload, { merge: true }).then(function () {
+          linkedCacheUid = user.uid; linkedCache = payload;
+          return payload;
+        });
+      });
+    }).catch(function (e) {
+      if (e && (e.code === "permission-denied" || e.code === "PERMISSION_DENIED")) {
+        var pe = new Error("rules-not-published"); pe.code = "rules-not-published"; throw pe;
+      }
+      throw e;
+    });
+  }
+  function removeLinkedAccount() {
+    if (!user) return Promise.resolve();
+    return loadSdk().then(function () {
+      var ref = fb.fsMod.doc(fb.db, "users", user.uid, "linkedAccount", "profile");
+      return fb.fsMod.deleteDoc(ref).catch(function () { /* already gone */ }).then(function () {
+        linkedCacheUid = user.uid; linkedCache = null;
+      });
+    }).catch(function () { /* local copy is safe */ });
   }
 
   /* ---------- favorites sync (comps only) ---------- */
@@ -293,7 +381,7 @@
       var label = (user.displayName || "?").trim().charAt(0).toUpperCase();
       b.textContent = label;
       b.classList.add("on");
-      b.title = "Signed in as " + (user.displayName || "Tactician") + " — tap for favorites";
+      b.title = "Signed in as " + (user.displayName || "Tactician") + " — tap for profile";
     } else {
       b.textContent = "👤";
       b.classList.remove("on");
@@ -329,6 +417,10 @@
     currentUser: function () { return user; },
     signIn: signIn,
     signOut: signOut,
+    getLinkedAccount: getLinkedAccount,
+    saveLinkedAccount: saveLinkedAccount,
+    removeLinkedAccount: removeLinkedAccount,
+    validateLinkedAccount: validateLinkedAccount,
     paintAuthBtn: paintAuthBtn,
     paintSyncCard: paintSyncCard,
     onLocalFavChange: function (kind, id) {
@@ -339,10 +431,13 @@
     }
   };
 
-  // Wire the header button + repaint after navigation.
+  // Wire the header avatar: signed in it opens the profile; signed out
+  // it starts Google sign-in and then opens the profile. (Favorites live
+  // on the separate star button, #favBtn — this change loses no route.)
   document.addEventListener("click", function (e) {
     if (e.target && e.target.id === "authBtn") {
-      if (user) { location.hash = "#/favs"; } else { signIn(); }
+      if (user) { location.hash = "#/profile"; }
+      else { pendingProfileAfterSignIn = true; signIn(); }
     }
   });
   window.addEventListener("hashchange", function () { paintAuthBtn(); paintSyncCard(); });

@@ -311,6 +311,7 @@ function route() {
   if (page === "econ") return renderEcon();
   if (page === "tools") return renderTools();
   if (page === "player") return renderPlayer();
+  if (page === "profile") return renderProfile();
   renderHome();
 }
 /* A detail sheet is a modal over the current page: when the user actually
@@ -696,16 +697,16 @@ function renderChamps19(root) {
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · ${d19Champs().length} champions · tap a champion for the full detail sheet</p>
     ${envToggleHtml()}
     ${env === "pbe" ? `<p class="muted small" style="margin-bottom:10px">PBE uses the same Set 19 catalog as LIVE — the app does the same. Only comps and patches differ between environments.</p>` : ""}
-    <div class="champ-tools">
-      <input class="search" id="cq" type="search" placeholder="Search champions…" value="${esc(champ19UI.q)}" autocomplete="off">
-      <select class="sel" id="traitSel" style="margin-bottom:10px"><option value="all">All traits</option>${traits.map(t => `<option ${champ19UI.trait === t ? "selected" : ""} value="${esc(t)}">${esc(t)}</option>`).join("")}</select>
+    <input class="search" id="cq" type="search" placeholder="Search champions…" value="${esc(champ19UI.q)}" autocomplete="off">
+    <div class="dd-row">
+      <select class="dd-select" id="costSel" aria-label="Filter by cost">${costs.map(c => `<option value="${c}"${champ19UI.cost === c ? " selected" : ""}>${c === "all" ? "All costs" : c + "-cost"}</option>`).join("")}</select>
+      <select class="dd-select" id="traitSel" aria-label="Filter by trait"><option value="all">All traits</option>${traits.map(t => `<option ${champ19UI.trait === t ? "selected" : ""} value="${esc(t)}">${esc(t)}</option>`).join("")}</select>
     </div>
-    <div class="chips" id="costChips">${costs.map(c => `<button class="chip ${champ19UI.cost === c ? "on" : ""}" data-cost="${c}">${c === "all" ? "All costs" : c + " cost"}</button>`).join("")}</div>
     <div id="champList"></div>
     <p class="muted small" style="margin-top:10px">Champions are grouped by cost. Meta tiers live on the <a href="#/comps">Comps</a> page.</p>
   </section>`;
   view.querySelector("#cq").addEventListener("input", e => { champ19UI.q = e.target.value; renderChamp19List(view); });
-  $$("#costChips .chip", view).forEach(b => b.addEventListener("click", () => { champ19UI.cost = b.dataset.cost; renderChamps19(root); }));
+  view.querySelector("#costSel").addEventListener("change", e => { champ19UI.cost = e.target.value; renderChamps19(root); });
   view.querySelector("#traitSel").addEventListener("change", e => { champ19UI.trait = e.target.value; renderChamp19List(view); });
   renderChamp19List(view);
 }
@@ -909,14 +910,16 @@ function renderItems19(root, tab) {
     <div class="chips" id="itemTabs">
       ${[["items", "Items"], ["augments", "Augments"], ["traits", "Traits"]].map(([k, l]) => `<button class="chip ${item19UI.tab === k ? "on teal-on" : ""}" data-tab="${k}">${l}</button>`).join("")}
     </div>
-    ${item19UI.tab === "items" ? `<div class="chips" id="itemCatChips">${(() => { const counts = itemCatCounts(); return ITEM_CATS.filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, l]) => `<button class="chip ${item19UI.cat === k ? "on" : ""}" data-cat="${k}">${esc(l)} · ${counts[k] || 0}</button>`).join(""); })()}</div>` : ""}
-    ${item19UI.tab === "augments" ? `<div class="chips" id="augTierChips">${(() => { const counts = { all: (D19.augments || []).length, Silver: 0, Gold: 0, Prismatic: 0 }; (D19.augments || []).forEach(a => { if (counts[a.tier] != null) counts[a.tier]++; }); return [["all", "All"], ["Silver", "Silver"], ["Gold", "Gold"], ["Prismatic", "Prismatic"]].filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, l]) => `<button class="chip ${item19UI.augTier === k ? "on" : ""}" data-tiert="${k}">${esc(l)} · ${counts[k] || 0}</button>`).join(""); })()}</div>` : ""}
+    ${item19UI.tab === "items" ? `<select class="dd-select" id="itemCatSel" aria-label="Filter by category" style="margin-bottom:10px">${(() => { const counts = itemCatCounts(); return ITEM_CATS.filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, l]) => `<option value="${k}"${item19UI.cat === k ? " selected" : ""}>${esc(l)} · ${counts[k] || 0}</option>`).join(""); })()}</select>` : ""}
+    ${item19UI.tab === "augments" ? `<select class="dd-select" id="augTierSel" aria-label="Filter by tier" style="margin-bottom:10px">${(() => { const counts = { all: (D19.augments || []).length, Silver: 0, Gold: 0, Prismatic: 0 }; (D19.augments || []).forEach(a => { if (counts[a.tier] != null) counts[a.tier]++; }); return [["all", "All"], ["Silver", "Silver"], ["Gold", "Gold"], ["Prismatic", "Prismatic"]].filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, l]) => `<option value="${k}"${item19UI.augTier === k ? " selected" : ""}>${esc(l)} · ${counts[k] || 0}</option>`).join(""); })()}</select>` : ""}
     <input class="search" id="iq" type="search" placeholder="Search…" value="${esc(item19UI.q)}" autocomplete="off">
     <div id="itemList"></div>
   </section>`;
   $$("#itemTabs .chip", view).forEach(b => b.addEventListener("click", () => { item19UI.tab = b.dataset.tab; renderItems19(root); }));
-  $$("#itemCatChips .chip", view).forEach(b => b.addEventListener("click", () => { item19UI.cat = b.dataset.cat; renderItems19(root); }));
-  $$("#augTierChips .chip", view).forEach(b => b.addEventListener("click", () => { item19UI.augTier = b.dataset.tiert; renderItems19(root); }));
+  const catSel = view.querySelector("#itemCatSel");
+  if (catSel) catSel.addEventListener("change", e => { item19UI.cat = e.target.value; renderItems19(root); });
+  const tierSel = view.querySelector("#augTierSel");
+  if (tierSel) tierSel.addEventListener("change", e => { item19UI.augTier = e.target.value; renderItems19(root); });
   view.querySelector("#iq").addEventListener("input", e => { item19UI.q = e.target.value; renderItem19List(view); });
   renderItem19List(view);
 }
@@ -966,6 +969,7 @@ document.addEventListener("click", e => {
 
 /* ---------- COMPS ---------- */
 const compUI = { q: "", tier: "all", favOnly: false, sort: "tier" };
+let compSearchOpen = false; // the Search drop-down panel (open = search field visible)
 /* "Updated HH:MM · n games" line for the Comps page. The time is the
    comps file's last real change (fetch_comps.py keeps the previous file
    when nothing changed, so the stamp means "last real change", not "last
@@ -1044,25 +1048,55 @@ function renderComps(root) {
     ${envToggleHtml()}
     ${env === "pbe" ? `<p class="muted small" style="margin-bottom:10px">PBE comps carry PBE stats — the boards are the same as LIVE (that is what the PBE feed returns), the numbers come from PBE games.</p>` : ""}
     <p class="muted small" style="margin-bottom:10px">Avg Place, Win %, Top 4 % and Pick Rate are ranked-game stats from the community data behind each comp; Games is the real sample size for that comp (guide-only comps show "— games" — they have no ranked cluster behind them yet). Trend is avg-place change vs the last data update. The feeds publish no rank split (Diamond+/Platinum+) or day window (3/7/14 days), so no such filter is shown — a filter with invented numbers would be worse than none.</p>
-    <input class="search" id="compq" type="search" placeholder="Search comps, units or traits…" value="${esc(compUI.q)}" autocomplete="off">
-    <div class="chips" id="compSortChips">
-      ${[["tier", "Sort: Tier"], ["avg", "Sort: Avg place"], ["win", "Sort: Win %"], ["top4", "Sort: Top 4 %"], ["pick", "Sort: Pick rate"], ["games", "Sort: Games"]].map(([k, l]) => `<button class="chip ${compUI.sort === k ? "on" : ""}" data-sort="${k}">${l}</button>`).join("")}
+    <div class="comp-controls">
+      <button type="button" class="dd-btn" id="compSearchBtn" aria-expanded="${compSearchOpen}"><span class="dd-label" id="compSearchLabel">🔍 ${compUI.q ? "“" + esc(compUI.q) + "”" : "Search"}</span><span class="dd-chev">▾</span></button>
+      <select class="dd-select" id="compSortSel" aria-label="Sort comps">
+        ${[["tier", "Tier"], ["avg", "Avg place"], ["win", "Win %"], ["top4", "Top 4 %"], ["pick", "Pick rate"], ["games", "Games"]].map(([k, l]) => `<option value="${k}"${compUI.sort === k ? " selected" : ""}>${l}</option>`).join("")}
+      </select>
+      <select class="dd-select" id="compTierSel" aria-label="Filter by tier">
+        <option value="all"${compUI.tier === "all" ? " selected" : ""}>All tiers</option>
+        ${tiers.map(t => `<option value="${t}"${compUI.tier === t ? " selected" : ""}>${t}-tier</option>`).join("")}
+      </select>
     </div>
-    <div class="chips" id="compTierChips">
-      <button class="chip ${compUI.tier === "all" ? "on" : ""}" data-tier="all">All tiers</button>
-      ${tiers.map(t => `<button class="chip ${compUI.tier === t ? "on" : ""}" data-tier="${t}">${t}-tier</button>`).join("")}
-      <button class="chip ${compUI.favOnly ? "on" : ""}" data-favonly="1">★ Favorites</button>
+    <div class="search-panel" id="compSearchPanel" ${compSearchOpen ? "" : "hidden"}>
+      <input class="search" id="compq" type="search" placeholder="Search comps, units or traits…" value="${esc(compUI.q)}" autocomplete="off">
+      <button type="button" class="btn ghost" id="compClearSearch" ${compUI.q ? "" : "hidden"}>✕ Clear</button>
     </div>
+    <button type="button" class="fav-toggle ${compUI.favOnly ? "on" : ""}" id="compFavToggle" aria-pressed="${compUI.favOnly}">★ Favorites only</button>
     <div id="compList"></div>
     <p class="muted small" style="margin-top:10px">Comp data: curated guides + ranked-game stats, merged the same way as the app. Tiers: S ≤ 4.15 avg · A ≤ 4.42 · B ≤ 4.68 · else C. Tap a comp for the hex board, level guide and items.</p>
   </section>`;
-  view.querySelector("#compq").addEventListener("input", e => { compUI.q = e.target.value; renderCompList(view); });
-  $$("#compSortChips .chip", view).forEach(b => b.addEventListener("click", () => { compUI.sort = b.dataset.sort; renderComps(root); }));
-  $$("#compTierChips .chip", view).forEach(b => b.addEventListener("click", () => {
-    if (b.dataset.favonly) { compUI.favOnly = !compUI.favOnly; }
-    else { compUI.tier = b.dataset.tier; }
+  const searchBtn = view.querySelector("#compSearchBtn");
+  if (searchBtn) searchBtn.addEventListener("click", () => {
+    compSearchOpen = !compSearchOpen;
     renderComps(root);
-  }));
+    if (compSearchOpen) { const q = view.querySelector("#compq"); if (q) q.focus(); }
+  });
+  const searchInput = view.querySelector("#compq");
+  if (searchInput) {
+    searchInput.addEventListener("input", e => {
+      compUI.q = e.target.value;
+      const lbl = view.querySelector("#compSearchLabel");
+      if (lbl) lbl.textContent = compUI.q ? "🔍 “" + compUI.q + "”" : "🔍 Search";
+      const clr = view.querySelector("#compClearSearch");
+      if (clr) clr.hidden = !compUI.q;
+      renderCompList(view);
+    });
+    searchInput.addEventListener("keydown", e => {
+      if (e.key === "Escape") { compSearchOpen = false; renderComps(root); }
+    });
+  }
+  const clearBtn = view.querySelector("#compClearSearch");
+  if (clearBtn) clearBtn.addEventListener("click", () => {
+    compUI.q = ""; renderComps(root);
+    const q = view.querySelector("#compq"); if (q) q.focus();
+  });
+  const sortSel = view.querySelector("#compSortSel");
+  if (sortSel) sortSel.addEventListener("change", e => { compUI.sort = e.target.value; renderComps(root); });
+  const tierSel = view.querySelector("#compTierSel");
+  if (tierSel) tierSel.addEventListener("change", e => { compUI.tier = e.target.value; renderComps(root); });
+  const favToggle = view.querySelector("#compFavToggle");
+  if (favToggle) favToggle.addEventListener("click", () => { compUI.favOnly = !compUI.favOnly; renderComps(root); });
   renderCompList(view);
 }
 function renderCompList(scope) {
@@ -1368,7 +1402,7 @@ function guidesMissing() {
 }
 function guideBackHtml(inPane) {
   return inPane ? `<button type="button" class="browse-back" data-guide-back>← Guides</button>`
-    : `${guideBackHtml(inPane)}`;
+    : `<p><a href="#/guides">\u2190 Guides</a></p>`;
 }
 /* Text guides (beginner / positioning) are data-driven: sections live in
    data/set19_guides.json, grounded in the site's own catalog counts. */
@@ -1908,6 +1942,163 @@ function renderPlayer() {
   }).catch(() => {
     const note = $("#playerKeyNotice");
     if (note) note.querySelector("h3").textContent = "⚠️ Player lookup is temporarily unavailable";
+  });
+}
+
+/* ---------- PROFILE (avatar) ----------
+   Tap the top-right avatar: signed in it opens this page; signed out it
+   prompts Google sign-in first. The linked Riot ID is saved per-user in
+   Firebase (users/{uid}/linkedAccount/profile via TFHAuth — never local
+   storage), so it follows the account across devices and survives
+   sign-out. Recent matches come from the player-lookup backend
+   (/api/player, same endpoint + response shape as #/player) — nothing
+   here is ever invented: with no backend or no key the section says so. */
+function linkedFormHtml(acct) {
+  return `<div class="card"><h3>${acct ? "Edit linked LoL account" : "Link your LoL account"}</h3>
+  <form id="linkForm" class="contact-form">
+    <label>Game name
+      <input name="gameName" type="text" placeholder="e.g. Faker" autocomplete="off" required value="${esc(acct ? acct.gameName : "")}">
+    </label>
+    <label>Tagline (after the #)
+      <input name="tag" type="text" placeholder="e.g. EUW" autocomplete="off" required value="${esc(acct ? acct.tagLine : "")}">
+    </label>
+    <label>Region
+      <select name="region" class="sel">${PLAYER_REGIONS.map(r => `<option value="${r}"${(acct ? acct.region === r : r === "EUW") ? " selected" : ""}>${r}</option>`).join("")}</select>
+    </label>
+    <button class="btn gold" type="submit">${acct ? "Save changes" : "Save Riot ID"}</button>
+    ${acct ? `<button class="btn ghost" type="button" id="linkCancel">Cancel</button>` : ""}
+    <p class="muted small">Saved to your account in Firebase — it follows you to the app and any other device you sign in on. Only you can see it on your profile.</p>
+    <div id="linkError"></div>
+  </form></div>`;
+}
+function wireLinkForm(acct) {
+  const form = $("#linkForm");
+  if (!form) return;
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    const A = window.TFHAuth;
+    const fd = new FormData(form);
+    const g = (fd.get("gameName") || "").toString().trim();
+    const t = (fd.get("tag") || "").toString().trim();
+    const r = (fd.get("region") || "EUW").toString().trim().toUpperCase();
+    const errBox = $("#linkError");
+    const vErr = A && A.validateLinkedAccount ? A.validateLinkedAccount(g, t, r) : null;
+    if (vErr) { errBox.innerHTML = `<div class="notice">${esc(vErr)}</div>`; return; }
+    A.saveLinkedAccount(g, t, r).then(() => {
+      toast("Riot ID saved to your account");
+      renderProfile();
+    }).catch(err => {
+      errBox.innerHTML = err && err.code === "rules-not-published"
+        ? `<div class="notice"><b>Couldn't save — the Firestore rules for linked accounts aren't published yet.</b><br>Publish <b>firestore.rules</b> in the Firebase console (Firestore → Rules), then try again.</div>`
+        : `<div class="notice">Couldn't save your Riot ID — check your connection and try again.</div>`;
+    });
+  });
+  const cancel = $("#linkCancel");
+  if (cancel) cancel.addEventListener("click", () => renderProfile());
+}
+async function loadProfileMatches(acct) {
+  const host = $("#profileMatches");
+  if (!host) return;
+  host.innerHTML = `<div class="card"><h3>Recent matches</h3><p class="muted">Loading ${esc(acct.gameName)}#${esc(acct.tagLine)} (${esc(acct.region)})…</p></div>`;
+  /* The lookup backend may not be deployed yet: check its status first so
+     a missing backend reads as "not ready", never as "no player found". */
+  let status = null;
+  try {
+    const r = await fetch("/api/player/status", { cache: "no-store" });
+    if (r.ok) status = await r.json();
+  } catch (e) { /* no backend route: falls through to the not-deployed note */ }
+  if (!status || status.configured === undefined) {
+    host.innerHTML = `<div class="card"><h3>Recent matches</h3><p class="meta">The player lookup backend isn't deployed yet, so recent matches can't load. Your Riot ID is saved — matches will appear here once the backend is live. <a href="#/player">Full player lookup →</a></p></div>`;
+    return;
+  }
+  if (!status.configured) {
+    host.innerHTML = `<div class="card"><h3>Recent matches</h3><p class="meta">The lookup backend is up but no Riot API key has been added to the server yet. Your Riot ID is saved — matches will appear here once the key is added. <a href="#/player">Full player lookup →</a></p></div>`;
+    return;
+  }
+  try {
+    const url = "/api/player?gameName=" + encodeURIComponent(acct.gameName) + "&tagLine=" + encodeURIComponent(acct.tagLine) + "&region=" + encodeURIComponent(acct.region);
+    const r = await fetch(url, { cache: "no-store" });
+    let data = null;
+    try { data = await r.json(); } catch (e) {}
+    if (r.ok && data) {
+      host.innerHTML = `<div class="card"><h3>Recent matches — ${esc(data.riotId.gameName)}#${esc(data.riotId.tagLine)}</h3>${playerRankHtml(data.rank)}
+      <p class="muted small" style="margin-top:6px">Last ${esc((data.matches || []).length)} ranked Set 19 games${data.cached ? " · served from cache" : ""}.</p>
+      <p style="margin-top:8px"><a href="#/player">View full player lookup →</a></p></div>
+      ${(data.matches || []).length ? (data.matches || []).slice(0, 5).map(playerMatchHtml).join("") : `<div class="empty">No ranked Set 19 games found for this player yet.</div>`}`;
+    } else if (r.status === 404) {
+      host.innerHTML = `<div class="card"><h3>Recent matches</h3><p class="meta">No player found with the linked Riot ID — check the spelling, tagline and region, then edit the linked account. <a href="#/player">Full player lookup →</a></p></div>`;
+    } else if (r.status === 503 && data && data.error === "rate_limited") {
+      host.innerHTML = `<div class="card"><h3>Recent matches</h3><p class="meta">Riot is rate-limiting lookups right now — try again in ${esc(data.retryAfter || 10)} seconds. <a href="#/player">Full player lookup →</a></p></div>`;
+    } else {
+      host.innerHTML = `<div class="card"><h3>Recent matches</h3><p class="meta">Riot's API did not answer — try again in a moment. <a href="#/player">Full player lookup →</a></p></div>`;
+    }
+  } catch (e) {
+    host.innerHTML = `<div class="card"><h3>Recent matches</h3><p class="meta">Couldn't reach the lookup service — check your connection and try again. <a href="#/player">Full player lookup →</a></p></div>`;
+  }
+}
+function renderProfile() {
+  const A = window.TFHAuth;
+  const view = $("#view");
+  if (!A || !A.configured) {
+    view.innerHTML = `
+    <section>
+      <p><a href="#/">← Home</a></p>
+      <h1>Profile</h1>
+      <div class="notice">Google sign-in isn't set up yet — the profile needs it to save your linked LoL account. (Setup: paste the Firebase web app config into <b>firebase-config.js</b> and add this site's domain in Firebase → Authentication → Authorized domains.)</div>
+    </section>`;
+    return;
+  }
+  if (!A.isSignedIn()) {
+    view.innerHTML = `
+    <section>
+      <p><a href="#/">← Home</a></p>
+      <h1>Profile</h1>
+      <div class="card gold-border"><h3>👤 Sign in to link your LoL account</h3>
+      <p class="meta">Your Riot ID is saved to your Google account in Firebase — never only on this device — so it follows you across devices. Signing out never deletes it.</p>
+      <div class="btn-row"><button class="btn gold" id="profileSignIn">Sign in with Google</button></div></div>
+    </section>`;
+    $("#profileSignIn").addEventListener("click", () => A.signIn());
+    return;
+  }
+  const u = A.currentUser() || {};
+  const initial = (u.displayName || "?").trim().charAt(0).toUpperCase();
+  view.innerHTML = `
+  <section>
+    <p><a href="#/">← Home</a></p>
+    <h1>Profile</h1>
+    <div class="card"><h3>${esc(initial)} · ${esc(u.displayName || "Tactician")}</h3>
+    <p class="meta">Signed in with Google. Your linked LoL account is saved to this account, not this device.</p>
+    <div class="btn-row"><button class="btn ghost" id="profileSignOut">Log out</button></div></div>
+    <div id="linkedAccountBox"><div class="loading">Loading your linked account…</div></div>
+    <div id="profileMatches"></div>
+  </section>`;
+  $("#profileSignOut").addEventListener("click", () => A.signOut());
+  A.getLinkedAccount().then(acct => {
+    const box = $("#linkedAccountBox");
+    if (!box) return; // navigated away while loading
+    if (!acct) {
+      box.innerHTML = linkedFormHtml(null);
+      wireLinkForm(null);
+      return;
+    }
+    box.innerHTML = `<div class="card teal-border"><h3>🔗 Linked LoL account</h3>
+    <p class="kv"><b>${esc(acct.gameName)}#${esc(acct.tagLine)}</b> · ${esc(acct.region)}</p>
+    <p class="meta">Saved to your account. It stays saved if you sign out — sign back in and it's still here.</p>
+    <div class="btn-row"><button class="btn ghost" id="linkEdit">Edit</button><button class="btn ghost" id="linkRemove">Remove</button></div></div>`;
+    $("#linkEdit").addEventListener("click", () => {
+      box.innerHTML = linkedFormHtml(acct);
+      wireLinkForm(acct);
+    });
+    let armed = false;
+    const rm = $("#linkRemove");
+    rm.addEventListener("click", () => {
+      if (!armed) { armed = true; rm.textContent = "Tap again to confirm removal"; return; }
+      A.removeLinkedAccount().then(() => { toast("LoL account removed"); renderProfile(); });
+    });
+    loadProfileMatches(acct);
+  }).catch(() => {
+    const box = $("#linkedAccountBox");
+    if (box) box.innerHTML = `<div class="notice">Couldn't load your linked account — check your connection and try again.</div>`;
   });
 }
 

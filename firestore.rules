@@ -86,6 +86,24 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    // Linked LoL account for the website profile (#/profile): ONE doc per
+    // user, users/{userId}/linkedAccount/profile. Owner-only, exact field
+    // set, Riot ID shape enforced (game name 3-16, tagline 3-5, region one
+    // of the 17 platform codes). The website never writes puuid / rank /
+    // match data here — match history comes from the server lookup
+    // backend, not Firestore. DEPLOY: paste this whole file into the
+    // Firebase console (Firestore -> Rules) and Publish; until then a
+    // profile save returns 403 and the site says so plainly.
+    function isValidLinkedAccount(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.gameName is string && data.gameName.size() >= 3 && data.gameName.size() <= 16 &&
+             data.tagLine is string && data.tagLine.size() >= 3 && data.tagLine.size() <= 5 &&
+             data.region in ['EUW', 'EUNE', 'NA', 'BR', 'LAN', 'LAS', 'KR', 'JP', 'OCE', 'TR', 'RU', 'PH', 'SG', 'TH', 'TW', 'VN', 'ME'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // --- Collection Rules ---
 
     match /users/{userId}/favorites/{compId} {
@@ -185,6 +203,34 @@ service cloud.firestore {
                        ]);
 
       allow delete: if isOwner(userId) && isValidId(prefId);
+    }
+
+    match /users/{userId}/linkedAccount/{docId} {
+      allow get: if isOwner(userId) && docId == 'profile';
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       docId == 'profile' &&
+                       incoming().keys().hasAll([
+                         'userId', 'gameName', 'tagLine', 'region',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'gameName', 'tagLine', 'region',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidLinkedAccount(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       docId == 'profile' &&
+                       isValidLinkedAccount(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'gameName', 'tagLine', 'region', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && docId == 'profile';
     }
 
     // --- Shared catalog ping (TFT's Helper shared source of truth) ---

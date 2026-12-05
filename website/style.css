@@ -258,7 +258,7 @@ button.unit{padding:0; text-align:left; width:100%}
 }
 
 /* ---------- Browse: category chooser → two-pane ----------
-   #/browse shows the three categories centred. Clicking one docks the
+   #/browse shows the four categories centred. Clicking one docks the
    list to the left (width transition + dock slide) and the content
    slides in on the right. Both panes scroll on their own sides. */
 .browse-wrap{display:flex; gap:14px; align-items:stretch; animation:paneIn .4s cubic-bezier(.22,1,.36,1) both}
@@ -421,7 +421,7 @@ button.unit{padding:0; text-align:left; width:100%}
   .home-foot{margin-top:8px; font-size:11.5px}
   .home-count{margin-left:0}
   .mobile-back.show{display:inline-flex}
-  /* Phones + tablets: all three Browse category cards fit on one screen
+  /* Phones + tablets: all four Browse category cards fit on one screen
      with no scrolling — compact banners, tighter card padding, and the
      instructional note hidden (the interaction is obvious from the cards). */
   .browse-title{font-size:19px; margin:0}
@@ -437,7 +437,7 @@ button.unit{padding:0; text-align:left; width:100%}
   .browse-wrap.chooser{flex:1}
   .browse-wrap.chooser .browse-nav{display:flex; flex-direction:column}
   .browse-wrap.chooser .browse-cat{display:flex; flex-direction:column; flex:1}
-  .browse-wrap.chooser .browse-cat-banner{flex:1; min-height:84px}
+  .browse-wrap.chooser .browse-cat-banner{flex:1; min-height:64px}
   .browse-wrap.chooser .browse-cat-foot{flex:none}
   .browse-wrap.split{display:block; height:auto; min-height:0}
   .browse-wrap.split .browse-nav{display:none}
@@ -464,3 +464,48 @@ button.unit{padding:0; text-align:left; width:100%}
 .share-card{border-color:rgba(242,176,30,.55)}
 .share-card h3{color:var(--gold)}
 .btn.block{display:block; width:100%; text-align:center}
+
+/* ---------- Mobile landscape (short viewports, e.g. 844x390) ----------
+   Height discipline: at 390px tall there are only ~269px of content
+   between the sticky header and the fixed bottom nav, so width-driven
+   layouts blow up (the comp board was 7 columns wide x 4 rows tall and
+   filled the whole screen; the homepage halves stacked and the second
+   one sat behind the nav). This block is LAST so it overrides the
+   portrait phone rules above. Portrait rules are untouched. */
+@media (orientation: landscape) and (max-height: 500px){
+  main{padding:10px 14px 0}
+  h1{font-size:18px}
+  /* Comp detail: two columns (board left, level guide right) and the board
+     sized by viewport HEIGHT, not width — cells shrink so the whole board
+     fits in one viewport once scrolled to, with Traits readable below it
+     and nothing under the bottom nav. */
+  .comp-layout{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; align-items:start}
+  .board{max-width:calc((100dvh - 200px) * 7 / 4); margin-left:auto; margin-right:auto}
+  .comp-actions{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+  .comp-actions .btn{width:auto; padding:8px 12px; font-size:13px}
+  .stats{margin:8px 0}
+  .stats>div{padding:6px 4px}
+  .stats b{font-size:14px}
+  /* Homepage: banner compact, halves side by side again (like desktop)
+     at ~140px tall so header + both halves + footer fit on one screen. */
+  .home-banner{padding:8px 12px; margin-bottom:10px}
+  .home-logo{width:44px; height:44px}
+  .home-title{font-size:20px}
+  .home-count{display:none}
+  .home-split{grid-template-columns:1fr 1fr; grid-template-rows:none; gap:10px; min-height:0}
+  .home-half{min-height:140px}
+  .home-half-text{padding:14px}
+  .home-half-text b{font-size:22px}
+  .home-half-text i{font-size:12.5px}
+  /* Browse chooser: the four categories in one row of cards with compact
+     banners and no description line, so all four fit on one screen. */
+  .browse-wrap.chooser .browse-nav{display:grid; grid-template-columns:repeat(4,1fr); gap:10px; align-items:stretch; max-width:none}
+  .browse-wrap.chooser .browse-nav>p:first-child, .browse-wrap.chooser .browse-title, .browse-wrap.chooser .browse-sub{grid-column:1 / -1}
+  .browse-wrap.chooser .browse-title, .browse-wrap.chooser .browse-sub{text-align:left}
+  .browse-wrap.chooser .browse-cat{margin-bottom:0}
+  .browse-wrap.chooser .browse-cat-banner{flex:none; height:80px; min-height:0}
+  .browse-wrap.chooser .browse-cat-foot{padding:8px 10px}
+  .browse-wrap.chooser .browse-cat-body i{display:none}
+  /* Guides hub: two columns instead of one, halving the scroll. */
+  .meta-grid{grid-template-columns:1fr 1fr}
+}

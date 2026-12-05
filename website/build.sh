@@ -6,7 +6,8 @@
 #
 # Layout on the VPS:
 #   /root/tft-website/   this script + site source (index.html, style.css,
-#                         app.js, auth.js, firebase-config.js, build.sh, poll.sh)
+#                         app.js, auth.js, firebase-config.js, build.sh, poll.sh,
+#                         localize_images.py) and the image cache assets/
 #   /root/tft-repo/      git clone of https://github.com/JSGamingggg/Tactician-s-Forge
 #   /root/tft/           live site, served by Caddy at the root of
 #                         js-tft.co.uk and at https://77-216-194-130.nip.io/tft/
@@ -17,6 +18,15 @@
 # dropped when a new set releases, like the APK does). Right now that is
 # set19_pbe_catalog_preload.json — the filename still says "pbe" (repo asset
 # name) but the content is the live Set 19 data.
+#
+# Images: the repo data points its icons at 3 CDNs (sunderarmor.com,
+# ddragon.leagueoflegends.com, raw.communitydragon.org). localize_images.py
+# downloads every icon into assets/ (the cache in $SRC_DIR, kept between
+# builds so only NEW icons are fetched) and rewrites the staged data JSON to
+# same-origin assets/... paths. The live site therefore loads no images from
+# any other site — same connection, HTTP/2 multiplexing, long cache headers.
+# The assets/ cache is NOT in the git repo (binary files can't go through the
+# snapshot push); a fresh checkout re-downloads the icons on first build.
 #
 # Usage:  build.sh [REPO_DIR] [LIVE_DIR]
 # Defaults: REPO_DIR=/root/tft-repo  LIVE_DIR=/root/tft
@@ -35,8 +45,7 @@ log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [build] $*" | tee -a "$LOG"; }
 fail() { log "FAIL: $*"; exit 1; }
 
 log "starting (repo=$REPO_DIR live=$LIVE_DIR)"
-[ -d "$REPO_DIR/app/src/main/assets" ] || fail "repo assets missing at $REPO_DIR/app/src/main/assets"
-for f in index.html style.css app.js auth.js firebase-config.js icon-192.png icon-512.png apple-touch-icon.png favicon.ico; do
+for f in index.html style.css app.js auth.js firebase-config.js localize_images.py icon-192.png icon-512.png apple-touch-icon.png favicon.ico; do
   [ -s "$SRC_DIR/$f" ] || fail "site source missing/empty: $SRC_DIR/$f"
 done
 
@@ -45,7 +54,18 @@ mkdir -p "$STAGE/data"
 
 cp "$SRC_DIR/index.html" "$SRC_DIR/style.css" "$SRC_DIR/app.js" "$SRC_DIR/auth.js" "$SRC_DIR/firebase-config.js" \
    "$SRC_DIR/icon-192.png" "$SRC_DIR/icon-512.png" "$SRC_DIR/apple-touch-icon.png" "$SRC_DIR/favicon.ico" "$STAGE/"
-cp "$REPO_DIR/app/src/main/assets/set19_pbe_catalog_preload.json" "$STAGE/data/"
+
+# --- data: repo assets first, local copy as fallback ---
+REPO_JSON="$REPO_DIR/app/src/main/assets/set19_pbe_catalog_preload.json"
+if [ -s "$REPO_JSON" ]; then
+  cp "$REPO_JSON" "$STAGE/data/"
+  log "data from repo assets"
+elif [ -s "$SRC_DIR/data/set19_pbe_catalog_preload.json" ]; then
+  cp "$SRC_DIR/data/set19_pbe_catalog_preload.json" "$STAGE/data/"
+  log "repo assets missing — data from local copy"
+else
+  fail "no data json in repo assets or local copy"
+fi
 
 # --- validation (any failure aborts before the live dir is touched) ---
 if python3 - "$STAGE" <<'PYEOF'
@@ -73,6 +93,17 @@ if command -v node >/dev/null 2>&1; then
   node --check "$STAGE/firebase-config.js" || fail "firebase-config.js syntax check failed"
   log "js syntax OK"
 fi
+
+# --- localize images: download any missing icons into the cache, rewrite
+#     the staged data JSON to same-origin assets/... paths, verify all ---
+python3 "$SRC_DIR/localize_images.py" \
+  "$STAGE/data/set19_pbe_catalog_preload.json" "$SRC_DIR/assets" \
+  | tee -a "$LOG" || fail "image localization failed"
+cp -r "$SRC_DIR/assets" "$STAGE/assets"
+python3 "$SRC_DIR/localize_images.py" \
+  "$STAGE/data/set19_pbe_catalog_preload.json" "$STAGE/assets" --check-only \
+  | tee -a "$LOG" || fail "localized image check failed"
+log "images localized OK"
 
 # --- atomic swap ---
 rm -rf "$OLD"

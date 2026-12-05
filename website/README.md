@@ -45,11 +45,35 @@ notifications, APK self-updates.
 | `data/set19_pbe_catalog_preload.json` | Live Set 19 data, copied from the app repo's `app/src/main/assets/` (the filename still says "pbe" — repo asset name — but the content is the live Set 19 data) |
 | `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `favicon.ico` | Site icon, extracted from the APK's launcher icon |
 | `build.sh` | Build + validate + atomic deploy (see below) |
+| `localize_images.py` | Downloads the data's icons into `assets/` and rewrites the data JSON to same-origin paths (see Speed) |
+| `assets/` | Self-hosted champion/trait/item/augment icons (401 files, ~4.4 MB). **NOT in the git repo** — binary files can't go through the snapshot push, so `build.sh` downloads any missing icons into this cache at build time |
 | `poll.sh` | 5-minute auto-update poller (see below — NOT installed) |
 
-Icons load from the local files above for the site chrome; champion/item
-art loads from the URLs in the data (sunderarmor.com for Set 19, verified
-200). If an icon fails, the champion/item initial shows.
+## Speed
+
+The page shell, JS, CSS and data are tiny (2–30 KB each). What was slow
+was the pictures: the data file used to point every icon at three other
+sites (sunderarmor.com, ddragon.leagueoflegends.com,
+raw.communitydragon.org), so a phone made 400+ separate cross-origin
+requests, each with its own DNS + TLS handshake, with no compression and
+no caching. Now:
+
+- **All 401 icons are self-hosted** in `assets/` (champions, traits, items,
+  augments) and the data JSON points at same-origin `assets/...` paths, so
+  images ride the existing connection. One icon had no working source
+  anywhere (`sunderarmor.com/icons/swiftstrike.png` 404s) — the "Swiftstrike"
+  trait is a stale name for "Swiftstriker" in the data, so both traits share
+  the Swiftstriker icon (`localize_images.py` documents the fallback).
+- **Compression on** (Caddy `encode gzip zstd`) for the TFT site, and
+  **cache headers**: images `public, max-age=31536000, immutable`, data JSON
+  `max-age=300`, HTML/JS/CSS `no-cache` (revalidated by ETag, so deploys
+  reach visitors immediately).
+- The data JSON is preloaded from `index.html` so the fetch starts with
+  the page instead of waiting for `app.js` to run.
+
+No image request goes to any other site on a normal page load (the only
+external URL left in the data is the `sourceUrl` field, which is never
+rendered).
 
 ## Hosting (VPS)
 

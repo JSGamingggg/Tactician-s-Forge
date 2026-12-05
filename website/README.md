@@ -15,9 +15,9 @@ desktop website (top nav, full-width pages) rather than a mobile-app UI.
   trait filters; tap a champion for the detail sheet (ability, traits,
   suggested items)
 - **Items / Augments / Traits** — browsable lists with detail sheets
-- **Comps** — Set 19 comp tiers are still forming; links out to TFT
-  Academy's live Set 19 tier list until the app repo carries Set 19 comps
-- **Patches** — LIVE 19.1 / NEXT 19.2 (15 Dec 2026) status, link to Riot notes
+- **Comps** — Set 19 comp tiers are still forming; they arrive with the
+  app's Set 19 data update
+- **Patches** — LIVE 19.1 / NEXT 19.2 (15 Dec 2026) status, link to Riot's patch notes
 - **Favorites** — star anything; saved in the browser (localStorage).
   Signed-in users also sync **comp** favorites with the app (see Sign-in
   below) once Set 19 comps exist on the site.

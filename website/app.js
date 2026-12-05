@@ -2,6 +2,9 @@
    LIVE: Set 19 "Prismatic Tour", patch 19.1 (launched 2 Dec 2026 — verified
    against Riot's 19.1 notes and Data Dragon 16.23.1, whose tft-champion.json
    carries the same 94-champion Set 19 roster as the D19 file below).
+   NOTE: the Set 19 tier-list link is kept here in a comment only, for
+   future updates (never rendered on the site):
+   https://tftacademy.com/tierlist/comps/set19
    OLD SETS ARE REMOVED when a new set releases — like the APK, the site
    shows only the current live set (and a PBE set only while one actually
    exists on PBE; right now there is none). Set 18 was dropped 5 Dec 2026.
@@ -20,7 +23,6 @@ const LIVE_LAUNCH = "2 Dec 2026";
 const NEXT_PATCH_LABEL = "19.2 · 15 Dec 2026";
 const DD_VERSION = "16.23.1"; /* Data Dragon version the Set 19 data was verified against */
 const OFFICIAL_191_URL = "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-19-1";
-const TFTACADEMY_19_URL = "https://tftacademy.com/tierlist/comps/set19";
 
 let D19 = null;
 let loaded = false, loadError = null;
@@ -45,9 +47,9 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { r.innerHTML = ""; }, 2200);
 }
 
-/* ---------- icon resolvers (sunderarmor for Set 19) ---------- */
+/* ---------- icon resolvers (URLs come from the data file) ---------- */
 function champIcon19(name) { return (D19 && D19.championIcons && D19.championIcons[name]) || ""; }
-/* Data Dragon / TFT Academy apiNames carry the set marker ("DA_18_Ornn",
+/* apiNames carry the set marker ("DA_18_Ornn",
    "DA_Elderwood18_Protector", "DA_Fiddlesticks18") and camelCase
    ("DA_DragonsClaw"). Display names must strip all of that. */
 function apiNameToDisplay(apiName) {
@@ -175,12 +177,12 @@ function renderMeta() {
       </div>
       <div class="card teal-border">
         <h3>Set 19 comps — tiers forming</h3>
-        <p class="meta">Patch ${LIVE_PATCH} launched ${LIVE_LAUNCH}. Ranked comp tier lists need games before they settle, so this site does not have Set 19 comp boards yet — they arrive with the app's Set 19 data update. Until then, the live Set 19 tier list is on <a href="${TFTACADEMY_19_URL}" target="_blank" rel="noopener">TFT Academy</a>.</p>
-        <div class="btn-row"><a class="btn teal-o" href="#/comps">Comps</a><a class="btn ghost" href="${TFTACADEMY_19_URL}" target="_blank" rel="noopener">TFT Academy Set 19 tier list</a></div>
+        <p class="meta">Patch ${LIVE_PATCH} launched ${LIVE_LAUNCH}. Ranked comp tier lists need games before they settle, so this site does not have Set 19 comp boards yet — they arrive with the app's Set 19 data update.</p>
+        <div class="btn-row"><a class="btn teal-o" href="#/comps">Comps</a></div>
       </div>
     </div>
-    <div class="notice">Set 19 comp tiers are still forming — patch ${LIVE_PATCH} launched ${LIVE_LAUNCH}, so ranked tier lists are being built from the first games. The live Set 19 tier list is on <a href="${TFTACADEMY_19_URL}" target="_blank" rel="noopener">TFT Academy</a> until the app repo carries Set 19 comps. Full patch notes: <a href="${OFFICIAL_191_URL}" target="_blank" rel="noopener">Riot — TFT patch ${LIVE_PATCH}</a>.</div>
-    <div class="notice">Unofficial companion — not endorsed by Riot Games. Champion &amp; item art © Riot Games, served from Data Dragon and sunderarmor.com. <a href="#/about">About this site</a></div>
+    <div class="notice">Set 19 comp tiers are still forming — patch ${LIVE_PATCH} launched ${LIVE_LAUNCH}, so ranked tier lists are being built from the first games. They arrive with the app's Set 19 data update. Full patch notes: <a href="${OFFICIAL_191_URL}" target="_blank" rel="noopener">Riot — TFT patch ${LIVE_PATCH}</a>.</div>
+    <div class="notice">Unofficial companion — not endorsed by Riot Games. Champion &amp; item art © Riot Games, served from Data Dragon. <a href="#/about">About this site</a></div>
   </section>`;
 }
 /* ---------- CHAMPIONS — SET 19 LIVE ---------- */
@@ -197,7 +199,7 @@ function renderChamps19() {
     </div>
     <div class="chips" id="costChips">${["all", "1", "2", "3", "4", "5", "7"].map(c => `<button class="chip ${champ19UI.cost === c ? "on" : ""}" data-cost="${c}">${c === "all" ? "All costs" : c + " cost"}</button>`).join("")}</div>
     <div id="champList"></div>
-    <p class="muted small" style="margin-top:10px">Meta tiers for Set 19 are still forming after the ${LIVE_LAUNCH} launch — champions are grouped by cost, not tier, until ranked data settles. Champion art: sunderarmor.com.</p>
+    <p class="muted small" style="margin-top:10px">Meta tiers for Set 19 are still forming after the ${LIVE_LAUNCH} launch — champions are grouped by cost, not tier, until ranked data settles.</p>
   </section>`;
   $("#cq").addEventListener("input", e => { champ19UI.q = e.target.value; renderChamp19List(); });
   $$("#costChips .chip").forEach(b => b.addEventListener("click", () => { champ19UI.cost = b.dataset.cost; renderChamps19(); }));
@@ -341,8 +343,7 @@ function renderComps() {
     <p class="sub">Set 19 is live — its comp tiers are still forming.</p>
     <div class="card gold-border">
       <h3>Set 19 comps — tiers forming</h3>
-      <p class="meta">Patch ${LIVE_PATCH} launched ${LIVE_LAUNCH}. Ranked tier lists need games before they settle, so this site does not have Set 19 comp boards yet — they arrive with the app's Set 19 data update. Until then, the live Set 19 tier list is on <a href="${TFTACADEMY_19_URL}" target="_blank" rel="noopener">TFT Academy</a>, and the official notes are on <a href="${OFFICIAL_191_URL}" target="_blank" rel="noopener">Riot's patch ${LIVE_PATCH} page</a>.</p>
-      <div class="btn-row"><a class="btn teal-o" href="${TFTACADEMY_19_URL}" target="_blank" rel="noopener">TFT Academy Set 19 tier list</a></div>
+      <p class="meta">Patch ${LIVE_PATCH} launched ${LIVE_LAUNCH}. Ranked tier lists need games before they settle, so this site does not have Set 19 comp boards yet — they arrive with the app's Set 19 data update. The official notes are on <a href="${OFFICIAL_191_URL}" target="_blank" rel="noopener">Riot's patch ${LIVE_PATCH} page</a>.</p>
     </div>
   </section>`;
 }
@@ -405,8 +406,7 @@ function renderAbout() {
     <h2>Data sources</h2>
     <div class="card">
       <p class="kv">• Set 19 live roster, items, augments &amp; traits — the app's Set 19 data files, verified against Riot Data Dragon ${DD_VERSION} (94 champions)<br>
-      • Meta comps — TFT Academy (Set 19 comp tiers still forming)<br>
-      • Set 19 champion art — sunderarmor.com<br>
+      • Meta comps — Set 19 comp tiers are still forming; they arrive with the app's Set 19 data update.<br>
       • Old sets are removed when a new set releases, like the app does — this site only ever shows the current live set.<br>
       • Data on this site updates when the site is rebuilt from the app repo — there is no live auto-update on the website yet.</p>
     </div>

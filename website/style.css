@@ -404,6 +404,13 @@ select option{background:var(--bg2); color:var(--text)}
   .meta-grid{display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start}
   .meta-grid .card{margin-bottom:0}
   .comp-layout{display:grid; grid-template-columns:minmax(0,7fr) minmax(0,5fr); gap:18px; align-items:start}
+  /* Comp detail split: each column scrolls on its own — scrolling the
+     board side never moves the guide side and vice versa. The page
+     itself only scrolls the intro (title/stats) away; each column is
+     capped at viewport height minus the sticky header (~66px), main
+     padding (22px) and the bottom pad (24px + 6px section margin),
+     so both columns stay fully reachable. */
+  .comp-layout>div{max-height:calc(100dvh - 118px); overflow-y:auto; min-height:0}
   .list-2col{display:grid; grid-template-columns:1fr 1fr; gap:0 14px; align-items:start}
   .list-2col .tier-head{grid-column:1 / -1}
   /* Comp detail actions sit in a row on desktop (Code + Save comp side
@@ -500,6 +507,11 @@ select option{background:var(--bg2); color:var(--text)}
      fits in one viewport once scrolled to, with Traits readable below it
      and nothing under the bottom nav. */
   .comp-layout{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; align-items:start}
+  /* Same independent column scrolling as desktop (see above): each
+     side scrolls on its own, capped at viewport height minus the
+     sticky header (~61px), main padding (10px), the fixed bottom nav
+     (62px + 18px body pad) and the section margin (6px). */
+  .comp-layout>div{max-height:calc(100dvh - 158px); overflow-y:auto; min-height:0}
   .board{max-width:calc((100dvh - 200px) * 7 / 4); margin-left:auto; margin-right:auto}
   .comp-actions{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
   .comp-actions .btn{width:auto; padding:8px 12px; font-size:13px}

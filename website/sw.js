@@ -9,8 +9,11 @@
    (5 Dec 2026): #/comps search panel actually hidden — the .search-panel
    display:flex rule defeated the `hidden` attribute, so the field and its
    Clear button stayed visible on load. tfh-v8 (5 Dec 2026): responsive
-   pass — desktop comp actions in a row, landscape home 4px trim. */
-const CACHE = "tfh-v8";
+   pass — desktop comp actions in a row, landscape home 4px trim. tfh-v9
+   (5 Dec 2026): comp detail split — each column scrolls on its own
+   (capped column height + overflow-y), so scrolling one side never
+   moves the other. */
+const CACHE = "tfh-v9";
 const CORE = [
   "./", "index.html", "style.css", "app.js", "auth.js",
   "manifest.webmanifest", "icon-192.png", "icon-512.png",

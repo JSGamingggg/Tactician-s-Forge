@@ -45,7 +45,7 @@ log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [build] $*" | tee -a "$LOG"; }
 fail() { log "FAIL: $*"; exit 1; }
 
 log "starting (repo=$REPO_DIR live=$LIVE_DIR)"
-for f in index.html style.css app.js auth.js firebase-config.js localize_images.py icon-192.png icon-512.png apple-touch-icon.png favicon.ico; do
+for f in index.html style.css app.js auth.js firebase-config.js localize_images.py fetch_comps.py icon-192.png icon-512.png apple-touch-icon.png favicon.ico; do
   [ -s "$SRC_DIR/$f" ] || fail "site source missing/empty: $SRC_DIR/$f"
 done
 
@@ -54,6 +54,22 @@ mkdir -p "$STAGE/data"
 
 cp "$SRC_DIR/index.html" "$SRC_DIR/style.css" "$SRC_DIR/app.js" "$SRC_DIR/auth.js" "$SRC_DIR/firebase-config.js" \
    "$SRC_DIR/icon-192.png" "$SRC_DIR/icon-512.png" "$SRC_DIR/apple-touch-icon.png" "$SRC_DIR/favicon.ico" "$STAGE/"
+
+# --- comps: re-fetch live data, fall back to the committed copy ---
+# fetch_comps.py pulls TFT Academy guides + MetaTFT LIVE/PBE clusters and
+# merges them the way the app does. If the fetch fails (APIs down), the
+# build keeps the last committed set19_comps.json instead of breaking.
+if python3 "$SRC_DIR/fetch_comps.py" "$SRC_DIR" >>"$LOG" 2>&1; then
+  log "comps re-fetched OK"
+else
+  log "comps fetch failed — keeping committed set19_comps.json"
+fi
+if [ -s "$SRC_DIR/data/set19_comps.json" ]; then
+  cp "$SRC_DIR/data/set19_comps.json" "$STAGE/data/"
+  log "comps data staged"
+else
+  fail "no comps json in local copy (fetch failed and no committed copy)"
+fi
 
 # --- data: repo assets first, local copy as fallback ---
 REPO_JSON="$REPO_DIR/app/src/main/assets/set19_pbe_catalog_preload.json"
@@ -80,6 +96,18 @@ assert len(d19.get("items", [])) >= 50, "set19 items suspiciously few"
 assert len(d19.get("augments", [])) >= 50, "set19 augments suspiciously few"
 print("data OK: %d champions, %d items, %d augments" % (
     len(d19["championDetails"]), len(d19["items"]), len(d19["augments"])))
+c = os.path.join(stage, "data", "set19_comps.json")
+with open(c, encoding="utf-8") as fh:
+    comps = json.load(fh)
+assert comps.get("set") == 19, "comps set != 19"
+assert len(comps.get("live", [])) >= 10, "too few LIVE comps"
+assert len(comps.get("pbe", [])) >= 10, "too few PBE comps"
+assert "lunar" not in json.dumps(comps).lower(), "stale Lunar trait in comps"
+for comp in comps["live"] + comps["pbe"]:
+    assert comp["tier"] in "SABCX" and len(comp["hex"]) >= 3, comp.get("id")
+    for h in comp["hex"]:
+        assert 0 <= h["row"] <= 3 and 0 <= h["col"] <= 6, h
+print("comps OK: %d live, %d pbe" % (len(comps["live"]), len(comps["pbe"])))
 PYEOF
 then
   log "data validation OK"

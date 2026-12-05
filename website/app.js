@@ -2,12 +2,25 @@
    LIVE: Set 19 "Prismatic Tour", patch 19.1 (launched 2 Dec 2026 — verified
    against Riot's 19.1 notes and Data Dragon 16.23.1, whose tft-champion.json
    carries the same 94-champion Set 19 roster as the D19 file below).
+   PBE: patch 19.2-PBE — the next patch on the Public Beta Environment.
    NOTE: the Set 19 tier-list link is kept here in a comment only, for
    future updates (never rendered on the site):
    https://tftacademy.com/tierlist/comps/set19
    OLD SETS ARE REMOVED when a new set releases — like the APK, the site
-   shows only the current live set (and a PBE set only while one actually
-   exists on PBE; right now there is none). Set 18 was dropped 5 Dec 2026.
+   shows only the current live set (and the PBE set while one actually
+   exists on PBE). Set 18 was dropped 5 Dec 2026.
+   COMPS: data/set19_comps.json, built by fetch_comps.py from the same
+   sources the app uses — TFT Academy curated guides + MetaTFT stat
+   clusters, merged the same way (MetaTFT + TFTAcademy hybrids). LIVE
+   comps carry live stats; PBE comps carry PBE stats (same boards, PBE
+   games — that is what the MetaTFT PBE feed returns). Mobalytics PBE
+   guides are the app's other PBE source but its site blocks this server,
+   so PBE is MetaTFT clusters only for now.
+   STALE TRAITS: Set 18 traits are not in Set 19. Trait counts in
+   fetch_comps.py are derived ONLY from the Set 19 catalog, so no stale
+   set's traits can leak into comps — that was the bug in the app's
+   MetaRepository (fixed there too: stale CommunityDragon catalogs are
+   no longer merged into the live catalog).
    NOTE: the D19 file still labels the set "Remix Rumble Revival (PBE)" and
    its filename still says "pbe" (repo asset name). The live set name is
    Prismatic Tour, so the UI relabels it and never shows the old PBE label. */
@@ -20,12 +33,47 @@ const initials = n => (n || "?").replace(/[^A-Za-z0-9 ]/g, "").split(" ").map(w 
 const LIVE_PATCH = "19.1";
 const LIVE_SET_LABEL = "Set 19: Prismatic Tour";
 const LIVE_LAUNCH = "2 Dec 2026";
+const PBE_PATCH = "19.2-PBE";
 const NEXT_PATCH_LABEL = "19.2 · 15 Dec 2026";
 const DD_VERSION = "16.23.1"; /* Data Dragon version the Set 19 data was verified against */
 const OFFICIAL_191_URL = "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-19-1";
 
 let D19 = null;
+let COMPS = null; /* { live: [...], pbe: [...], updatedAt } from set19_comps.json */
 let loaded = false, loadError = null;
+
+/* ---------- environment (LIVE / PBE) — same toggle the app has on its
+   comps, champion and patches screens. The app uses one Set 19 catalog
+   for both environments; only comps and patches differ between them. */
+const ENV_KEY = "tfh-env-v1";
+let env = "live";
+try { const e = localStorage.getItem(ENV_KEY); if (e === "pbe" || e === "live") env = e; } catch (err) {}
+function setEnv(e) {
+  if (e !== "live" && e !== "pbe") return;
+  env = e;
+  try { localStorage.setItem(ENV_KEY, e); } catch (err) {}
+  route();
+}
+function envToggleHtml() {
+  return `<div class="env-toggle" role="tablist" aria-label="Environment">
+    <button class="${env === "live" ? "on" : ""}" data-env="live">LIVE · ${LIVE_PATCH}</button>
+    <button class="${env === "pbe" ? "on" : ""}" data-env="pbe">PBE · ${PBE_PATCH}</button>
+  </div>`;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-env]");
+  if (!b) return;
+  setEnv(b.dataset.env);
+});
+function envLabel() { return env === "pbe" ? "PBE · " + PBE_PATCH : "LIVE · " + LIVE_PATCH; }
+function compsForEnv() { return (COMPS && COMPS[env]) || []; }
+function compById(id) {
+  const all = ((COMPS && COMPS.live) || []).concat((COMPS && COMPS.pbe) || []);
+  return all.find(c => c.id === id) || null;
+}
+function itemIcon19(name) { return (D19 && D19.itemIcons && D19.itemIcons[name]) || ""; }
+function augIcon19(name) { return (D19 && D19.augmentIcons && D19.augmentIcons[name]) || ""; }
+function traitIcon19(name) { return (D19 && D19.traitIcons && D19.traitIcons[name]) || ""; }
 
 /* ---------- favorites (localStorage only, v2) ---------- */
 const FAV_KEY = "tfh-favs-v1";
@@ -84,10 +132,13 @@ async function loadData() {
     D19 = await fetch("data/set19_pbe_catalog_preload.json").then(r => { if (!r.ok) throw new Error("set19 " + r.status); return r.json(); });
     loaded = true;
   } catch (e) { loadError = String(e && e.message || e); }
+  try {
+    COMPS = await fetch("data/set19_comps.json").then(r => { if (!r.ok) throw new Error("comps " + r.status); return r.json(); });
+  } catch (e) { COMPS = { live: [], pbe: [] }; }
 }
 
 /* ---------- router ---------- */
-const NAVPAGE = { meta: "meta", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", patches: "patches" };
+const NAVPAGE = { meta: "meta", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", comp: "comps", patches: "patches" };
 function route() {
   const h = (location.hash || "#/meta").replace(/^#/, "");
   const parts = h.split("/").filter(Boolean);
@@ -101,6 +152,7 @@ function route() {
   if (page === "items-18") { history.replaceState(null, "", "#/items"); page = "items"; }
   if (page === "champ-18") { history.replaceState(null, "", "#/champs"); page = "champs"; }
   if (page === "item-18" || page === "aug-18" || page === "trait-18") { history.replaceState(null, "", "#/items"); page = "items"; }
+  if (page === "comp" && parts[1]) return renderCompDetail(decodeURIComponent(parts[1]));
   if (page === "comp") { history.replaceState(null, "", "#/comps"); page = "comps"; }
   const navPage = NAVPAGE[page] || "meta";
   $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.nav === navPage));
@@ -176,12 +228,13 @@ function renderMeta() {
         <div class="btn-row"><a class="btn gold" href="#/champs">Set 19 champions</a><a class="btn teal-o" href="#/items">Set 19 items &amp; augments</a></div>
       </div>
       <div class="card teal-border">
-        <h3>Set 19 comps — tiers forming</h3>
-        <p class="meta">Patch ${LIVE_PATCH} launched ${LIVE_LAUNCH}. Ranked comp tier lists need games before they settle, so this site does not have Set 19 comp boards yet — they arrive with the app's Set 19 data update.</p>
-        <div class="btn-row"><a class="btn teal-o" href="#/comps">Comps</a></div>
+        <h3>Set 19 comps — ${env === "pbe" ? "PBE" : "LIVE"}</h3>
+        <p class="meta">${(COMPS && COMPS.live || []).length} live comps · ${(COMPS && COMPS.pbe || []).length} PBE comps · tiers from ranked games, updated ${COMPS && COMPS.updatedAt ? esc(COMPS.updatedAt.slice(0, 10)) : "recently"}</p>
+        ${statStrip([["LIVE COMPS", String((COMPS && COMPS.live || []).length), ""], ["PBE COMPS", String((COMPS && COMPS.pbe || []).length), ""], ["S-TIER LIVE", String(((COMPS && COMPS.live) || []).filter(c => c.tier === "S").length), "gold"], ["UPDATED", COMPS && COMPS.updatedAt ? esc(COMPS.updatedAt.slice(5, 10)) : "—", ""]])}
+        <div class="btn-row"><a class="btn gold" href="#/comps">Live comps</a><a class="btn teal-o" href="#/comps" onclick="try{localStorage.setItem('tfh-env-v1','pbe')}catch(e){}">PBE comps</a></div>
       </div>
     </div>
-    <div class="notice">Set 19 comp tiers are still forming — patch ${LIVE_PATCH} launched ${LIVE_LAUNCH}, so ranked tier lists are being built from the first games. They arrive with the app's Set 19 data update. Full patch notes: <a href="${OFFICIAL_191_URL}" target="_blank" rel="noopener">Riot — TFT patch ${LIVE_PATCH}</a>.</div>
+    <div class="notice">Comps come from the same sources as the app — curated guides plus ranked-game stats, merged the same way. Full patch notes: <a href="${OFFICIAL_191_URL}" target="_blank" rel="noopener">Riot — TFT patch ${LIVE_PATCH}</a>.</div>
     <div class="notice">Unofficial companion — not endorsed by Riot Games. Champion &amp; item art © Riot Games, served from Data Dragon. <a href="#/about">About this site</a></div>
   </section>`;
 }
@@ -191,15 +244,17 @@ function renderChamps19() {
   const traits = d19Traits();
   $("#view").innerHTML = `
   <section>
-    <h1>Set 19 champions — LIVE</h1>
-    <p class="sub">${esc(LIVE_SET_LABEL)} · patch ${LIVE_PATCH} · ${d19Champs().length} champions · tap a champion for the full detail sheet</p>
+    <h1>Set 19 champions — ${env === "pbe" ? "PBE" : "LIVE"}</h1>
+    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · ${d19Champs().length} champions · tap a champion for the full detail sheet</p>
+    ${envToggleHtml()}
+    ${env === "pbe" ? `<p class="muted small" style="margin-bottom:10px">PBE uses the same Set 19 catalog as LIVE — the app does the same. Only comps and patches differ between environments.</p>` : ""}
     <div class="champ-tools">
       <input class="search" id="cq" type="search" placeholder="Search champions…" value="${esc(champ19UI.q)}" autocomplete="off">
       <select class="sel" id="traitSel" style="margin-bottom:10px"><option value="all">All traits</option>${traits.map(t => `<option ${champ19UI.trait === t ? "selected" : ""} value="${esc(t)}">${esc(t)}</option>`).join("")}</select>
     </div>
     <div class="chips" id="costChips">${["all", "1", "2", "3", "4", "5", "7"].map(c => `<button class="chip ${champ19UI.cost === c ? "on" : ""}" data-cost="${c}">${c === "all" ? "All costs" : c + " cost"}</button>`).join("")}</div>
     <div id="champList"></div>
-    <p class="muted small" style="margin-top:10px">Meta tiers for Set 19 are still forming after the ${LIVE_LAUNCH} launch — champions are grouped by cost, not tier, until ranked data settles.</p>
+    <p class="muted small" style="margin-top:10px">Champions are grouped by cost. Meta tiers live on the <a href="#/comps">Comps</a> page.</p>
   </section>`;
   $("#cq").addEventListener("input", e => { champ19UI.q = e.target.value; renderChamp19List(); });
   $$("#costChips .chip").forEach(b => b.addEventListener("click", () => { champ19UI.cost = b.dataset.cost; renderChamps19(); }));
@@ -240,7 +295,7 @@ function openChamp19Sheet(name, returnTo) {
     <p class="kv">${esc(c.abilityDescription || "No ability text in the data.")}</p>
     <h2>Suggested items</h2>
     <div class="tag-row">${(c.items || []).map(n => `<a class="item-chip" href="#/item/${encodeURIComponent(n)}">${thumbHtml((D19.itemIcons || {})[n], n)}${esc(n)}</a>`).join("") || `<span class="muted">—</span>`}</div>
-    <p class="muted small" style="margin-top:10px">Set 19 · patch ${LIVE_PATCH} — meta tiers are still forming, treat this as early-patch data.</p>
+    <p class="muted small" style="margin-top:10px">Set 19 · ${envLabel()}.</p>
     <div style="margin-top:14px">${favStarBtn("champs", c.name, "Save champion")}</div>`, returnTo);
 }
 
@@ -302,10 +357,12 @@ function renderItems19(tab) {
   if (tab) item19UI.tab = tab;
   $("#view").innerHTML = `
   <section>
-    <h1>Set 19 items, augments &amp; traits — LIVE</h1>
-    <p class="sub">${esc(LIVE_SET_LABEL)} · patch ${LIVE_PATCH} · tap any row for details</p>
+    <h1>Set 19 items, augments &amp; traits — ${env === "pbe" ? "PBE" : "LIVE"}</h1>
+    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · tap any row for details</p>
+    ${envToggleHtml()}
+    ${env === "pbe" ? `<p class="muted small" style="margin-bottom:10px">PBE uses the same Set 19 catalog as LIVE — the app does the same. Only comps and patches differ between environments.</p>` : ""}
     <div class="chips">
-      <a class="chip on" href="#/items">Set 19 LIVE</a>
+      <a class="chip on" href="#/items">Set 19 ${env === "pbe" ? "PBE" : "LIVE"}</a>
     </div>
     <div class="chips" id="itemTabs">
       ${[["items", "Items"], ["augments", "Augments"], ["traits", "Traits"]].map(([k, l]) => `<button class="chip ${item19UI.tab === k ? "on teal-on" : ""}" data-tab="${k}">${l}</button>`).join("")}
@@ -336,33 +393,139 @@ function renderItem19List() {
 }
 
 /* ---------- COMPS ---------- */
+const compUI = { q: "", tier: "all", favOnly: false };
 function renderComps() {
+  const list = compsForEnv();
+  const tiers = ["S", "A", "B", "C", "X"];
   $("#view").innerHTML = `
   <section>
-    <h1>Meta comps</h1>
-    <p class="sub">Set 19 is live — its comp tiers are still forming.</p>
-    <div class="card gold-border">
-      <h3>Set 19 comps — tiers forming</h3>
-      <p class="meta">Patch ${LIVE_PATCH} launched ${LIVE_LAUNCH}. Ranked tier lists need games before they settle, so this site does not have Set 19 comp boards yet — they arrive with the app's Set 19 data update. The official notes are on <a href="${OFFICIAL_191_URL}" target="_blank" rel="noopener">Riot's patch ${LIVE_PATCH} page</a>.</p>
+    <h1>Meta comps — ${env === "pbe" ? "PBE" : "LIVE"}</h1>
+    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · ${list.length} comps · tiers from ranked games · updated ${COMPS && COMPS.updatedAt ? esc(COMPS.updatedAt.slice(0, 10)) : "recently"}</p>
+    ${envToggleHtml()}
+    ${env === "pbe" ? `<p class="muted small" style="margin-bottom:10px">PBE comps carry PBE stats — the boards are the same as LIVE (that is what the PBE feed returns), the numbers come from PBE games.</p>` : ""}
+    <input class="search" id="compq" type="search" placeholder="Search comps, units or traits…" value="${esc(compUI.q)}" autocomplete="off">
+    <div class="chips" id="compTierChips">
+      <button class="chip ${compUI.tier === "all" ? "on" : ""}" data-tier="all">All tiers</button>
+      ${tiers.map(t => `<button class="chip ${compUI.tier === t ? "on" : ""}" data-tier="${t}">${t}-tier</button>`).join("")}
+      <button class="chip ${compUI.favOnly ? "on" : ""}" data-favonly="1">★ Favorites</button>
+    </div>
+    <div id="compList"></div>
+    <p class="muted small" style="margin-top:10px">Comp data: curated guides + ranked-game stats, merged the same way as the app. Tiers: S ≤ 4.15 avg · A ≤ 4.42 · B ≤ 4.68 · else C. Tap a comp for the hex board, level guide and items.</p>
+  </section>`;
+  $("#compq").addEventListener("input", e => { compUI.q = e.target.value; renderCompList(); });
+  $$("#compTierChips .chip").forEach(b => b.addEventListener("click", () => {
+    if (b.dataset.favonly) { compUI.favOnly = !compUI.favOnly; }
+    else { compUI.tier = b.dataset.tier; }
+    renderComps();
+  }));
+  renderCompList();
+}
+function renderCompList() {
+  const q = compUI.q.trim().toLowerCase();
+  let list = compsForEnv().slice();
+  if (compUI.tier !== "all") list = list.filter(c => c.tier === compUI.tier);
+  if (compUI.favOnly) list = list.filter(c => isFav("comps", c.id));
+  if (q) list = list.filter(c =>
+    c.title.toLowerCase().includes(q) ||
+    (c.coreUnits || []).some(u => u.toLowerCase().includes(q)) ||
+    (c.traits || []).some(t => t.toLowerCase().includes(q)) ||
+    (c.playstyle || "").toLowerCase().includes(q));
+  const el = $("#compList");
+  if (!list.length) { el.innerHTML = `<div class="empty">${compsForEnv().length ? "No comps match that filter." : "Comp data has not loaded yet — check back after the next site build."}</div>`; return; }
+  el.innerHTML = ["S", "A", "B", "C", "X"].map(tier => {
+    const group = list.filter(c => c.tier === tier);
+    if (!group.length) return "";
+    return `<div class="tier-head">${tierPill(tier)}<span class="bar"></span><span class="muted small">${group.length}</span></div>
+    <div class="comp-grid">${group.map(c => `
+      <a class="comp-card" href="#/comp/${encodeURIComponent(c.id)}">
+        <div class="comp-top"><b>${esc(c.title)}</b>${tierPill(c.tier)}</div>
+        <div class="comp-meta">${esc(c.playstyle || "")} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")} · avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}%</div>
+        <div class="comp-traits">${(c.traits || []).slice(0, 4).map(t => `<span class="pill">${esc(t)}</span>`).join("")}</div>
+        <div class="roster">${(c.hex || []).slice(0, 9).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[D19.championCosts && D19.championCosts[h.unit] || h.cost] || "c1")).join("")}</div>
+        <div class="comp-src">${isFav("comps", c.id) ? "★ Saved · " : ""}${esc(c.sourceLabel || "")}</div>
+      </a>`).join("")}</div>`;
+  }).join("");
+}
+function hexBoardHtml(comp) {
+  const cells = Array.from({ length: 28 }, () => null);
+  (comp.hex || []).forEach(h => {
+    if (h.row != null && h.col != null && h.row >= 0 && h.row < 4 && h.col >= 0 && h.col < 7) cells[h.row * 7 + h.col] = h;
+  });
+  return `<div class="board">${cells.map(h => h ? `<div class="cell filled" title="${esc(h.unit)}${h.carry ? " — carry" : ""}">${faceHtml(champIcon19(h.unit), h.unit)}${h.stars >= 3 ? `<span class="hex-stars">★★★</span>` : ""}</div>` : `<div class="cell"></div>`).join("")}</div>`;
+}
+function unitRowHtml(h) {
+  const cost = (D19.championCosts && D19.championCosts[h.unit]) || h.cost || 3;
+  return `<div class="urow">
+    <a href="#/champ/${encodeURIComponent(h.unit)}">${ufaceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1")}</a>
+    <div class="ubody"><b><a href="#/champ/${encodeURIComponent(h.unit)}">${esc(h.unit)}</a>${h.carry ? ` <span class="pill gold">Carry</span>` : ""}${h.stars >= 3 ? ` <span class="pill">3★</span>` : ""}</b>
+    <span>${cost} cost${(h.items || []).length ? " · " + esc(h.items.join(" · ")) : " · no items"}</span></div>
+    <div class="uitems">${(h.items || []).map(n => `<span class="item-chip" title="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</span>`).join("")}</div>
+  </div>`;
+}
+function renderCompDetail(id) {
+  const c = compById(id);
+  if (!c) { renderComps(); return; }
+  const favd = isFav("comps", c.id);
+  const stageHtml = (c.levelGuide || []).map(s => `
+    <div class="stage">
+      <div class="stage-head"><b>${esc(s.label)}</b><span class="muted small">${esc(s.timing || "")}</span></div>
+      <div class="roster">${(s.units || []).map(u => faceHtml(champIcon19(u), u, COST[(D19.championCosts && D19.championCosts[u]) || 3] || "c1")).join("")}</div>
+      ${s.tip ? `<p class="kv" style="margin-top:6px">${esc(s.tip)}</p>` : ""}
+    </div>`).join("");
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/comps">← All comps</a></p>
+    <h1>${esc(c.title)}</h1>
+    <p class="sub">${esc(c.metaTitle || "")}</p>
+    <div class="tag-row">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE · " + PBE_PATCH : "LIVE · " + LIVE_PATCH)}</span><span class="pill">${esc(c.playstyle || "")}</span>${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
+    ${statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["PICK", String(c.pickRate) + "%", ""]])}
+    <div class="comp-layout">
+      <div>
+        <h2>Hex board — frontline top, backline bottom</h2>
+        ${hexBoardHtml(c)}
+        <h2>Traits</h2>
+        <div class="tag-row">${(c.traits || []).map(t => {
+          const name = t.replace(/^\d+\s+/, "");
+          return `<a class="item-chip" href="#/trait/${encodeURIComponent(name)}">${thumbHtml(traitIcon19(name), name)}${esc(t)}</a>`;
+        }).join("") || `<span class="muted">—</span>`}</div>
+        <h2>Units &amp; items</h2>
+        ${(c.hex || []).map(unitRowHtml).join("")}
+      </div>
+      <div>
+        <h2>Level guide &amp; transitions</h2>
+        ${stageHtml || `<p class="muted">No level guide in the source data.</p>`}
+        <h2>Early board</h2>
+        <div class="roster">${(c.early || []).map(u => faceHtml(champIcon19(u.unit), u.unit, COST[(D19.championCosts && D19.championCosts[u.unit]) || 3] || "c1")).join("") || `<span class="muted">—</span>`}</div>
+        ${(c.early || []).some(u => (u.items || []).length) ? `<p class="muted small" style="margin-top:6px">${(c.early || []).filter(u => (u.items || []).length).map(u => esc(u.unit) + ": " + esc(u.items.join(", "))).join(" · ")}</p>` : ""}
+        ${c.levelUps && c.levelUps.length ? `<h2>Level-up units</h2><div class="roster">${c.levelUps.map(u => faceHtml(champIcon19(u), u, COST[(D19.championCosts && D19.championCosts[u]) || 3] || "c1")).join("")}</div>` : ""}
+        ${(c.augments || []).length ? `<h2>Augments</h2><div class="tag-row">${c.augments.map(n => `<a class="item-chip" href="#/aug/${encodeURIComponent(n)}">${thumbHtml(augIcon19(n), n)}${esc(n)}</a>`).join("")}</div>` : ""}
+        ${(c.carousel || []).length ? `<h2>Carousel priority</h2><div class="tag-row">${c.carousel.map(n => `<a class="item-chip" href="#/item/${encodeURIComponent(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</a>`).join("")}</div>` : ""}
+        ${(c.tips || []).length ? `<h2>Tips</h2><ul class="tips">${c.tips.map(t => `<li><b>${esc(t.stage)}:</b> ${esc(t.tip)}</li>`).join("")}</ul>` : ""}
+        <div style="margin-top:14px">${favStarBtn("comps", c.id, "Save comp")}</div>
+        <p class="muted small" style="margin-top:12px">Source: ${esc(c.sourceLabel || "")} · Set 19 · ${esc(c.env === "pbe" ? "PBE" : "LIVE")}<br>Made By JS96 + MK</p>
+      </div>
     </div>
   </section>`;
 }
 /* ---------- PATCHES ---------- */
 function renderPatches() {
+  const isPbe = env === "pbe";
   $("#view").innerHTML = `
   <section>
-    <h1>Patches</h1>
+    <h1>Patches — ${isPbe ? "PBE" : "LIVE"}</h1>
     <p class="sub">Live and upcoming patch status for TFT</p>
+    ${envToggleHtml()}
     <div class="meta-grid">
-      <div class="card gold-border">
+      <div class="card ${isPbe ? "" : "gold-border"}">
         <div class="tag-row"><span class="pill gold">LIVE · ${LIVE_PATCH}</span><span class="pill">Launched ${LIVE_LAUNCH}</span></div>
         <p class="meta" style="margin-top:8px">Set 19 “Prismatic Tour” is live — 94 champions, unlockable champions, 7-cost units, music band traits (K/DA, Pentakill, Heartsteel, True Damage, 8-Bit, Hyperpop) and reworked core items.</p>
         <p class="meta">Champion/item data: Data Dragon ${DD_VERSION}.</p>
         <p class="meta">Full notes: <a href="${OFFICIAL_191_URL}" target="_blank" rel="noopener">Riot — TFT patch ${LIVE_PATCH}</a></p>
       </div>
-      <div class="card teal-border">
-        <div class="tag-row"><span class="pill teal">NEXT · ${NEXT_PATCH_LABEL}</span></div>
-        <p class="meta" style="margin-top:8px">First balance patch for Prismatic Tour, scheduled 15 Dec 2026 (Riot patch calendar).</p>
+      <div class="card ${isPbe ? "gold-border" : "teal-border"}">
+        <div class="tag-row"><span class="pill teal">PBE · ${PBE_PATCH}</span><span class="pill">Live patch ${NEXT_PATCH_LABEL}</span></div>
+        <p class="meta" style="margin-top:8px">First balance patch for Prismatic Tour, on the Public Beta Environment now, scheduled live ${NEXT_PATCH_LABEL} (Riot patch calendar).</p>
+        <p class="meta">PBE comps: <a href="#/comps">Meta comps — PBE</a> (${(COMPS && COMPS.pbe || []).length} comps with PBE stats).</p>
       </div>
     </div>
     <div class="notice">Patch alerts (push notifications when a new patch ships) are an Android-only feature in the app and are <b>not</b> in this web v2. Patch info here is updated when the site is rebuilt from the app repo.</div>
@@ -379,13 +542,15 @@ function renderFavs() {
   const champ19Favs = (favs.champs || []).map(id => { const c = D19.championDetails && D19.championDetails[id]; return c ? { name: c.name, cost: c.cost } : null; }).filter(Boolean);
   const item19Favs = (favs.items || []).map(id => { const it = (D19.items || []).find(i => i.name === id); return it ? { name: it.name } : null; }).filter(Boolean);
   const aug19Favs = (favs.augments || []).map(id => { const a = (D19.augments || []).find(x => x.name === id); return a ? { name: a.name } : null; }).filter(Boolean);
-  const empty = !champ19Favs.length && !item19Favs.length && !aug19Favs.length;
+  const compFavs = (favs.comps || []).map(id => compById(id)).filter(Boolean);
+  const empty = !champ19Favs.length && !item19Favs.length && !aug19Favs.length && !compFavs.length;
   $("#view").innerHTML = `
   <section>
     <h1>My favorites</h1>
-    <p class="sub">Champions, items and augments save on this device only. Comps will sync with the app again once Set 19 comps arrive — see below.</p>
+    <p class="sub">Champions, items and augments save on this device only. Comp favorites sync with the app when signed in with Google.</p>
     <div id="syncCard"></div>
-    ${empty ? `<div class="empty">Nothing saved yet.<br><span class="small">Tap ☆ on any champion, item or augment to save it here.</span></div>` : `
+    ${empty ? `<div class="empty">Nothing saved yet.<br><span class="small">Tap ☆ on any champion, item, augment or comp to save it here.</span></div>` : `
+    ${compFavs.length ? `<h2>Comps</h2>${compFavs.map(c => `<a class="row" href="#/comp/${encodeURIComponent(c.id)}">${faceHtml(champIcon19(c.carryName || (c.coreUnits || [])[0]), c.title)}<span class="body"><b>${esc(c.title)}</b><span>${esc(c.tier)}-tier · ${esc(c.playstyle || "")} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")}</span></span><span class="chev">›</span></a>`).join("")}` : ""}
     ${champ19Favs.length ? `<h2>Set 19 champions</h2><div class="grid">${champ19Favs.map(c => `<a class="unit ${COST[c.cost] || "c1"}" href="#/champ/${encodeURIComponent(c.name)}">${faceHtml(champIcon19(c.name), c.name)}<span class="nm">${esc(c.name)}</span></a>`).join("")}</div>` : ""}
     ${item19Favs.length ? `<h2>Set 19 items</h2>${item19Favs.map(i => `<a class="row" href="#/item/${encodeURIComponent(i.name)}">${thumbHtml((D19.itemIcons || {})[i.name], i.name)}<span class="body"><b>${esc(i.name)}</b><span>Set 19</span></span></a>`).join("")}` : ""}
     ${aug19Favs.length ? `<h2>Set 19 augments</h2>${aug19Favs.map(a => `<a class="row" href="#/aug/${encodeURIComponent(a.name)}">${thumbHtml((D19.augmentIcons || {})[a.name], a.name)}<span class="body"><b>${esc(a.name)}</b><span>Set 19</span></span></a>`).join("")}` : ""}`}
@@ -406,14 +571,14 @@ function renderAbout() {
     <h2>Data sources</h2>
     <div class="card">
       <p class="kv">• Set 19 live roster, items, augments &amp; traits — the app's Set 19 data files, verified against Riot Data Dragon ${DD_VERSION} (94 champions)<br>
-      • Meta comps — Set 19 comp tiers are still forming; they arrive with the app's Set 19 data update.<br>
+      • Meta comps — curated guides plus ranked-game stats (LIVE) and PBE stats, merged the same way as the app; rebuilt by fetch_comps.py on every site build.<br>
       • Old sets are removed when a new set releases, like the app does — this site only ever shows the current live set.<br>
       • Data on this site updates when the site is rebuilt from the app repo — there is no live auto-update on the website yet.</p>
     </div>
     <h2 class="teal">What's in v2 — and what isn't</h2>
     <div class="card">
-      <p class="kv">In: Set 19 live (patch ${LIVE_PATCH}), champion/item/augment/trait browsers, patches, on-device favorites, Google sign-in with cloud-synced comp favorites, and a proper desktop website layout.<br><br>
-      Not in v2: Set 19 comp tier lists and boards (arrive with the app's Set 19 data update), the floating live-match overlay (Android-only), push notifications, APK self-updates.</p>
+      <p class="kv">In: Set 19 live (patch ${LIVE_PATCH}) and PBE (${PBE_PATCH}), champion/item/augment/trait browsers, meta comps with tiers, hex boards and level guides, patches, on-device favorites, Google sign-in with cloud-synced comp favorites, and a proper desktop website layout.<br><br>
+      Not in v2: the floating live-match overlay (Android-only), push notifications, APK self-updates.</p>
     </div>
     <div class="footer">TFT's Helper web v2 · Set 19 live (patch ${LIVE_PATCH}) · Data Dragon ${DD_VERSION}</div>
   </section>`;
@@ -427,11 +592,12 @@ loadData().then(route);
 /* Bridge for auth.js (classic scripts: top-level let/const are not on window). */
 window.TFH = {
   get favs() { return favs; },
-  /* No comp data on the site right now (Set 18 guides were removed with
-     the old set; Set 19 comps arrive with the app's Set 19 data update).
-     guides stays as an empty array so auth.js comp sync degrades safely:
-     cloud comps are not re-added locally and nothing uploads. */
-  get guides() { return []; },
+  get guides() {
+    /* Comp list for auth.js cloud sync: LIVE + PBE comps in the new
+       set19_comps.json shape (auth.js guideToDoc reads hex/playstyle/
+       carryName/env from it, falling back to the old guide shape). */
+    return ((COMPS && COMPS.live) || []).concat((COMPS && COMPS.pbe) || []);
+  },
   get d19() { return D19; },
   route: route,
   toast: toast,

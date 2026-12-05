@@ -87,22 +87,32 @@
 
   /* ---------- favorites sync (comps only) ---------- */
   function guideToDoc(g, uid, includeCreated) {
-    var finalComp = (g.finalComp || []).slice(0, 10);
-    var coreUnits = [];
+    /* New shape (set19_comps.json): hex [{unit,row,col}], playstyle,
+       carryName, coreUnits, env. Old shape (guide JSON): finalComp
+       [{apiName,boardIndex}], mainChampion.apiName, style. Both write the
+       same FavoriteCompDoc the app's firestore.rules allows. */
+    var coreUnits = (g.coreUnits || []).slice(0, 10);
     var hex = [];
-    finalComp.forEach(function (u) {
-      var name = apiNameToDisplay(u.apiName);
-      if (name && coreUnits.indexOf(name) < 0) coreUnits.push(name);
-      if (u.boardIndex != null) hex.push(u.boardIndex + ":" + name);
-    });
-    var mainName = g.mainChampion ? apiNameToDisplay(g.mainChampion.apiName) : "Carry";
+    if (Array.isArray(g.hex)) {
+      g.hex.forEach(function (h) {
+        if (h.unit && h.row != null && h.col != null) hex.push((h.row * 7 + h.col) + ":" + h.unit);
+        else if (h.unit) hex.push(h.unit);
+      });
+    } else if (Array.isArray(g.finalComp)) {
+      g.finalComp.forEach(function (u) {
+        var name = apiNameToDisplay(u.apiName);
+        if (name && coreUnits.indexOf(name) < 0) coreUnits.push(name);
+        if (u.boardIndex != null) hex.push(u.boardIndex + ":" + name);
+      });
+    }
+    var mainName = g.carryName || (g.mainChampion ? apiNameToDisplay(g.mainChampion.apiName) : "Carry");
     var doc = {
       userId: uid,
       compId: sanitizeDocId(g.id),
-      environment: "LIVE",
+      environment: g.env === "pbe" ? "PBE" : "LIVE",
       title: String(g.title || "Comp").trim().slice(0, 80),
       tier: ["S", "A", "B", "C", "X"].indexOf(g.tier) >= 0 ? g.tier : "C",
-      playstyle: String(g.style || "Flex").trim().slice(0, 40) || "Flex",
+      playstyle: String(g.playstyle || g.style || "Flex").trim().slice(0, 40) || "Flex",
       carryName: String(mainName).trim().slice(0, 50) || "Carry",
       coreUnits: coreUnits.slice(0, 10),
       hexPositions: hex.slice(0, 10),
@@ -185,14 +195,14 @@
     }
     if (!user) {
       el.innerHTML = '<div class="card gold-border"><h3>☁️ Sync favorites with the app</h3>' +
-        '<p class="meta">Sign in with the same Google account you use in TFT\'s Helper. Comp favorites will sync between the website and the app once Set 19 comps arrive on the site — champions, items and augments stay on this device only.</p>' +
+        '<p class="meta">Sign in with the same Google account you use in TFT\'s Helper. Comp favorites sync between the website and the app — champions, items and augments stay on this device only.</p>' +
         '<div class="btn-row"><button class="btn gold" id="syncSignIn">Sign in with Google</button></div></div>';
       var s = document.getElementById("syncSignIn");
       if (s) s.addEventListener("click", signIn);
       return;
     }
     el.innerHTML = '<div class="card teal-border"><h3>☁️ Synced as ' + esc(user.displayName || "Tactician") + '</h3>' +
-      '<p class="meta">' + esc(user.email || "") + ' · comp favorites will sync with the app once Set 19 comps arrive on the site.</p>' +
+      '<p class="meta">' + esc(user.email || "") + ' · comp favorites sync with the app.</p>' +
       '<div class="btn-row"><button class="btn ghost" id="syncSignOut">Sign out</button></div></div>';
     var o = document.getElementById("syncSignOut");
     if (o) o.addEventListener("click", signOut);

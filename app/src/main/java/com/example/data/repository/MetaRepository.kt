@@ -351,6 +351,14 @@ class MetaRepository(
                 mobalyticsPbeResult?.detectedPbeSet
             ).maxOrNull() ?: pbeSetHint
 
+            // Guard: CommunityDragon's catalog only covers sets up to 18, so a
+            // stale Set 18 catalog must never merge into the live Set 19
+            // catalog (it used to leak Set 18 traits such as Lunar onto
+            // Set 19 champions). Only merge a CDragon catalog whose set
+            // number matches the detected set.
+            val cdragonLiveForMerge = cdragonLive?.takeIf { it.setNumber == detectedLiveSet }
+            val cdragonPbeForMerge = cdragonPbe?.takeIf { it.setNumber == detectedPbeSet }
+
             val liveSetName = when {
                 cdragonLive != null && cdragonLive.setNumber == detectedLiveSet && cdragonLive.setName.isNotBlank() ->
                     cdragonLive.setName
@@ -366,37 +374,37 @@ class MetaRepository(
                 else -> "Set $detectedPbeSet (PBE)"
             }
 
-            if (cdragonLive != null && cdragonLive.fetchedFromNetwork && !cdragonLive.notModified) {
+            if (cdragonLiveForMerge != null && cdragonLiveForMerge.fetchedFromNetwork && !cdragonLiveForMerge.notModified) {
                 withContext(Dispatchers.Main.immediate) {
                     TftAssetIconResolver.updateLiveSetCatalog(
-                        championIcons = currentBundle.liveChampionIcons + cdragonLive.championIcons,
-                        championCosts = currentBundle.liveChampionCosts + cdragonLive.championCosts,
-                        championTraits = currentBundle.liveChampionTraits + cdragonLive.championTraits,
-                        traitIcons = currentBundle.liveTraitIcons + cdragonLive.traitIcons,
-                        itemIcons = currentBundle.liveItemIcons + cdragonLive.itemIcons,
-                        augmentIcons = currentBundle.liveAugmentIcons + cdragonLive.augmentIcons,
-                        championAbilities = cdragonLive.championAbilities,
-                        itemDescriptions = cdragonLive.itemDescriptions,
-                        itemComponents = cdragonLive.itemComponents,
-                        augmentDescriptions = cdragonLive.augmentDescriptions,
-                        traitDescriptions = cdragonLive.traitDescriptions
+                        championIcons = currentBundle.liveChampionIcons + cdragonLiveForMerge.championIcons,
+                        championCosts = currentBundle.liveChampionCosts + cdragonLiveForMerge.championCosts,
+                        championTraits = currentBundle.liveChampionTraits + cdragonLiveForMerge.championTraits,
+                        traitIcons = currentBundle.liveTraitIcons + cdragonLiveForMerge.traitIcons,
+                        itemIcons = currentBundle.liveItemIcons + cdragonLiveForMerge.itemIcons,
+                        augmentIcons = currentBundle.liveAugmentIcons + cdragonLiveForMerge.augmentIcons,
+                        championAbilities = cdragonLiveForMerge.championAbilities,
+                        itemDescriptions = cdragonLiveForMerge.itemDescriptions,
+                        itemComponents = cdragonLiveForMerge.itemComponents,
+                        augmentDescriptions = cdragonLiveForMerge.augmentDescriptions,
+                        traitDescriptions = cdragonLiveForMerge.traitDescriptions
                     )
                 }
             }
-            if (cdragonPbe != null && cdragonPbe.fetchedFromNetwork && !cdragonPbe.notModified) {
+            if (cdragonPbeForMerge != null && cdragonPbeForMerge.fetchedFromNetwork && !cdragonPbeForMerge.notModified) {
                 withContext(Dispatchers.Main.immediate) {
                     TftAssetIconResolver.updatePbeSetCatalog(
-                        championIcons = currentBundle.pbeChampionIcons + cdragonPbe.championIcons,
-                        championCosts = currentBundle.pbeChampionCosts + cdragonPbe.championCosts,
-                        championTraits = currentBundle.pbeChampionTraits + cdragonPbe.championTraits,
-                        traitIcons = currentBundle.pbeTraitIcons + cdragonPbe.traitIcons,
-                        itemIcons = currentBundle.pbeItemIcons + cdragonPbe.itemIcons,
-                        augmentIcons = currentBundle.pbeAugmentIcons + cdragonPbe.augmentIcons,
-                        championAbilities = cdragonPbe.championAbilities,
-                        itemDescriptions = cdragonPbe.itemDescriptions,
-                        itemComponents = cdragonPbe.itemComponents,
-                        augmentDescriptions = cdragonPbe.augmentDescriptions,
-                        traitDescriptions = cdragonPbe.traitDescriptions
+                        championIcons = currentBundle.pbeChampionIcons + cdragonPbeForMerge.championIcons,
+                        championCosts = currentBundle.pbeChampionCosts + cdragonPbeForMerge.championCosts,
+                        championTraits = currentBundle.pbeChampionTraits + cdragonPbeForMerge.championTraits,
+                        traitIcons = currentBundle.pbeTraitIcons + cdragonPbeForMerge.traitIcons,
+                        itemIcons = currentBundle.pbeItemIcons + cdragonPbeForMerge.itemIcons,
+                        augmentIcons = currentBundle.pbeAugmentIcons + cdragonPbeForMerge.augmentIcons,
+                        championAbilities = cdragonPbeForMerge.championAbilities,
+                        itemDescriptions = cdragonPbeForMerge.itemDescriptions,
+                        itemComponents = cdragonPbeForMerge.itemComponents,
+                        augmentDescriptions = cdragonPbeForMerge.augmentDescriptions,
+                        traitDescriptions = cdragonPbeForMerge.traitDescriptions
                     )
                 }
             }
@@ -609,48 +617,48 @@ class MetaRepository(
             val resolvedPbeTraits = resolvedPbeCatalog?.traits?.takeIf { it.isNotEmpty() } ?: currentBundle.pbeTraits
             val resolvedPbeItems = resolvedPbeCatalog?.items ?: currentBundle.pbeItems
             val resolvedPbeAugments = resolvedPbeCatalog?.augments ?: currentBundle.pbeAugments
-            val resolvedLiveChampIcons = if (cdragonLive != null && cdragonLive.championIcons.isNotEmpty()) {
-                if (detectedLiveSet != liveSetHint) cdragonLive.championIcons else currentBundle.liveChampionIcons + cdragonLive.championIcons
+            val resolvedLiveChampIcons = if (cdragonLiveForMerge != null && cdragonLiveForMerge.championIcons.isNotEmpty()) {
+                if (detectedLiveSet != liveSetHint) cdragonLiveForMerge.championIcons else currentBundle.liveChampionIcons + cdragonLiveForMerge.championIcons
             } else currentBundle.liveChampionIcons
-            val resolvedLiveTraitIcons = if (cdragonLive != null && cdragonLive.traitIcons.isNotEmpty()) {
-                if (detectedLiveSet != liveSetHint) cdragonLive.traitIcons else currentBundle.liveTraitIcons + cdragonLive.traitIcons
+            val resolvedLiveTraitIcons = if (cdragonLiveForMerge != null && cdragonLiveForMerge.traitIcons.isNotEmpty()) {
+                if (detectedLiveSet != liveSetHint) cdragonLiveForMerge.traitIcons else currentBundle.liveTraitIcons + cdragonLiveForMerge.traitIcons
             } else currentBundle.liveTraitIcons
-            val resolvedLiveItemIcons = if (cdragonLive != null && cdragonLive.itemIcons.isNotEmpty()) {
-                if (detectedLiveSet != liveSetHint) cdragonLive.itemIcons else currentBundle.liveItemIcons + cdragonLive.itemIcons
+            val resolvedLiveItemIcons = if (cdragonLiveForMerge != null && cdragonLiveForMerge.itemIcons.isNotEmpty()) {
+                if (detectedLiveSet != liveSetHint) cdragonLiveForMerge.itemIcons else currentBundle.liveItemIcons + cdragonLiveForMerge.itemIcons
             } else currentBundle.liveItemIcons
-            val resolvedLiveAugmentIcons = if (cdragonLive != null && cdragonLive.augmentIcons.isNotEmpty()) {
-                if (detectedLiveSet != liveSetHint) cdragonLive.augmentIcons else currentBundle.liveAugmentIcons + cdragonLive.augmentIcons
+            val resolvedLiveAugmentIcons = if (cdragonLiveForMerge != null && cdragonLiveForMerge.augmentIcons.isNotEmpty()) {
+                if (detectedLiveSet != liveSetHint) cdragonLiveForMerge.augmentIcons else currentBundle.liveAugmentIcons + cdragonLiveForMerge.augmentIcons
             } else currentBundle.liveAugmentIcons
-            val resolvedLiveChampCosts = if (cdragonLive != null && cdragonLive.championCosts.isNotEmpty()) {
-                if (detectedLiveSet != liveSetHint) cdragonLive.championCosts else currentBundle.liveChampionCosts + cdragonLive.championCosts
+            val resolvedLiveChampCosts = if (cdragonLiveForMerge != null && cdragonLiveForMerge.championCosts.isNotEmpty()) {
+                if (detectedLiveSet != liveSetHint) cdragonLiveForMerge.championCosts else currentBundle.liveChampionCosts + cdragonLiveForMerge.championCosts
             } else currentBundle.liveChampionCosts
-            val resolvedLiveChampTraits = if (cdragonLive != null && cdragonLive.championTraits.isNotEmpty()) {
-                if (detectedLiveSet != liveSetHint) cdragonLive.championTraits else currentBundle.liveChampionTraits + cdragonLive.championTraits
+            val resolvedLiveChampTraits = if (cdragonLiveForMerge != null && cdragonLiveForMerge.championTraits.isNotEmpty()) {
+                if (detectedLiveSet != liveSetHint) cdragonLiveForMerge.championTraits else currentBundle.liveChampionTraits + cdragonLiveForMerge.championTraits
             } else currentBundle.liveChampionTraits
-            val resolvedLiveTraitDescs = if (cdragonLive != null && cdragonLive.traitDescriptions.isNotEmpty()) {
-                if (detectedLiveSet != liveSetHint) cdragonLive.traitDescriptions else currentBundle.liveTraitDescriptions + cdragonLive.traitDescriptions
+            val resolvedLiveTraitDescs = if (cdragonLiveForMerge != null && cdragonLiveForMerge.traitDescriptions.isNotEmpty()) {
+                if (detectedLiveSet != liveSetHint) cdragonLiveForMerge.traitDescriptions else currentBundle.liveTraitDescriptions + cdragonLiveForMerge.traitDescriptions
             } else currentBundle.liveTraitDescriptions
 
-            val resolvedPbeChampIcons = if (cdragonPbe != null && cdragonPbe.championIcons.isNotEmpty()) {
-                if (detectedPbeSet != pbeSetHint) cdragonPbe.championIcons else currentBundle.pbeChampionIcons + cdragonPbe.championIcons
+            val resolvedPbeChampIcons = if (cdragonPbeForMerge != null && cdragonPbeForMerge.championIcons.isNotEmpty()) {
+                if (detectedPbeSet != pbeSetHint) cdragonPbeForMerge.championIcons else currentBundle.pbeChampionIcons + cdragonPbeForMerge.championIcons
             } else currentBundle.pbeChampionIcons
-            val resolvedPbeTraitIcons = if (cdragonPbe != null && cdragonPbe.traitIcons.isNotEmpty()) {
-                if (detectedPbeSet != pbeSetHint) cdragonPbe.traitIcons else currentBundle.pbeTraitIcons + cdragonPbe.traitIcons
+            val resolvedPbeTraitIcons = if (cdragonPbeForMerge != null && cdragonPbeForMerge.traitIcons.isNotEmpty()) {
+                if (detectedPbeSet != pbeSetHint) cdragonPbeForMerge.traitIcons else currentBundle.pbeTraitIcons + cdragonPbeForMerge.traitIcons
             } else currentBundle.pbeTraitIcons
-            val resolvedPbeItemIcons = if (cdragonPbe != null && cdragonPbe.itemIcons.isNotEmpty()) {
-                if (detectedPbeSet != pbeSetHint) cdragonPbe.itemIcons else currentBundle.pbeItemIcons + cdragonPbe.itemIcons
+            val resolvedPbeItemIcons = if (cdragonPbeForMerge != null && cdragonPbeForMerge.itemIcons.isNotEmpty()) {
+                if (detectedPbeSet != pbeSetHint) cdragonPbeForMerge.itemIcons else currentBundle.pbeItemIcons + cdragonPbeForMerge.itemIcons
             } else currentBundle.pbeItemIcons
-            val resolvedPbeAugmentIcons = if (cdragonPbe != null && cdragonPbe.augmentIcons.isNotEmpty()) {
-                if (detectedPbeSet != pbeSetHint) cdragonPbe.augmentIcons else currentBundle.pbeAugmentIcons + cdragonPbe.augmentIcons
+            val resolvedPbeAugmentIcons = if (cdragonPbeForMerge != null && cdragonPbeForMerge.augmentIcons.isNotEmpty()) {
+                if (detectedPbeSet != pbeSetHint) cdragonPbeForMerge.augmentIcons else currentBundle.pbeAugmentIcons + cdragonPbeForMerge.augmentIcons
             } else currentBundle.pbeAugmentIcons
-            val resolvedPbeChampCosts = if (cdragonPbe != null && cdragonPbe.championCosts.isNotEmpty()) {
-                if (detectedPbeSet != pbeSetHint) cdragonPbe.championCosts else currentBundle.pbeChampionCosts + cdragonPbe.championCosts
+            val resolvedPbeChampCosts = if (cdragonPbeForMerge != null && cdragonPbeForMerge.championCosts.isNotEmpty()) {
+                if (detectedPbeSet != pbeSetHint) cdragonPbeForMerge.championCosts else currentBundle.pbeChampionCosts + cdragonPbeForMerge.championCosts
             } else currentBundle.pbeChampionCosts
-            val resolvedPbeChampTraits = if (cdragonPbe != null && cdragonPbe.championTraits.isNotEmpty()) {
-                if (detectedPbeSet != pbeSetHint) cdragonPbe.championTraits else currentBundle.pbeChampionTraits + cdragonPbe.championTraits
+            val resolvedPbeChampTraits = if (cdragonPbeForMerge != null && cdragonPbeForMerge.championTraits.isNotEmpty()) {
+                if (detectedPbeSet != pbeSetHint) cdragonPbeForMerge.championTraits else currentBundle.pbeChampionTraits + cdragonPbeForMerge.championTraits
             } else currentBundle.pbeChampionTraits
-            val resolvedPbeTraitDescs = if (cdragonPbe != null && cdragonPbe.traitDescriptions.isNotEmpty()) {
-                if (detectedPbeSet != pbeSetHint) cdragonPbe.traitDescriptions else currentBundle.pbeTraitDescriptions + cdragonPbe.traitDescriptions
+            val resolvedPbeTraitDescs = if (cdragonPbeForMerge != null && cdragonPbeForMerge.traitDescriptions.isNotEmpty()) {
+                if (detectedPbeSet != pbeSetHint) cdragonPbeForMerge.traitDescriptions else currentBundle.pbeTraitDescriptions + cdragonPbeForMerge.traitDescriptions
             } else currentBundle.pbeTraitDescriptions
 
             val newSignature = TftNinjaCompsScraper.computeCompsSignature(resolvedLiveComps, resolvedPbeComps)

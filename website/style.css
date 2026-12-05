@@ -202,8 +202,40 @@ nav.bottomnav{position:fixed; left:0; right:0; bottom:0; z-index:40; background:
 .hero-face.c7{border-color:var(--cost7)}
 .footer{color:var(--muted2); font-size:12px; text-align:center; padding:18px 10px 4px}
 
-/* Two-column helpers (desktop) */
-.meta-grid,.comp-layout,.list-2col{display:block}
+/* Env toggle (LIVE / PBE) — same switch the app has on its comp,
+   champion and patch screens. */
+.env-toggle{display:inline-flex; border:1px solid var(--line); border-radius:999px; overflow:hidden; margin-bottom:12px; background:var(--card)}
+.env-toggle button{padding:8px 16px; font-weight:700; font-size:13px; color:var(--muted)}
+.env-toggle button.on{background:var(--gold); color:#1a1200}
+.env-toggle button.on:last-child{background:var(--teal); color:#04211d}
+
+/* Comp list */
+.comp-grid{display:grid; grid-template-columns:1fr; gap:10px; margin-bottom:6px}
+.comp-card{display:block; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; min-width:0}
+.comp-card:hover{border-color:var(--gold)}
+.comp-card .comp-top{display:flex; align-items:center; justify-content:space-between; gap:8px}
+.comp-card .comp-top b{font-size:15px}
+.comp-card .comp-meta{color:var(--muted); font-size:12.5px; margin-top:3px}
+.comp-card .comp-traits{display:flex; flex-wrap:wrap; gap:6px; margin-top:8px}
+.comp-card .roster{margin-top:9px}
+.comp-card .comp-src{color:var(--muted2); font-size:11.5px; margin-top:8px}
+
+/* Comp detail */
+.hex-stars{position:absolute; left:2px; top:1px; z-index:2; font-size:9px; color:var(--gold); text-shadow:0 1px 2px #000}
+.board .cell .face{position:absolute; inset:0}
+.urow{display:flex; gap:12px; align-items:flex-start; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:10px 12px; margin-bottom:9px; min-width:0}
+.urow .ubody{flex:1; min-width:0}
+.urow .ubody b{font-size:15px; display:block}
+.urow .ubody b a{color:var(--text)}
+.urow .ubody span{font-size:12.5px; color:var(--muted); display:block}
+.urow .uitems{display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; max-width:46%}
+.stage{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:10px}
+.stage-head{display:flex; justify-content:space-between; gap:8px; align-items:baseline; margin-bottom:8px}
+
+@media (min-width:640px){ .grid{grid-template-columns:repeat(6,1fr)} }
+@media (min-width:900px){
+  .comp-grid{grid-template-columns:1fr 1fr}
+}
 
 /* ---------- Desktop website layout ---------- */
 @media (min-width:640px){ .grid{grid-template-columns:repeat(6,1fr)} }

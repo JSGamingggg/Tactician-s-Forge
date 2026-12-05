@@ -111,7 +111,13 @@ data class OfflineMetaBundle(
     }
 
     companion object {
-        const val CURRENT_CACHE_VERSION = 33
+        // Bumped 33 -> 34 on 5 Dec 2026: bundles persisted before this
+        // version may contain a poisoned per-champion trait map (a stale
+        // Set 18 CommunityDragon catalog merged into the live Set 19
+        // catalog, e.g. Lunar on Alune/Aphelios). The bump forces a
+        // re-seed from the bundled Set 19 catalog; MetaRepository now
+        // guards the merge by set number so it cannot re-poison.
+        const val CURRENT_CACHE_VERSION = 34
     }
 }
 

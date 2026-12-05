@@ -10,25 +10,61 @@ desktop website (top nav, full-width pages) rather than a mobile-app UI.
 ## What it includes
 
 - **Meta (home)** — Set 19 "Prismatic Tour" LIVE snapshot (patch 19.1, Data
-  Dragon 16.23.1), hero banner, Set 19 comps status
+  Dragon 16.23.1), hero banner, live + PBE comp counts
 - **Champions** — Set 19 champions grouped by cost, with search, cost +
   trait filters; tap a champion for the detail sheet (ability, traits,
   suggested items)
 - **Items / Augments / Traits** — browsable lists with detail sheets
-- **Comps** — Set 19 comp tiers are still forming; they arrive with the
-  app's Set 19 data update
-- **Patches** — LIVE 19.1 / NEXT 19.2 (15 Dec 2026) status, link to Riot's patch notes
+- **Comps** — full meta comp lists, LIVE and PBE, with tiers, hex boards,
+  level guides, early/final boards, augments, carousel and tips (see Comps)
+- **Patches** — LIVE 19.1 / PBE 19.2-PBE status, link to Riot's patch notes
 - **Favorites** — star anything; saved in the browser (localStorage).
   Signed-in users also sync **comp** favorites with the app (see Sign-in
-  below) once Set 19 comps exist on the site.
+  below).
+- **LIVE / PBE toggle** — the same environment switch the app has on its
+  comps, champion and patches screens. The app uses one Set 19 catalog for
+  both environments, so champions/items/augments/traits are identical in
+  both; only comps and patches differ.
 - **Desktop website layout**, still fully responsive on phones. No install,
   no account needed to browse anything.
 
+## Comps
+
+`fetch_comps.py` builds `data/set19_comps.json` from the same sources the
+Android app uses, merged the same way the app does
+(`HybridMetaCompsMerger`):
+
+- **LIVE** — TFT Academy curated guides
+  (`tftacademy.com/api/tierlist/comps?set=19`, public & non-archived only)
+  + MetaTFT real-time stat clusters
+  (`api-hc.metatft.com/tft-comps-api/comps_data` + `comps_stats`, min 15
+  games). Guides that match a cluster get its stats and a reconciled tier
+  ("MetaTFT + TFTAcademy"); unmatched clusters are added as "MetaTFT Live
+  Data". Tier from average placement: S ≤ 4.15, A ≤ 4.42, B ≤ 4.68, else C.
+- **PBE** — MetaTFT PBE clusters (`?queue=pbe`, min 5 games). The PBE feed
+  returns the same boards as LIVE but with PBE-game stats, so PBE comps
+  share LIVE's boards with different numbers — that is what the feed
+  returns, and the site says so on the PBE page. Mobalytics PBE guides are
+  the app's other PBE source, but Mobalytics blocks this server
+  (Cloudflare 403), so PBE is MetaTFT clusters only for now.
+- **Trait counts are always derived from the Set 19 catalog only** — never
+  from a synced or older-set catalog. That is the stale-trait fix: the
+  app's `MetaRepository` used to merge the stale Set 18 CommunityDragon
+  catalog into the live catalog with no set-number guard, which put the
+  Set 18 trait "Lunar" on the Heartsteel comp (Alune + Aphelios). The
+  website cannot do that (its fetcher only knows the Set 19 file), and the
+  app repo was fixed the same day (guarded merge + cache version bump —
+  see the repo commit history). `build.sh` asserts no stale Set 18 trait
+  appears in the comps JSON.
+- `build.sh` re-fetches comps on every build and falls back to the
+  committed `data/set19_comps.json` if the APIs are unreachable, so a
+  failed fetch never breaks a deploy.
+
 **Old sets are removed when a new set releases — like the APK does.** The
-site only ever shows the current live set (and a PBE set only while one
-actually exists on PBE; right now there is none). Set 18 ("Enchanted
-Wilds") was dropped on 5 Dec 2026 when the site was Set 19-only. Old
-`#/champs-18`, `#/items-18`, `#/comp/*` links redirect to the live pages.
+site only ever shows the current live set (and the PBE set while one
+actually exists on PBE). Set 18 ("Enchanted Wilds") was dropped on 5 Dec
+2026 when the site was Set 19-only. Old `#/champs-18`, `#/items-18`,
+`#/comp/*` links redirect to the live pages.
 
 Explicitly OUT: the floating live-match overlay (Android-only), push
 notifications, APK self-updates.
@@ -43,6 +79,8 @@ notifications, APK self-updates.
 | `auth.js` | Google sign-in + Firestore favorites sync |
 | `firebase-config.js` | Firebase web app config (live values filled in) |
 | `data/set19_pbe_catalog_preload.json` | Live Set 19 data, copied from the app repo's `app/src/main/assets/` (the filename still says "pbe" — repo asset name — but the content is the live Set 19 data) |
+| `data/set19_comps.json` | LIVE + PBE meta comps, built by `fetch_comps.py` (committed so builds work offline) |
+| `fetch_comps.py` | Fetches TFT Academy + MetaTFT comps, merges them like the app, writes `data/set19_comps.json` |
 | `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `favicon.ico` | Site icon, extracted from the APK's launcher icon |
 | `build.sh` | Build + validate + atomic deploy (see below) |
 | `localize_images.py` | Downloads the data's icons into `assets/` and rewrites the data JSON to same-origin paths (see Speed) |
@@ -168,7 +206,7 @@ works on app and website.
   `users/{uid}/favorites` in the exact `FavoriteCompDoc` shape the app's
   `firestore.rules` allows (owner-only; strict field validation). Champion /
   item / augment favorites stay local-only — the rules have no collection
-  for them. (Comp sync is dormant until Set 19 comps exist on the site.)
+  for them.
 - Web-written comp docs use `"boardIndex:UnitName"` hex position strings
   (rules-valid); the app lists them fine, but its overlay-pin decoder may
   not understand web-written positions, so `pinnedToOverlay` is always

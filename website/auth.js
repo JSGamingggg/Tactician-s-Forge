@@ -18,13 +18,49 @@
   var user = null;          // current Firebase user (null when signed out)
   var sdkLoading = null;    // in-flight SDK import promise
   var mergedForUid = null;  // uid we already merged cloud favorites for
+  var cloudDocIdByWebId = {}; // maps local web comp.id -> actual Firestore docId (handles app-created IDs)
 
   function toast(msg) { if (window.TFH && window.TFH.toast) window.TFH.toast(msg); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function normKey(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
 
   function sanitizeDocId(raw) {
     var id = String(raw || "").replace(/[^a-zA-Z0-9_\-]/g, "_").slice(0, 128);
     return id || ("item_" + Date.now());
+  }
+
+  /* Strip the source prefix (e.g. guide_live_x / tftacademy_live_x /
+     stats_live_x / metatft_live_x -> live_x) so app-saved and web-saved
+     favorites for the exact same comp match seamlessly across devices. */
+  function canonicalCompKey(id) {
+    return String(id || "").toLowerCase().replace(/^[a-z0-9]+_(live|pbe)_/, "$1_");
+  }
+
+  function findMatchingWebComp(cloudDocId, data) {
+    var guides = (window.TFH && window.TFH.guides) || [];
+    var cid = (data && data.compId) || cloudDocId || "";
+    var exact = guides.find(function (g) { return g.id === cid || sanitizeDocId(g.id) === cid; });
+    if (exact) return exact;
+    var canon = canonicalCompKey(cid);
+    if (canon) {
+      var byCanon = guides.find(function (g) { return canonicalCompKey(g.id) === canon; });
+      if (byCanon) return byCanon;
+    }
+    var envNorm = String((data && data.environment) || "LIVE").toLowerCase();
+    var titleNorm = normKey(data && data.title);
+    if (titleNorm) {
+      return guides.find(function (g) {
+        return (g.env || "live").toLowerCase() === envNorm && normKey(g.title) === titleNorm;
+      }) || null;
+    }
+    return null;
+  }
+
+  function whenDataReady() {
+    if (window.TFH && window.TFH.ready && typeof window.TFH.ready.then === "function") {
+      return window.TFH.ready;
+    }
+    return Promise.resolve();
   }
 
   /* ---------- SDK boot (only when configured) ---------- */
@@ -63,9 +99,16 @@
     paintSyncCard();
     if (user && mergedForUid !== user.uid) {
       mergedForUid = user.uid;
-      syncOnSignIn().catch(function (e) { toast("Cloud sync failed — favorites stay on this device."); });
+      whenDataReady().then(function () {
+        return syncOnSignIn();
+      }).catch(function () {
+        toast("Cloud sync failed — favorites stay on this device.");
+      });
     }
-    if (!user) mergedForUid = null;
+    if (!user) {
+      mergedForUid = null;
+      cloudDocIdByWebId = {};
+    }
     if (was && !user) toast("Signed out — favorites stay on this device.");
   }
 
@@ -74,7 +117,18 @@
     loadSdk().then(function () {
       var provider = new fb.authMod.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
-      return fb.authMod.signInWithRedirect(fb.auth, provider);
+      // Try popup first (reliable under modern third-party cookie blocking on
+      // custom domains), falling back to redirect if popups are blocked.
+      return fb.authMod.signInWithPopup(fb.auth, provider).catch(function (err) {
+        var code = (err && err.code) || "";
+        if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+          return null;
+        }
+        if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
+          return fb.authMod.signInWithRedirect(fb.auth, provider);
+        }
+        throw err;
+      });
     }).catch(function (e) {
       if (e && e.message === "setup-pending") { toast("Google sign-in isn't set up yet — favorites stay on this device for now."); return; }
       toast("Google sign-in failed — please try again.");
@@ -86,47 +140,70 @@
   }
 
   /* ---------- favorites sync (comps only) ---------- */
-  function guideToDoc(g, uid, includeCreated) {
-    /* New shape (set19_comps.json): hex [{unit,row,col}], playstyle,
-       carryName, coreUnits, env. Old shape (guide JSON): finalComp
-       [{apiName,boardIndex}], mainChampion.apiName, style. Both write the
-       same FavoriteCompDoc the app's firestore.rules allows. */
-    var coreUnits = (g.coreUnits || []).slice(0, 10);
-    var hex = [];
+  /* Encodes hex positions in the exact Android HexUnitPlacement.encode() format:
+     "UnitName@row,col@Item1,Item2,Item3" (carry first -> most items -> highest cost,
+     max 10 entries, each <= 160 chars) so web-saved favorites render natively on the
+     Android app's hex board AND floating overlay. */
+  function buildFavoritePayload(g, uid, docId, pinnedToOverlay, includeCreateFields) {
+    var placements = [];
     if (Array.isArray(g.hex)) {
-      g.hex.forEach(function (h) {
-        if (h.unit && h.row != null && h.col != null) hex.push((h.row * 7 + h.col) + ":" + h.unit);
-        else if (h.unit) hex.push(h.unit);
-      });
+      placements = g.hex.filter(function (h) { return h && h.unit; }).slice().sort(function (a, b) {
+        if (!!b.carry !== !!a.carry) return b.carry ? 1 : -1;
+        var bi = (b.items || []).length, ai = (a.items || []).length;
+        if (bi !== ai) return bi - ai;
+        return (b.cost || 3) - (a.cost || 3);
+      }).slice(0, 10);
     } else if (Array.isArray(g.finalComp)) {
-      g.finalComp.forEach(function (u) {
-        var name = apiNameToDisplay(u.apiName);
-        if (name && coreUnits.indexOf(name) < 0) coreUnits.push(name);
-        if (u.boardIndex != null) hex.push(u.boardIndex + ":" + name);
-      });
+      placements = g.finalComp.map(function (u) {
+        var b = typeof u.boardIndex === "number" ? u.boardIndex : 0;
+        return {
+          unit: apiNameToDisplay(u.apiName),
+          row: Math.max(0, Math.min(3, Math.floor(b / 7))),
+          col: Math.max(0, Math.min(6, b % 7)),
+          items: [],
+          carry: false,
+          cost: 3
+        };
+      }).filter(function (h) { return h.unit; }).slice(0, 10);
     }
-    var mainName = g.carryName || (g.mainChampion ? apiNameToDisplay(g.mainChampion.apiName) : "Carry");
-    var doc = {
-      userId: uid,
-      compId: sanitizeDocId(g.id),
+
+    var coreSeen = {};
+    var coreUnits = [];
+    placements.map(function (h) { return h.unit; }).concat(g.coreUnits || []).forEach(function (u) {
+      var name = String(u || "").trim().slice(0, 160);
+      if (name && !coreSeen[name] && coreUnits.length < 10) {
+        coreSeen[name] = true;
+        coreUnits.push(name);
+      }
+    });
+
+    var hexPositions = placements.map(function (h) {
+      var r = typeof h.row === "number" ? Math.max(0, Math.min(3, h.row)) : 0;
+      var c = typeof h.col === "number" ? Math.max(0, Math.min(6, h.col)) : 0;
+      var items = Array.isArray(h.items) ? h.items.filter(Boolean).join(",") : "";
+      return (String(h.unit).trim() + "@" + r + "," + c + "@" + items).slice(0, 160);
+    }).slice(0, 10);
+
+    var mainName = g.carryName || (g.mainChampion ? apiNameToDisplay(g.mainChampion.apiName) : "") || coreUnits[0] || "Carry";
+    var payload = {
       environment: g.env === "pbe" ? "PBE" : "LIVE",
-      title: String(g.title || "Comp").trim().slice(0, 80),
+      title: String(g.title || "Comp").trim().slice(0, 80) || "Comp",
       tier: ["S", "A", "B", "C", "X"].indexOf(g.tier) >= 0 ? g.tier : "C",
       playstyle: String(g.playstyle || g.style || "Flex").trim().slice(0, 40) || "Flex",
       carryName: String(mainName).trim().slice(0, 50) || "Carry",
-      coreUnits: coreUnits.slice(0, 10),
-      hexPositions: hex.slice(0, 10),
-      pinnedToOverlay: false,
+      coreUnits: coreUnits,
+      hexPositions: hexPositions,
+      pinnedToOverlay: !!pinnedToOverlay,
       updatedAt: fb.fsMod.serverTimestamp()
     };
-    if (includeCreated) doc.createdAt = fb.fsMod.serverTimestamp();
-    return doc;
+    if (includeCreateFields) {
+      payload.userId = uid;
+      payload.compId = docId;
+      payload.createdAt = fb.fsMod.serverTimestamp();
+    }
+    return payload;
   }
-  // The app encodes hex positions with its own encoder; the web writes
-  // "boardIndex:UnitName" strings, which satisfy the rules (list of <=10
-  // strings <=160 chars). The app lists these docs fine; its overlay pin
-  // decode may not understand web-written positions — pinnedToOverlay is
-  // therefore always false for web-saved comps.
+
   function apiNameToDisplay(apiName) {
     if (window.TFH && window.TFH.apiNameToDisplay) return window.TFH.apiNameToDisplay(apiName);
     return String(apiName || "").replace(/^DA_(\d+_)?/, "").replace(/_/g, " ");
@@ -136,15 +213,22 @@
     if (!fb || !user) return Promise.resolve();
     var TFH = window.TFH;
     var g = (TFH.guides || []).find(function (x) { return x.id === compId; });
-    if (!g) return Promise.resolve();
     var fav = TFH.favs.comps.indexOf(compId) >= 0;
-    var ref = fb.fsMod.doc(fb.db, "users", user.uid, "favorites", sanitizeDocId(compId));
-    if (!fav) return fb.fsMod.deleteDoc(ref).catch(function () { /* already gone */ });
+    var docId = cloudDocIdByWebId[compId] || sanitizeDocId(compId);
+    var ref = fb.fsMod.doc(fb.db, "users", user.uid, "favorites", docId);
+    if (!fav) {
+      delete cloudDocIdByWebId[compId];
+      return fb.fsMod.deleteDoc(ref).catch(function () { /* already gone */ });
+    }
+    if (!g) return Promise.resolve();
     return fb.fsMod.getDoc(ref).then(function (snap) {
       if (snap.exists()) {
-        return fb.fsMod.setDoc(ref, guideToDoc(g, user.uid, false), { merge: true });
+        // Preserve existing pinnedToOverlay state set by the Android app
+        var existingPinned = !!(snap.data() && snap.data().pinnedToOverlay);
+        return fb.fsMod.updateDoc(ref, buildFavoritePayload(g, user.uid, docId, existingPinned, false));
       }
-      return fb.fsMod.setDoc(ref, guideToDoc(g, user.uid, true));
+      cloudDocIdByWebId[compId] = docId;
+      return fb.fsMod.setDoc(ref, buildFavoritePayload(g, user.uid, docId, false, true));
     }).catch(function () { toast("Could not sync that comp — it stays saved on this device."); });
   }
 
@@ -152,17 +236,23 @@
     var TFH = window.TFH;
     var colRef = fb.fsMod.collection(fb.db, "users", user.uid, "favorites");
     return fb.fsMod.getDocs(colRef).then(function (snap) {
-      var cloudIds = {};
-      snap.forEach(function (d) { var data = d.data() || {}; if (data.compId) cloudIds[data.compId] = true; });
+      var matchedWebIds = {};
       var changed = false;
-      // Cloud -> local: add any cloud comp the device doesn't have.
-      Object.keys(cloudIds).forEach(function (id) {
-        if (TFH.guides.some(function (g) { return g.id === id; }) && TFH.favs.comps.indexOf(id) < 0) {
-          TFH.favs.comps.push(id); changed = true;
+      // Cloud -> local: match both web-saved and app-saved comp IDs
+      snap.forEach(function (d) {
+        var data = d.data() || {};
+        var match = findMatchingWebComp(d.id, data);
+        if (match) {
+          cloudDocIdByWebId[match.id] = d.id;
+          matchedWebIds[match.id] = true;
+          if (TFH.favs.comps.indexOf(match.id) < 0) {
+            TFH.favs.comps.push(match.id);
+            changed = true;
+          }
         }
       });
       // Local -> cloud: upload any local comp favorite missing from the cloud.
-      var uploads = TFH.favs.comps.filter(function (id) { return !cloudIds[id]; })
+      var uploads = TFH.favs.comps.filter(function (id) { return !matchedWebIds[id]; })
         .map(function (id) { return syncCompToCloud(id); });
       return Promise.all(uploads).then(function () {
         if (changed) { TFH.saveFavs(); if (TFH.route) TFH.route(); }
@@ -219,7 +309,9 @@
     paintSyncCard: paintSyncCard,
     onLocalFavChange: function (kind, id) {
       if (kind !== "comps" || !user || !fb) return;
-      loadSdk().then(function () { return syncCompToCloud(id); }).catch(function () { /* local copy is safe */ });
+      whenDataReady().then(function () { return loadSdk(); })
+        .then(function () { return syncCompToCloud(id); })
+        .catch(function () { /* local copy is safe */ });
     }
   };
 

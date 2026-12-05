@@ -63,7 +63,7 @@ SPECIAL_ITEMS = {
 NON_CHAMPIONS = {"ukelele", "maracas", "demonvisioninfernalidol", "demonvision",
                   "tftflexlv9", "flexlv9"}
 FRONTLINE_TOKENS = ("vanguard", "bruiser", "bastion", "juggernaut", "sentinel",
-                    "tank", "brawler", "defender", "warden")
+                    "tank", "brawler", "defender", "warden", "bodyguard", "frontman")
 
 
 def norm(s):
@@ -98,8 +98,11 @@ class Catalog:
     def __init__(self, d19):
         self.d19 = d19
         self.champ_traits_map = d19.get("championTraits", {})
+        self.champ_traits_by_norm = {norm(k): list(v) for k, v in self.champ_traits_map.items()}
         self.champ_costs = d19.get("championCosts", {})
+        self.champ_costs_by_norm = {norm(k): v for k, v in self.champ_costs.items()}
         self.champ_details = d19.get("championDetails", {})
+        self.champ_details_by_norm = {norm(k): v for k, v in self.champ_details.items()}
         self.item_names = {norm(i["name"]): i["name"] for i in d19.get("items", [])}
         self.aug_by_id = {a["id"]: a["name"] for a in d19.get("augments", [])}
         self.aug_by_norm = {norm(a["name"]): a["name"] for a in d19.get("augments", [])}
@@ -132,12 +135,22 @@ class Catalog:
         return None
 
     def champ_traits(self, display_name):
-        return list(self.champ_traits_map.get(display_name, []))
+        traits = self.champ_traits_map.get(display_name)
+        if traits is None:
+            traits = self.champ_traits_by_norm.get(norm(display_name))
+        if traits is None:
+            traits = self.champ_details_by_norm.get(norm(display_name), {}).get("traits")
+        return list(traits or [])
 
     def champ_cost(self, display_name):
+        k = norm(display_name)
         c = self.champ_costs.get(display_name)
         if c is None:
-            c = self.champ_details.get(display_name, {}).get("cost", 3)
+            c = self.champ_costs_by_norm.get(k)
+        if c is None:
+            c = self.champ_details.get(display_name, {}).get("cost")
+        if c is None:
+            c = self.champ_details_by_norm.get(k, {}).get("cost", 3)
         return max(1, min(7, int(c or 3)))
 
     def item(self, api_name):
@@ -235,13 +248,6 @@ def cluster_dict(payload):
     if res and all(isinstance(v, dict) and "units_string" in v for v in res.values()):
         return res
     return {}
-    if avg <= 4.15:
-        return "S"
-    if avg <= 4.42:
-        return "A"
-    if avg <= 4.68:
-        return "B"
-    return "C"
 
 
 def derive_traits(cat, unit_names):
@@ -282,7 +288,7 @@ def guide_level_guide(cat, guide, final_units, early_units):
     for t in guide.get("tips") or []:
         tips[str(t.get("stage", "")).strip()] = str(t.get("tip", "")).strip()
     stages = []
-    early_names = [u["unit"] for u in early_units]
+    early_names = list(dict.fromkeys(u["unit"] for u in early_units))
     if early_names:
         stages.append({
             "label": "Level 4–5 • Early", "timing": "Stage 2-1 → 2-6",
@@ -304,7 +310,7 @@ def guide_level_guide(cat, guide, final_units, early_units):
             "label": "Level 6–7 • Mid Game", "timing": "Stage 3-2 → 3-5",
             "units": mid_names, "tip": tips.get("Stage 3", ""),
         })
-    final_names = [u["unit"] for u in final_units]
+    final_names = list(dict.fromkeys(u["unit"] for u in final_units))
     if final_names:
         stages.append({
             "label": "Level 8+ • Late Game", "timing": "Stage 4-2+",
@@ -338,9 +344,11 @@ def build_guide_comp(cat, guide):
     for u in final:
         b = u["board"]
         row, col = (b // 7, b % 7) if isinstance(b, int) and 0 <= b <= 27 else (None, None)
+        is_carry = u["unit"] == carry
         hexes.append({"unit": u["unit"], "row": row, "col": col,
                       "cost": cat.champ_cost(u["unit"]), "items": u["items"],
-                      "stars": u["stars"], "carry": u["unit"] == carry})
+                      "stars": max(2, u["stars"]) if is_carry else u["stars"],
+                      "carry": is_carry})
     # units without a board cell get the app's default front/back rows
     used = {(h["row"], h["col"]) for h in hexes if h["row"] is not None}
     for h in hexes:
@@ -378,7 +386,7 @@ def build_guide_comp(cat, guide):
         "avgPlacement": avg, "top4Rate": top4, "winRate": win, "pickRate": 7.0,
         "carryName": carry,
         "traits": derive_traits(cat, [u["unit"] for u in final]),
-        "coreUnits": [u["unit"] for u in final],
+        "coreUnits": list(dict.fromkeys(u["unit"] for u in final)),
         "hex": hexes,
         "early": [{"unit": u["unit"], "items": u["items"], "stars": u["stars"]} for u in early],
         "levelUps": [cat.champ(u.get("apiName", "")) for u in guide.get("levelUpUnits") or []
@@ -627,6 +635,8 @@ def merge_live(guides, clusters):
     for g in guides:
         best, best_score, matched = None, -1.0, False
         for c in clusters:
+            if c["id"] in used_cluster_ids:
+                continue
             score, ok = match_score(g, c)
             if score > best_score:
                 best, best_score, matched = c, score, ok

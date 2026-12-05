@@ -28,6 +28,13 @@ AUGMENT_ICONS = [
     "GoldenGamble_III.png", "Coronation_III.png", "CelestialBlessing3.png",
     "BoxingLessons_I.png",
 ]
+# Guides: the five quest-trait icons plus Collab and Jazz — the traits the
+# guides spend the most time on. Same strip style as items/augments, so the
+# Guides card no longer reuses the Compositions splash (Yone_0.jpg).
+GUIDE_ICONS = [
+    "kda.png", "heartsteel.png", "pentakill.png", "truedamage.png",
+    "ionicspark.png", "collab.png", "jazz.png",
+]
 
 
 def background():
@@ -88,3 +95,4 @@ def banner(icon_files, icon_dir, icon_size, gap, out_name):
 if __name__ == "__main__":
     banner(ITEM_ICONS, "items", 80, 8, "browse-items.jpg")
     banner(AUGMENT_ICONS, "augments", 110, 16, "browse-augments.jpg")
+    banner(GUIDE_ICONS, "traits", 110, 16, "browse-guides.jpg")

@@ -258,7 +258,7 @@ button.unit{padding:0; text-align:left; width:100%}
 }
 
 /* ---------- Browse: category chooser → two-pane ----------
-   #/browse shows the four categories centred. Clicking one docks the
+   #/browse shows the five categories centred. Clicking one docks the
    list to the left (width transition + dock slide) and the content
    slides in on the right. Both panes scroll on their own sides. */
 .browse-wrap{display:flex; gap:14px; align-items:stretch; animation:paneIn .4s cubic-bezier(.22,1,.36,1) both}
@@ -421,23 +421,27 @@ button.unit{padding:0; text-align:left; width:100%}
   .home-foot{margin-top:8px; font-size:11.5px}
   .home-count{margin-left:0}
   .mobile-back.show{display:inline-flex}
-  /* Phones + tablets: all four Browse category cards fit on one screen
+  /* Phones + tablets: all five Browse category cards fit on one screen
      with no scrolling — compact banners, tighter card padding, and the
      instructional note hidden (the interaction is obvious from the cards). */
   .browse-title{font-size:19px; margin:0}
-  .browse-sub{margin-bottom:8px}
-  .browse-cat{margin-bottom:8px}
-  .browse-cat-banner{height:84px}
-  .browse-cat-foot{padding:10px 12px}
+  .browse-sub{margin-bottom:6px}
+  .browse-cat{margin-bottom:6px}
+  .browse-cat-banner{height:64px}
+  .browse-cat-foot{padding:8px 12px}
   .browse-cat-body b{font-size:16px}
+  /* Five cards no longer fit with a description line each — hide it in
+     the phone chooser (same as the desktop grid already does) so all five
+     fit on one screen with labels and counts at full size. */
+  .browse-wrap.chooser .browse-cat-body i{display:none}
   .browse-nav-note{display:none}
-  /* The chooser stretches to fill the screen too: the three cards share
+  /* The chooser stretches to fill the screen too: the five cards share
      the spare height (banners grow) instead of leaving dead space below
-     the Augments card. Split mode is unaffected (nav hidden on phones). */
+     the Guides card. Split mode is unaffected (nav hidden on phones). */
   .browse-wrap.chooser{flex:1}
   .browse-wrap.chooser .browse-nav{display:flex; flex-direction:column}
   .browse-wrap.chooser .browse-cat{display:flex; flex-direction:column; flex:1}
-  .browse-wrap.chooser .browse-cat-banner{flex:1; min-height:64px}
+  .browse-wrap.chooser .browse-cat-banner{flex:1; min-height:48px}
   .browse-wrap.chooser .browse-cat-foot{flex:none}
   .browse-wrap.split{display:block; height:auto; min-height:0}
   .browse-wrap.split .browse-nav{display:none}
@@ -497,9 +501,9 @@ button.unit{padding:0; text-align:left; width:100%}
   .home-half-text{padding:14px}
   .home-half-text b{font-size:22px}
   .home-half-text i{font-size:12.5px}
-  /* Browse chooser: the four categories in one row of cards with compact
-     banners and no description line, so all four fit on one screen. */
-  .browse-wrap.chooser .browse-nav{display:grid; grid-template-columns:repeat(4,1fr); gap:10px; align-items:stretch; max-width:none}
+  /* Browse chooser: the five categories in one row of cards with compact
+     banners and no description line, so all five fit on one screen. */
+  .browse-wrap.chooser .browse-nav{display:grid; grid-template-columns:repeat(5,1fr); gap:10px; align-items:stretch; max-width:none}
   .browse-wrap.chooser .browse-nav>p:first-child, .browse-wrap.chooser .browse-title, .browse-wrap.chooser .browse-sub{grid-column:1 / -1}
   .browse-wrap.chooser .browse-title, .browse-wrap.chooser .browse-sub{text-align:left}
   .browse-wrap.chooser .browse-cat{margin-bottom:0}
@@ -530,6 +534,19 @@ button.unit{padding:0; text-align:left; width:100%}
 .search-panel .btn{flex:none; padding:10px 12px}
 .fav-toggle{display:inline-flex; align-items:center; gap:6px; padding:7px 12px; margin-bottom:10px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--muted); font-size:13px; font-weight:600; cursor:pointer}
 .fav-toggle.on{color:var(--gold); border-color:var(--gold); background:rgba(242,176,30,.1)}
+
+/* Sheet back button (nested sheets) + named roster faces (trait sheets):
+   a champion tapped inside a sheet opens on top with ← Back; the roster
+   shows each champion's name under its face. */
+.sheet-back{display:inline-block; margin-bottom:10px; font-weight:700; font-size:14px; background:none; border:0; color:var(--teal); cursor:pointer; padding:0}
+.roster-face{display:flex; flex-direction:column; align-items:center; gap:3px; width:54px; line-height:1.25}
+.roster-name{font-size:11px; color:var(--text); text-align:center; overflow-wrap:anywhere}
+
+/* Quest cards (5 Dec 2026): the trait thumb inside an h3 has no size from
+   .row/.item-chip rules, so without this it renders at the icon's natural
+   332px. Keep it a small inline icon like the chips. */
+.quest-card h3 .thumb{display:inline-block; width:26px; height:26px; border-radius:7px; vertical-align:-6px; margin-right:6px; border:1px solid var(--line)}
+.quest-card h3 .thumb .init{font-size:11px}
 
 /* Unlocks page (5 Dec 2026): the condition must NEVER truncate — the
    generic .row .body span rule ellipsises to one line, which cut unlock

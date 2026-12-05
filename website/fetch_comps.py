@@ -378,7 +378,7 @@ def build_guide_comp(cat, guide):
     return {
         "id": "guide_live_" + re.sub(r"[^a-z0-9]+", "_", slug.lower()).strip("_"),
         "slug": slug,
-        "env": "live", "source": "guide", "sourceLabel": "Curated Guide",
+        "env": "live", "source": "guide",
         "title": guide.get("title") or slug,
         "metaTitle": guide.get("metaTitle") or "",
         "tier": tier,
@@ -581,7 +581,6 @@ def cluster_comp(cat, cid, obj, stats, env):
         "id": "stats_%s_%s" % (env, re.sub(r"[^a-z0-9]+", "_", str(cid).lower())),
         "slug": "stats-%s-%s" % (env, cid),
         "env": env, "source": "stats",
-        "sourceLabel": "PBE Data" if env == "pbe" else "Live Data",
         "title": title, "metaTitle": "",
         "tier": tier, "playstyle": playstyle,
         "avgPlacement": avg, "top4Rate": top4, "winRate": win, "pickRate": pick,
@@ -670,7 +669,6 @@ def merge_live(guides, clusters):
             used_cluster_ids.add(best["id"])
             merged = dict(g)
             merged["source"] = "merged"
-            merged["sourceLabel"] = "Community Data"
             merged["avgPlacement"] = best["avgPlacement"]
             merged["top4Rate"] = best["top4Rate"]
             merged["winRate"] = best["winRate"]

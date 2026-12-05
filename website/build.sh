@@ -60,7 +60,7 @@ else
 fi
 # Homepage + Browse art (self-hosted, binary, NOT in git — synced with the
 # site source). The Browse banners are built by make_browse_banners.py.
-for f in assets/home/Ahri_0.jpg assets/home/Yone_0.jpg assets/home/Jinx_0.jpg assets/home/browse-items.jpg assets/home/browse-augments.jpg; do
+for f in assets/home/Ahri_0.jpg assets/home/Yone_0.jpg assets/home/Jinx_0.jpg assets/home/browse-items.jpg assets/home/browse-augments.jpg assets/home/browse-guides.jpg; do
   [ -s "$SRC_DIR/$f" ] || fail "homepage/browse art missing/empty: $SRC_DIR/$f"
 done
 

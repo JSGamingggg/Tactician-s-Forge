@@ -362,15 +362,48 @@
   }
  },
  "prismaticQuests": {
-  "note": "The quest augments themselves are Prismatic tier, so they only appear in Prismatic augment rounds. The exact quest objective for each trait is shown on the augment in-game.",
   "text": "Five of the major origins now have Prismatic Trait Quests as augments to pursue their Prismatic breakpoints. The augments are Prismatic tier — take the quest augment, complete its quest in-game, and the trait can reach its Prismatic breakpoint. Without the quest augment, the Prismatic breakpoint is not reachable.",
+  "howItWorks": "How it works: quest augments only appear in Prismatic augment rounds, so you need a Prismatic round to be offered one — and there is no guarantee the quest you want shows up. Take the augment and the quest starts: field the trait at the strength the quest asks for and do what it asks, and the trait's Prismatic breakpoint unlocks. Emblems alone cannot open a Prismatic breakpoint.",
   "traits": [
    "Heartsteel",
    "K/DA",
    "Pentakill",
    "True Damage",
    "Ionic Spark"
-  ]
+  ],
+  "quests": [
+   {
+    "trait": "Heartsteel",
+    "tier": "Prismatic 7",
+    "objective": "With 7 Heartsteel active, build up damage dealt, damage blocked and healing from your Heartsteel units.",
+    "rounds": "2-1, 3-2, 4-2"
+   },
+   {
+    "trait": "K/DA",
+    "tier": "Prismatic 21 star levels",
+    "objective": "Have K/DA champions with a combined total of 21 stars.",
+    "rounds": "2-1, 3-2"
+   },
+   {
+    "trait": "Pentakill",
+    "tier": "Prismatic 7",
+    "objective": "With 7 Pentakill active, rack up kills with the Lightbringer and reach player level 10.",
+    "rounds": "2-1, 3-2, 4-2"
+   },
+   {
+    "trait": "True Damage",
+    "tier": "Prismatic 5",
+    "objective": "Complete the required win/loss pattern while 5 True Damage is active.",
+    "rounds": "4-2"
+   },
+   {
+    "trait": "Ionic Spark",
+    "tier": "Prismatic 10",
+    "objective": "Gather album signatures across 10 rounds at 7 Ionic Spark, then activate 10 Ionic Spark.",
+    "rounds": "2-1, 3-2, 4-2"
+   }
+  ],
+  "note": "Quest details are from the Set 19 PBE and can change before or after launch — the exact numbers are shown on the augment in-game, which is the final word."
  },
  "set": 19,
  "setName": "Set 19: Prismatic Tour",
@@ -489,14 +522,14 @@
   }
  },
  "sources": {
-  "patchDiffs": "Riot's official TFT patch 19.1 notes (mid-patch balance changes + LARGE CHANGES augments/items) — only changes with a stated before/after number are listed with numbers.",
-  "questsCollab": "Riot's official TFT patch 19.1 notes (SYSTEM CHANGES) and the Set 19 release overview.",
-  "shopOdds": "Set 19 shop odds / pool size / XP table (tftflow.com Set 19 tables); XP 7 to 8 is 60 in 19.1 per Riot's 19.1 notes (56 -> 60).",
-  "unlocks": "tft.ninja Set 19 units page (game files, patch 19.1, build 19.1.0.6056524, 1 Dec 2026) — conditions in Riot's words; level requirements where the source states one. Audited 5 Dec 2026 against Riot's patch 19.1 notes (which state the unlockable mechanic but do not name champions) and the official Set 19 count of 32 locked champions: 4 game-file entries whose conditions gave no number (Nasus, Renata Glasc, Galio, Syndra) are not locked in the live game and were removed.",
-  "beginner": "Set 19 catalog counts (94 champions, 47 traits, 82 items, 216 augments by tier) from the site's own data file; game rules (shop, stars, carousel, streaks) are the standard TFT rules.",
-  "positioning": "Board geometry (4 rows x 7 columns, frontline top / backline bottom) as rendered by the site's own hex boards; positioning principles are general TFT play, not set-specific claims."
+  "patchDiffs": "Only changes with a stated before/after number are listed with numbers.",
+  "questsCollab": "Prismatic quest augments and the Collab trait, Set 19.",
+  "shopOdds": "Set 19 shop odds, pool sizes and XP table.",
+  "unlocks": "Unlock conditions for the 32 locked champions, with level requirements where one applies.",
+  "beginner": "Set 19 counts (94 champions, 47 traits, 82 items, 216 augments by tier); game rules (shop, stars, carousel, streaks) are the standard TFT rules.",
+  "positioning": "Board geometry (4 rows x 7 columns, frontline top / backline bottom); positioning principles are general TFT play, not set-specific claims."
  },
- "unlockRules": "In Prismatic Tour, certain units need to be unlocked to appear in your shop. Once unlocked, a unit appears in the furthest right slot of your shop on your next roll. Unlocked units have the same number of copies as other units of their tier. Units above 5 gold count as Legendary (gold shop border) with the same pool sizes (9 for Legendary units). If you unlock a unit and do not buy it, it appears less often — down to 20% of its normal rate — until you buy a copy. Selling an unlockable unit returns it to its shared pool. Source: Riot's patch 19.1 notes, SYSTEM CHANGES.",
+ "unlockRules": "In Prismatic Tour, certain units need to be unlocked to appear in your shop. Once unlocked, a unit appears in the furthest right slot of your shop on your next roll. Unlocked units have the same number of copies as other units of their tier. Units above 5 gold count as Legendary (gold shop border) with the same pool sizes (9 for Legendary units). If you unlock a unit and do not buy it, it appears less often — down to 20% of its normal rate — until you buy a copy. Selling an unlockable unit returns it to its shared pool.",
  "unlocks": [
   {
    "condition": "2-star Ziggs with 1 item",

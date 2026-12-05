@@ -4,7 +4,7 @@
    Strategy: navigation + data JSONs = network-first with cache fallback
    (fresh when online, last copy when offline); icons/assets = cache-first.
    Bump CACHE when the shell changes. */
-const CACHE = "tfh-v4";
+const CACHE = "tfh-v5";
 const CORE = [
   "./", "index.html", "style.css", "app.js", "auth.js",
   "manifest.webmanifest", "icon-192.png", "icon-512.png",

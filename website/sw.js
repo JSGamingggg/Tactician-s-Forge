@@ -3,8 +3,10 @@
    no tracking, no third-party requests: everything cached is same-origin.
    Strategy: navigation + data JSONs = network-first with cache fallback
    (fresh when online, last copy when offline); icons/assets = cache-first.
-   Bump CACHE when the shell changes. */
-const CACHE = "tfh-v5";
+   Bump CACHE when the shell changes. tfh-v6 (5 Dec 2026): emblem icons +
+   the dark Region select on #/player — the v5 shell was stuck in phones'
+   caches, so the previous deploy's CSS/JS never reached them. */
+const CACHE = "tfh-v6";
 const CORE = [
   "./", "index.html", "style.css", "app.js", "auth.js",
   "manifest.webmanifest", "icon-192.png", "icon-512.png",

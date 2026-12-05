@@ -509,3 +509,29 @@ button.unit{padding:0; text-align:left; width:100%}
   /* Guides hub: two columns instead of one, halving the scroll. */
   .meta-grid{grid-template-columns:1fr 1fr}
 }
+
+/* ---------- Drop-down controls (5 Dec 2026) ----------
+   The comps page's search / sort / tier filter used to be horizontal
+   scrolling chip rows. Now: three self-labelled drop-downs in a row —
+   Search expands to the search field, Sort and Tier are native selects
+   showing the current choice. The same pattern replaces the filter chip
+   rows on the Browse panes (champion cost, item category, augment tier).
+   No horizontal chip rows left on #/comps. */
+.comp-controls{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-bottom:10px}
+.dd-row{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:10px}
+.dd-btn{display:flex; align-items:center; gap:6px; width:100%; min-width:0; padding:10px 10px; border-radius:12px; border:1px solid var(--line); background:var(--card); color:var(--text); font-size:13px; font-weight:600; cursor:pointer; text-align:left}
+.dd-btn .dd-label{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.dd-btn .dd-chev{color:var(--muted); flex:none; font-size:11px}
+.dd-btn[aria-expanded="true"]{border-color:var(--gold)}
+.dd-select{width:100%; min-width:0; padding:10px 8px; border-radius:12px; border:1px solid var(--line); background:var(--card); color:var(--text); font-size:13px; font-weight:600; outline:none}
+.dd-select:focus{border-color:var(--teal)}
+.search-panel{display:flex; gap:8px; margin-bottom:10px}
+.search-panel .search{margin-bottom:0; flex:1; min-width:0}
+.search-panel .btn{flex:none; padding:10px 12px}
+.fav-toggle{display:inline-flex; align-items:center; gap:6px; padding:7px 12px; margin-bottom:10px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--muted); font-size:13px; font-weight:600; cursor:pointer}
+.fav-toggle.on{color:var(--gold); border-color:var(--gold); background:rgba(242,176,30,.1)}
+
+/* Unlocks page (5 Dec 2026): the condition must NEVER truncate — the
+   generic .row .body span rule ellipsises to one line, which cut unlock
+   conditions mid-sentence. Unlock rows wrap to as many lines as needed. */
+.unlock-row .body span.unlock-cond{white-space:normal; overflow:visible; text-overflow:clip}

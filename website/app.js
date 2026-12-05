@@ -733,6 +733,12 @@ function renderChamp19List(scope) {
 function openChamp19Sheet(name, returnTo) {
   const c = D19.championDetails && D19.championDetails[name];
   if (!c) return;
+  /* Unlock condition (full text, never truncated) for the 32 locked
+     champions — shown in the sheet as well as on the Unlocks page. */
+  const _unlock = (typeof GUIDES !== "undefined" && GUIDES && GUIDES.unlocks || []).find(u => u.name === name);
+  const _unlockHtml = _unlock ? `
+    <h2>Unlock</h2>
+    <p class="kv">🔓 ${esc(_unlock.condition)} ${_unlock.level ? "Level " + _unlock.level + " required." : "No level requirement."}</p>` : "";
   openSheet(`
     <div class="detail-head ${COST[c.cost] || "c1"}">${faceHtml(champIcon19(c.name), c.name)}
       <div><h2 style="margin:0">${esc(c.name)}</h2>
@@ -741,7 +747,7 @@ function openChamp19Sheet(name, returnTo) {
     <h2>Traits</h2>
     <div class="tag-row">${(c.traits || []).map(t => `<button type="button" class="item-chip" data-pop="trait:${esc(t)}">${thumbHtml((D19.traitIcons || {})[t], t)}${esc(t)}</button>`).join("") || `<span class="muted">—</span>`}</div>
     <h2>Ability — ${esc(c.abilityName || "")}</h2>
-    <p class="kv">${esc(c.abilityDescription || "No ability text in the data.")}</p>
+    <p class="kv">${esc(c.abilityDescription || "No ability text in the data.")}</p>${_unlockHtml}
     <h2>Suggested items</h2>
     <div class="tag-row">${(c.items || []).map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml((D19.itemIcons || {})[n], n)}${esc(n)}</button>`).join("") || `<span class="muted">—</span>`}</div>
     <p class="muted small" style="margin-top:10px">Set 19 · ${envLabel()}.</p>
@@ -1433,7 +1439,7 @@ const GUIDE_HUB_CARDS = [
   { id: "econ", icon: "💰", title: "Econ & streaks", desc: "Interest breakpoints, streak gold, base income, and carousel priority — the economy rules in one place.", pane: true, route: "#/econ" },
   { id: "leveling", icon: "📈", title: "Levelling guide", desc: "Fast 8, Fast 9, Standard and reroll — when to level, what each level costs, and the shop odds at every level.", pane: true, route: "#/leveling" },
   { id: "positioning", icon: "🧭", title: "Positioning guide", desc: "Frontline and backline, protecting the carry, corners, and when to spread or clump.", pane: true, route: "#/positioning" },
-  { id: "unlocks", icon: "🔓", title: "Unlocks guide", desc: "All 36 unlockable champions — the exact unlock condition and level requirement for each, in Riot's words.", pane: true, route: "#/unlocks" },
+  { id: "unlocks", icon: "🔓", title: "Unlocks guide", desc: "All 32 unlockable champions — the exact unlock condition and level requirement for each, in Riot's words.", pane: true, route: "#/unlocks" },
   { id: "quests", icon: "✦", title: "Prismatic Quests", desc: "The five traits whose Prismatic breakpoint only opens through a Prismatic quest augment.", pane: true, route: "#/quests" },
   { id: "collab", icon: "🎵", title: "Collab explainer", desc: "The trait that lands on a different set of champions every game — what it does and how it ties to Sona.", pane: true, route: "#/collab" },
   { id: "tools", icon: "🎲", title: "Roll calculator & item builder", desc: "Your odds of hitting a unit for the gold you have, what two components build, and what to build with what you have.", pane: true, route: "#/tools" },
@@ -1466,8 +1472,8 @@ function renderUnlocks(root) {
   view.innerHTML = `
   <section>
     ${guideBackHtml(inPane)}
-    <h1>Unlocks guide — 36 unlockable champions</h1>
-    <p class="sub">Set 19 · ${esc(g.setName)} · Conditions in Riot's words (tft.ninja, from the patch 19.1 game files). Level is shown only where the source states one.</p>
+    <h1>Unlocks guide — 32 unlockable champions</h1>
+    <p class="sub">Set 19 · ${esc(g.setName)} · Conditions in Riot's words, audited against Riot's patch 19.1 notes (32 locked champions). Level is shown only where the source states one.</p>
     <p class="kv" style="margin-bottom:12px">${esc(g.unlockRules)}</p>
     <input class="search" id="uq" type="search" placeholder="Search unlockable champions…" value="${esc(unlockUI.q)}" autocomplete="off">
     <div class="chips">${costs.map(c => `<button class="chip ${unlockUI.cost === c ? "on" : ""}" data-ucost="${c}">${c === "all" ? "All costs" : c + "-cost"}</button>`).join("")}</div>
@@ -1492,9 +1498,9 @@ function renderUnlockList() {
     return `<div class="cost-head"><b class="c${cost}">${cost}-cost</b><span class="bar"></span><span class="muted small">${group.length}</span></div>
     ${group.map(u => {
       const c = champDetails19(u.name) || {};
-      return `<div class="row" style="cursor:default"><button type="button" class="face-btn" data-pop="champ:${esc(u.name)}" aria-label="${esc(u.name)}">${faceHtml(champIcon19(u.name), u.name, COST[c.cost] || "c1")}</button>
+      return `<div class="row unlock-row" style="cursor:default"><button type="button" class="face-btn" data-pop="champ:${esc(u.name)}" aria-label="${esc(u.name)}">${faceHtml(champIcon19(u.name), u.name, COST[c.cost] || "c1")}</button>
       <span class="body"><b><button type="button" class="linklike" data-pop="champ:${esc(u.name)}">${esc(u.name)}</button></b>
-      <span>${esc(u.condition)}${u.numberNotStated ? ` <i>(Riot's text doesn't give the number.)</i>` : ""}</span></span>
+      <span class="unlock-cond">${esc(u.condition)}${u.numberNotStated ? ` <i>(Riot's text doesn't give the number.)</i>` : ""}</span></span>
       <span class="pill ${u.level ? "gold" : ""}">${u.level ? "Level " + u.level : "No level req."}</span></div>`;
     }).join("")}`;
   }).join("");

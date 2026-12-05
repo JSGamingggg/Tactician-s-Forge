@@ -250,7 +250,7 @@ notifications, APK self-updates.
 | `firebase-config.js` | Firebase web app config (live values filled in) |
 | `data/set19_pbe_catalog_preload.json` | Live Set 19 data, copied from the app repo's `app/src/main/assets/` (the filename still says "pbe" — repo asset name — but the content is the live Set 19 data) |
 | `data/set19_comps.json` | LIVE + PBE meta comps, built by `fetch_comps.py` (committed so builds work offline). Each comp with a ranked cluster carries `games` (real sample size), `trend` (avg-place change vs the previous fetch), and top-level `gamesTotal` |
-| `data/set19_guides.json` | Phase 2 guide data — 36 unlock conditions, Prismatic quests, Collab, Set 19 shop odds / pool sizes / XP table, econ tables, levelling patterns, 19.1 + 19.1b patch diffs. Hand-built from verified sources (the file's `sources` key); nothing invented |
+| `data/set19_guides.json` | Phase 2 guide data — 32 unlock conditions, Prismatic quests, Collab, Set 19 shop odds / pool sizes / XP table, econ tables, levelling patterns, 19.1 + 19.1b patch diffs. Hand-built from verified sources (the file's `sources` key); nothing invented |
 | `manifest.webmanifest` + `sw.js` | PWA manifest + service worker (offline cache of the current patch's shell + data) |
 | `fetch_comps.py` | Fetches curated guides + live stat clusters, merges them like the app, writes `data/set19_comps.json` |
 | `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `favicon.ico` | Site icon, extracted from the APK's launcher icon |
@@ -420,7 +420,7 @@ New pages (all hash routes, all in `app.js`):
   Riot's words, from the patch 19.1 game files), Prismatic Quests (the five
   traits), Collab explainer, levelling guide (Fast 8 / Fast 9 / Standard /
   reroll + XP table + shop odds), econ/streaks + carousel priority. Data in
-  `data/set19_guides.json`, validated by `build.sh` (36 unlocks, all names
+  `data/set19_guides.json`, validated by `build.sh` (32 unlocks, all names
   resolve to the catalog, no third-party site names).
 - **Tools (`#/tools`):** roll calculator (level, gold, target unit/star,
   copies owned/out of pool — from the game's shop odds and pool sizes),

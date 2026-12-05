@@ -147,13 +147,13 @@
   "19.1": {
    "changes": [
     {
-     "after": "94 champions · 36 unlockable · 7-cost units",
+     "after": "94 champions · 32 unlockable · 7-cost units",
      "before": "Set 18",
      "dir": "info",
      "what": "Set 19 Prismatic Tour launches"
     },
     {
-     "after": "36 champions locked behind in-game conditions",
+     "after": "32 champions locked behind in-game conditions",
      "before": "—",
      "dir": "info",
      "what": "Unlockable Champions mechanic returns"
@@ -172,7 +172,7 @@
     }
    ],
    "label": "19.1 launch (1 Dec 2026) — Set 19 release",
-   "note": "Set 19 launched with 19.1: 94 champions, 36 unlockable, 7-cost units, music-band traits and reworked core items. The launch notes are system changes rather than per-unit numbers — read the full notes on the Patches page."
+   "note": "Set 19 launched with 19.1: 94 champions, 32 unlockable, 7-cost units, music-band traits and reworked core items. The launch notes are system changes rather than per-unit numbers — read the full notes on the Patches page."
   },
   "19.1b": {
    "changes": [
@@ -492,7 +492,7 @@
   "patchDiffs": "Riot's official TFT patch 19.1 notes (mid-patch balance changes + LARGE CHANGES augments/items) — only changes with a stated before/after number are listed with numbers.",
   "questsCollab": "Riot's official TFT patch 19.1 notes (SYSTEM CHANGES) and the Set 19 release overview.",
   "shopOdds": "Set 19 shop odds / pool size / XP table (tftflow.com Set 19 tables); XP 7 to 8 is 60 in 19.1 per Riot's 19.1 notes (56 -> 60).",
-  "unlocks": "tft.ninja Set 19 units page (game files, patch 19.1, build 19.1.0.6056524, 1 Dec 2026) — conditions in Riot's words; level requirements where the source states one.",
+  "unlocks": "tft.ninja Set 19 units page (game files, patch 19.1, build 19.1.0.6056524, 1 Dec 2026) — conditions in Riot's words; level requirements where the source states one. Audited 5 Dec 2026 against Riot's patch 19.1 notes (which state the unlockable mechanic but do not name champions) and the official Set 19 count of 32 locked champions: 4 game-file entries whose conditions gave no number (Nasus, Renata Glasc, Galio, Syndra) are not locked in the live game and were removed.",
   "beginner": "Set 19 catalog counts (94 champions, 47 traits, 82 items, 216 augments by tier) from the site's own data file; game rules (shop, stars, carousel, streaks) are the standard TFT rules.",
   "positioning": "Board geometry (4 rows x 7 columns, frontline top / backline bottom) as rendered by the site's own hex boards; positioning principles are general TFT play, not set-specific claims."
  },
@@ -514,18 +514,6 @@
    "name": "Lulu"
   },
   {
-   "condition": "Equip the required number of items to a Classical champion.",
-   "level": null,
-   "name": "Nasus",
-   "numberNotStated": true
-  },
-  {
-   "condition": "Equip the required number of items to a Classical or Choreographer champion.",
-   "level": null,
-   "name": "Renata Glasc",
-   "numberNotStated": true
-  },
-  {
    "condition": "2 items on a Classical, Renegade, or Trickshot champion.",
    "level": null,
    "name": "Samira"
@@ -544,18 +532,6 @@
    "condition": "3 unique K/DA or Renegade champions.",
    "level": null,
    "name": "Evelynn"
-  },
-  {
-   "condition": "Have the required number of Bodyguard, Juggernaut, or Frontman traits active.",
-   "level": 7,
-   "name": "Galio",
-   "numberNotStated": true
-  },
-  {
-   "condition": "Field the required number of unique star levels of Beach Pop or Choreographer.",
-   "level": null,
-   "name": "Syndra",
-   "numberNotStated": true
   },
   {
    "condition": "2-star Annie holding 1 item.",

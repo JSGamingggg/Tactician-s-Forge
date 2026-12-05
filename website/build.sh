@@ -232,7 +232,7 @@ g = os.path.join(stage, "data", "set19_guides.json")
 with open(g, encoding="utf-8") as fh:
     guides = json.load(fh)
 assert guides.get("set") == 19, "guides set != 19"
-assert len(guides.get("unlocks", [])) == 36, "guides unlocks != 36"
+assert len(guides.get("unlocks", [])) == 32, "guides unlocks != 32"
 for _gk in ("beginner", "positioning"):
     assert guides.get(_gk, {}).get("sections"), "guides %s missing sections" % _gk
     assert len(guides[_gk]["sections"]) >= 4, "guides %s too short" % _gk

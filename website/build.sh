@@ -1,0 +1,81 @@
+#!/bin/bash
+# TFT's Helper — site build.
+# Builds the static site into a staging directory, validates it, then swaps it
+# into the live Caddy directory ATOMICALLY. If any validation fails, the live
+# site is left untouched and the build exits non-zero.
+#
+# Layout on the VPS:
+#   /root/tft-website/   this script + site source (index.html, style.css,
+#                         app.js, auth.js, firebase-config.js, build.sh, poll.sh)
+#   /root/tft-repo/      git clone of https://github.com/JSGamingggg/Tactician-s-Forge
+#   /root/tft/           live site, served by Caddy at the root of
+#                         js-tft.co.uk and at https://77-216-194-130.nip.io/tft/
+#   /root/tft.new/       staging dir (removed after a successful swap)
+#   /root/tft.old/       previous live version (kept for one-step rollback)
+#
+# Data: only the CURRENT set's catalog is copied from the repo (old sets are
+# dropped when a new set releases, like the APK does). Right now that is
+# set19_pbe_catalog_preload.json — the filename still says "pbe" (repo asset
+# name) but the content is the live Set 19 data.
+#
+# Usage:  build.sh [REPO_DIR] [LIVE_DIR]
+# Defaults: REPO_DIR=/root/tft-repo  LIVE_DIR=/root/tft
+# Env: SRC_DIR (site source, default: dir this script lives in)
+#      LOG (default: $SRC_DIR/update.log)
+set -euo pipefail
+
+SRC_DIR="${SRC_DIR:-$(cd "$(dirname "$0")" && pwd)}"
+REPO_DIR="${1:-/root/tft-repo}"
+LIVE_DIR="${2:-/root/tft}"
+STAGE="${LIVE_DIR}.new"
+OLD="${LIVE_DIR}.old"
+LOG="${LOG:-$SRC_DIR/update.log}"
+
+log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [build] $*" | tee -a "$LOG"; }
+fail() { log "FAIL: $*"; exit 1; }
+
+log "starting (repo=$REPO_DIR live=$LIVE_DIR)"
+[ -d "$REPO_DIR/app/src/main/assets" ] || fail "repo assets missing at $REPO_DIR/app/src/main/assets"
+for f in index.html style.css app.js auth.js firebase-config.js icon-192.png icon-512.png apple-touch-icon.png favicon.ico; do
+  [ -s "$SRC_DIR/$f" ] || fail "site source missing/empty: $SRC_DIR/$f"
+done
+
+rm -rf "$STAGE"
+mkdir -p "$STAGE/data"
+
+cp "$SRC_DIR/index.html" "$SRC_DIR/style.css" "$SRC_DIR/app.js" "$SRC_DIR/auth.js" "$SRC_DIR/firebase-config.js" \
+   "$SRC_DIR/icon-192.png" "$SRC_DIR/icon-512.png" "$SRC_DIR/apple-touch-icon.png" "$SRC_DIR/favicon.ico" "$STAGE/"
+cp "$REPO_DIR/app/src/main/assets/set19_pbe_catalog_preload.json" "$STAGE/data/"
+
+# --- validation (any failure aborts before the live dir is touched) ---
+if python3 - "$STAGE" <<'PYEOF'
+import json, sys, os
+stage = sys.argv[1]
+p = os.path.join(stage, "data", "set19_pbe_catalog_preload.json")
+with open(p, encoding="utf-8") as fh:
+    d19 = json.load(fh)
+assert d19, "set19 parsed to an empty value"
+assert len(d19.get("championDetails", {})) >= 50, "set19 champions suspiciously few"
+assert len(d19.get("items", [])) >= 50, "set19 items suspiciously few"
+assert len(d19.get("augments", [])) >= 50, "set19 augments suspiciously few"
+print("data OK: %d champions, %d items, %d augments" % (
+    len(d19["championDetails"]), len(d19["items"]), len(d19["augments"])))
+PYEOF
+then
+  log "data validation OK"
+else
+  fail "data validation failed"
+fi
+
+if command -v node >/dev/null 2>&1; then
+  node --check "$STAGE/app.js" || fail "app.js syntax check failed"
+  node --check "$STAGE/auth.js" || fail "auth.js syntax check failed"
+  node --check "$STAGE/firebase-config.js" || fail "firebase-config.js syntax check failed"
+  log "js syntax OK"
+fi
+
+# --- atomic swap ---
+rm -rf "$OLD"
+[ -d "$LIVE_DIR" ] && mv "$LIVE_DIR" "$OLD"
+mv "$STAGE" "$LIVE_DIR"
+log "deployed OK (previous version kept at $OLD)"

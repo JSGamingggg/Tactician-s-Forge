@@ -186,5 +186,51 @@ service cloud.firestore {
 
       allow delete: if isOwner(userId) && isValidId(prefId);
     }
+
+    // --- Shared catalog ping (TFT's Helper shared source of truth) ---
+    // One document: sharedCatalog/set19. The website (signed-out visitors
+    // included) and the Android app hold a live listener on it, so a new
+    // comps/catalog version reaches open clients in seconds; the deploy
+    // pipeline (website/publish_catalog_ping.py) writes it the moment a
+    // build deploys, and both clients also poll
+    // data/catalog_version.json every 60s as a fallback.
+    //
+    // Writes are UNAUTHENTICATED on purpose — the publisher is a server
+    // pipeline with no user login — but strictly validated: exact field
+    // set, version an int in range and always increasing, both SHAs
+    // ^[0-9a-f]{64}$, counts in range, exact compsUrl. The document is
+    // only a *signal*: both clients re-fetch the real data over HTTPS
+    // from js-tft.co.uk and verify its SHA-256 before applying it, so a
+    // forged ping can at most trigger one extra re-fetch, never inject
+    // data. Favorites / tracked players / preferences below stay
+    // owner-only — this block changes nothing about them.
+    //
+    // DEPLOY: paste this whole file into the Firebase console
+    // (Firestore -> Rules) and Publish. Until then the push returns 403
+    // and both clients run on the 60s fallback poll.
+    function isValidCatalogPing(data) {
+      return data.keys().hasOnly([
+               'version', 'updatedAt', 'compsSha256', 'liveCount', 'pbeCount',
+               'gamesTotal', 'patchNotesSha256', 'catalogSha256', 'compsUrl'
+             ]) &&
+             data.version is int && data.version >= 1 && data.version <= 1000000 &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time + duration.value(5, 'm') &&
+             data.compsSha256 is string && data.compsSha256.matches('^[0-9a-f]{64}$') &&
+             data.liveCount is int && data.liveCount >= 0 && data.liveCount <= 500 &&
+             data.pbeCount is int && data.pbeCount >= 0 && data.pbeCount <= 500 &&
+             data.gamesTotal is int && data.gamesTotal >= 0 &&
+             data.patchNotesSha256 is string && data.patchNotesSha256.matches('^[0-9a-f]{64}$') &&
+             data.catalogSha256 is string && data.catalogSha256.matches('^[0-9a-f]{64}$') &&
+             data.compsUrl == 'https://js-tft.co.uk/data/set19_comps.json';
+    }
+
+    match /sharedCatalog/set19 {
+      allow get: if true;
+      allow create: if isValidCatalogPing(incoming());
+      allow update: if isValidCatalogPing(incoming()) &&
+                       incoming().version > existing().version;
+      allow delete: if false;
+    }
   }
 }

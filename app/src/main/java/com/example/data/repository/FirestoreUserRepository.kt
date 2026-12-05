@@ -47,6 +47,26 @@ class FirestoreUserRepository(
     private fun sanitizeDocId(raw: String): String =
         raw.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128).ifBlank { "item_${System.currentTimeMillis()}" }
 
+    /**
+     * Live listener for the shared-catalog ping (5 Dec 2026): the website
+     * pipeline publishes each new comps/catalog version to the public
+     * document sharedCatalog/set19, and this Flow emits its version
+     * number whenever it changes. No sign-in needed — the doc is
+     * public-read by firestore.rules, and the document carries only a
+     * version number + SHA-256 hashes, never user data. Emits null when
+     * the document is absent or the listener errors (e.g. rules not yet
+     * published); callers fall back to the 2-minute foreground loop and
+     * the 15-minute PatchMonitorWorker in that case.
+     */
+    fun observeSharedCatalogVersion(): Flow<Int?> = flow {
+        emitAll(
+            db.collection("sharedCatalog").document("set19")
+                .snapshots()
+                .map { snap -> snap.getLong("version")?.toInt()?.takeIf { it > 0 } }
+                .catch { emit(null) }
+        )
+    }
+
     fun observeFavorites(userId: String): Flow<List<FavoriteCompDoc>> = flow {
         check(userId.isNotBlank() && auth.currentUser?.uid == userId) {
             "Refusing unauthenticated Firestore query."

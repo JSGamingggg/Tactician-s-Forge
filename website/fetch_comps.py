@@ -599,6 +599,31 @@ def cluster_comp(cat, cid, obj, stats, env):
         "levelGuide": stages,
     }, count
 
+def norm_comp_key(title, units):
+    """App parity: MetaTftCompsScraper.normalizeCompKey — sorted normalized
+    unit names joined with '|', falling back to the normalized title."""
+    sig = "|".join(sorted(norm(u) for u in units if norm(u)))
+    return sig or norm(title)
+
+
+def select_clusters(pairs, min_games):
+    """App parity: MetaTftCompsScraper min-credible-games filter + dedupe.
+    Clusters with >= min_games games are "credible"; if fewer than 4 are
+    credible the app keeps ALL raw clusters instead of dropping to near
+    empty. The survivors are deduped by normalizeCompKey(title, units) —
+    the same board under two cluster ids counts once, on both sides."""
+    credible = [(c, n) for c, n in pairs if n >= min_games]
+    chosen = credible if len(credible) >= 4 else pairs
+    seen, out = set(), []
+    for comp, _ in chosen:
+        key = norm_comp_key(comp["title"], comp["coreUnits"])
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(comp)
+    return out
+
+
 # ---------------------------------------------------------------- merge
 
 def jaccard(a, b):
@@ -865,9 +890,51 @@ def build_icon_resolvers(d19):
 
 # ---------------------------------------------------------------- main
 
+def catalog_path(site_dir):
+    """Single catalog source of truth: the app's repo asset
+    (app/src/main/assets/set19_pbe_catalog_preload.json) — the exact file
+    build.sh serves to the site. The website/data copy is only the
+    fallback when no repo checkout is present. If both exist and their
+    champion/item/augment NAME sets differ, fail loudly: the two sides
+    must never resolve names from different catalogs."""
+    cands = []
+    repo_dir = os.environ.get("TFT_REPO_DIR") or os.environ.get("REPO_DIR")
+    if repo_dir:
+        cands.append(os.path.join(repo_dir, "app", "src", "main", "assets",
+                                  "set19_pbe_catalog_preload.json"))
+    cands.append("/root/tft-repo/app/src/main/assets/set19_pbe_catalog_preload.json")
+    cands.append(os.path.join(os.path.dirname(os.path.abspath(site_dir)), "app",
+                              "src", "main", "assets", "set19_pbe_catalog_preload.json"))
+    local = os.path.join(site_dir, "data", "set19_pbe_catalog_preload.json")
+    cands.append(local)
+    for p in cands:
+        if os.path.isfile(p):
+            if p != local and os.path.isfile(local):
+                try:
+                    with open(p, encoding="utf-8") as fh:
+                        a = json.load(fh)
+                    with open(local, encoding="utf-8") as fh:
+                        b = json.load(fh)
+                    for key, names in (
+                            ("championDetails", lambda d: set(d.get("championDetails", {}))),
+                            ("items", lambda d: {i["name"] for i in d.get("items", [])}),
+                            ("augments", lambda d: {i["name"] for i in d.get("augments", [])})):
+                        if names(a) != names(b):
+                            raise SystemExit(
+                                "catalog mismatch: %s names differ between %s and %s "
+                                "(%d vs %d) — sync the repo asset and the website copy"
+                                % (key, p, local, len(names(a)), len(names(b))))
+                except SystemExit:
+                    raise
+                except Exception as e:
+                    print("[fetch_comps] catalog cross-check skipped (%s)" % e)
+            return p
+    return local
+
+
 def main():
     site_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.abspath(__file__))
-    d19_path = os.path.join(site_dir, "data", "set19_pbe_catalog_preload.json")
+    d19_path = catalog_path(site_dir)
     out_path = os.path.join(site_dir, "data", "set19_comps.json")
     with open(d19_path, encoding="utf-8") as fh:
         d19 = json.load(fh)
@@ -903,16 +970,18 @@ def main():
     clusters_live = []
     for cid, obj in cluster_dict(live_data).items():
         comp, count = cluster_comp(cat, cid, obj, live_stats_map, "live")
-        if comp and count >= 15:
-            clusters_live.append(comp)
-    log("  %d LIVE clusters built (min 15 games)" % len(clusters_live))
+        if comp:
+            clusters_live.append((comp, count))
+    clusters_live = select_clusters(clusters_live, 15)
+    log("  %d LIVE clusters built (min 15 games, app fallback + dedupe)" % len(clusters_live))
 
     clusters_pbe = []
     for cid, obj in cluster_dict(pbe_data).items():
         comp, count = cluster_comp(cat, cid, obj, pbe_stats_map, "pbe")
-        if comp and count >= 5:
-            clusters_pbe.append(comp)
-    log("  %d PBE clusters built (min 5 games)" % len(clusters_pbe))
+        if comp:
+            clusters_pbe.append((comp, count))
+    clusters_pbe = select_clusters(clusters_pbe, 5)
+    log("  %d PBE clusters built (min 5 games, app fallback + dedupe)" % len(clusters_pbe))
 
     live = merge_live(guides, clusters_live)
     pbe = sorted(clusters_pbe,

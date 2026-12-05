@@ -30,6 +30,7 @@ import com.example.data.repository.LocalPreferencesStore
 import com.example.data.repository.MetaCacheUpdates
 import com.example.data.repository.MetaRepository
 import com.example.data.repository.OfflineMetaBundle
+import com.example.data.repository.SharedCatalogSync
 import com.example.notifications.MetaUpdateNotifier
 import com.example.notifications.PatchMonitorWorker
 import com.example.prefetch.MetaPrefetchScheduler
@@ -54,6 +55,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -92,6 +94,7 @@ class MainViewModel(
 
     private var activeSyncJob: Job? = null
     private var foregroundLiveSyncJob: Job? = null
+    private var sharedCatalogJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var envPersistJob: Job? = null
     private var hasUserExplicitlySelectedEnv = false
@@ -349,6 +352,7 @@ class MainViewModel(
             }
         }
         observeBackgroundCacheUpdates()
+        startSharedCatalogListener()
         viewModelScope.launch {
             val loaded = metaRepository.loadOfflineBundleAsync()
             if (_metaBundle.value === initialBundle && loaded != initialBundle) {
@@ -399,6 +403,7 @@ class MainViewModel(
                 }
             }
             startForegroundLiveAutoSyncLoop()
+            startSharedCatalogListener()
             registerConnectivityRecoveryCallback()
         }
     }
@@ -406,6 +411,8 @@ class MainViewModel(
     fun onAppPaused() {
         foregroundLiveSyncJob?.cancel()
         foregroundLiveSyncJob = null
+        sharedCatalogJob?.cancel()
+        sharedCatalogJob = null
         unregisterConnectivityRecoveryCallback()
     }
 
@@ -501,6 +508,38 @@ class MainViewModel(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Shared-catalog live listener (5 Dec 2026): when the website pipeline
+     * publishes a new comps/catalog version to Firestore
+     * sharedCatalog/set19, refresh immediately instead of waiting for the
+     * 2-minute foreground loop or the 15-minute PatchMonitorWorker. The
+     * refresh itself downloads the shared file (same file the website
+     * serves) via MetaRepository, so the app and the website always show
+     * the same comps. If the listener errors or the document is absent
+     * (rules not yet published), the Flow completes and the 2-minute loop
+     * + worker stay as the fallback; the listener restarts on resume.
+     * No sign-in needed — the document is public-read.
+     */
+    private fun startSharedCatalogListener() {
+        val ctx = appContext ?: return
+        if (!autoSyncOnInit) return
+        if (sharedCatalogJob?.isActive == true) return
+        sharedCatalogJob = viewModelScope.launch {
+            firestoreRepo.observeSharedCatalogVersion()
+                .distinctUntilChanged()
+                .collect { version ->
+                    if (version != null && SharedCatalogSync.isNewerVersion(ctx, version)) {
+                        refreshPatchVersions(
+                            notifyIfUpdated = true,
+                            onlyNotifyOnChanges = true,
+                            triggerPushAlerts = false,
+                            forceReplaceComps = true
+                        )
+                    }
+                }
         }
     }
 

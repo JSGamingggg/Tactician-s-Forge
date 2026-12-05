@@ -55,8 +55,15 @@ h2.teal{color:var(--teal)}
 .sub{color:var(--muted); font-size:13px; margin-bottom:10px}
 section{margin-bottom:6px}
 
-/* Cards */
-.card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:14px; margin-bottom:12px}
+/* Cards — display:block: several cards are <a> or <button> elements, and an
+   inline card lets its block children (h3 / p.meta) escape the card's box,
+   which is what clipped the Guides hub text at the left edge on phones. */
+.card{display:block; background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:14px; margin-bottom:12px; min-width:0; text-align:left; width:100%}
+/* Guide hub grid: a real single-column grid on phones (it was only defined
+   at min-width:900px, so on phones the hub was an unstyled div of inline
+   cards). Two columns from 900px up. */
+.meta-grid{display:grid; grid-template-columns:1fr; gap:10px; align-items:start}
+.meta-grid .card{margin-bottom:0}
 .card.gold-border{border-color:rgba(242,176,30,.55)}
 .card.teal-border{border-color:rgba(45,212,191,.5)}
 .card h3{font-size:16px}
@@ -203,6 +210,11 @@ button.unit{padding:0; text-align:left; width:100%}
 .empty{color:var(--muted); text-align:center; padding:28px 10px}
 .loading{color:var(--muted); text-align:center; padding:40px 10px}
 .toast{position:fixed; left:50%; bottom:calc(var(--nav-h) + 16px); transform:translateX(-50%); background:var(--card2); border:1px solid var(--teal); color:var(--text); padding:10px 16px; border-radius:999px; z-index:80; font-size:14px; box-shadow:0 6px 24px rgba(0,0,0,.5); max-width:92vw; text-align:center}
+/* Live-sync banner: a catalog change (champion/item/augment data) needs a
+   reload, because the new icons only ship with the build that published
+   it. Stays until tapped — unlike the toast, it never auto-dismisses. */
+.catalog-banner{position:fixed; left:50%; bottom:calc(var(--nav-h) + 16px); transform:translateX(-50%); background:var(--card2); border:1px solid var(--gold, #f2b01e); color:var(--text); padding:10px 14px; border-radius:12px; z-index:81; font-size:14px; box-shadow:0 6px 24px rgba(0,0,0,.5); max-width:92vw; text-align:center}
+.catalog-banner button{margin-left:8px; background:var(--gold, #f2b01e); color:#111; border:0; border-radius:999px; padding:6px 14px; font-weight:700; cursor:pointer}
 /* ---------- Homepage: logo banner + split screen ----------
    Two full-height halves (BROWSE / COMPOSITIONS), each a big clickable
    button over self-hosted League of Legends splash art. Hover lifts the

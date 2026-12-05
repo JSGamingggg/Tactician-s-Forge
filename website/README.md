@@ -98,25 +98,30 @@ Android app uses, merged the same way the app does
 - `build.sh` re-fetches comps on every build and falls back to the
   committed `data/set19_comps.json` if the APIs are unreachable, so a
   failed fetch never breaks a deploy.
-- **Comps refresh automatically, hourly.** `build.sh` only runs when the
-  site rebuilds, and the poller only rebuilds on a repo push — so a new
-  comp could sit in the feeds for days. `refresh_comps.sh` (cron
-  `0 * * * *`, root's crontab) re-fetches the comps every hour and rebuilds
-  ONLY when the data actually changed (a comp added, a comp removed, stats
-  moved); it takes the same `flock` as `poll.sh` so it never races a
-  poller build (it *waits* up to 5 min for the lock — the 5-min poller tick
-  at :00 collides with the hourly run almost every hour, and a non-blocking
-  lock made the 14:00 run on 5 Dec skip outright). A failed fetch changes nothing; a failed build restores
-  the previous comps file so the next hour retries. Favorites pointing at
-  a deleted comp keep being skipped gracefully (the site never breaks on
-  stale favorites). `fetch_comps.py` writes the file idempotently: if the
-  fetched comps are identical to the file on disk it keeps the old file
-  (its `updatedAt` then means "last real change") instead of stamping a
-  fresh timestamp that would force a rebuild every hour. Note the live
-  stats (avg placement, top-4 rate) move within minutes while games are
-  being played, so during active hours the hourly run usually does find
-  a change and rebuilds — that is the data actually changing, and each
-  rebuild is ~80s.
+- **Comps refresh automatically, every 5 minutes — and open pages update
+  themselves.** `build.sh` only runs when the site rebuilds, and the
+  poller only rebuilds on a repo push — so a new comp could sit in the
+  feeds for days. `refresh_comps.sh` (cron `*/5 * * * *`, root's crontab)
+  re-fetches the comps every 5 minutes and rebuilds ONLY when the data
+  actually changed (a comp added, a comp removed, stats moved); it takes
+  the same `flock` as `poll.sh` so it never races a poller build (it
+  *waits* up to 5 min for the lock). A failed fetch changes nothing; a
+  failed build restores the previous comps file so the next run retries.
+  Favorites pointing at a deleted comp keep being skipped gracefully (the
+  site never breaks on stale favorites). `fetch_comps.py` writes the file
+  idempotently: if the fetched comps are identical to the file on disk it
+  keeps the old file (its `updatedAt` then means "last real change")
+  instead of stamping a fresh timestamp that would force a rebuild every
+  5 minutes. Note the live stats (avg placement, top-4 rate) move within
+  minutes while games are being played, so during active hours the 5-min
+  run usually does find a change and rebuilds — that is the data actually
+  changing, and each rebuild is ~80s. **Instant propagation:** when a
+  rebuild deploys new data, `build.sh` runs `publish_catalog_ping.py`,
+  which bumps `data/catalog_version.json` and pushes the new version to
+  Firestore `sharedCatalog/set19`; open website pages hear it in seconds
+  via a live listener (see "Shared source of truth + instant updates"
+  below) and re-render with no reload. Pages that missed the push poll
+  `data/catalog_version.json` every 60s.
 - **A stat cluster merged into a guide does not also list standalone**
   (same as the app's merger): when a cluster's stats are consumed by a
   matching guide, only the guide is listed, with the cluster's (better)
@@ -137,6 +142,63 @@ Android app uses, merged the same way the app does
   re-fetches the lookups on every build. The comp detail page has the
   same "Code" button as the app — it copies the code and shows the app's
   confirmation ("Copied LIVE (TFTSet19) code • 9 units • Paste in TFT").
+
+## Shared source of truth + instant updates (5 Dec 2026)
+
+The website and the Android app used to build their comp data
+independently — same feeds, same merge rules, but fetched at different
+times with slightly different rules — and they drifted (website 64 LIVE
+vs the app's 68 on 5 Dec; the website had no cluster dedupe and a hard
+min-games cut, the app dedupes identical boards and falls back to all
+clusters when fewer than 4 are credible). The measured divergence on
+5 Dec ~15:46: the feeds return 63 LIVE + 63 PBE clusters, of which 6 per
+side are the same board under two cluster ids — the app counted 57, the
+website counted 63. The feeds themselves also move every few minutes
+(clusters merge and expire; LIVE went 64 → 61 in nine minutes), so two
+independent fetchers can never agree for long.
+
+Now there is ONE pipeline and ONE file:
+
+- **Single producer:** `fetch_comps.py` (with the app's exact rules —
+  min 15 games LIVE / 5 PBE with the <4 credible fallback, dedupe by
+  normalized title+units, same tier fallbacks, same guide/cluster match
+  scores) builds `data/set19_comps.json`. The catalog it resolves names
+  from is the app's repo asset
+  (`app/src/main/assets/set19_pbe_catalog_preload.json`, the same file
+  `build.sh` serves); `website/data/` holds only the fallback copy, and
+  the fetch fails loudly if the two copies' name sets ever differ.
+- **The app consumes the same file:** `SharedCatalogSync.kt` downloads
+  `https://js-tft.co.uk/data/set19_comps.json`, verifies its SHA-256, and
+  `MetaRepository.refreshAndPersistMeta()` uses it as the incoming comps
+  (skipping the per-source scrapers that run). Any failure falls back to
+  the app's own merger + offline cache exactly as before. **Needs an APK
+  rebuild in Android Studio** — the code is in the repo, it is not live
+  in the installed app until Jordon rebuilds + installs it.
+- **Instant propagation:** `publish_catalog_ping.py` (run by `build.sh`
+  after every deploy; retried at the top of every `refresh_comps.sh`
+  run) bumps `data/catalog_version.json` and pushes the version to
+  Firestore `sharedCatalog/set19`. The website (`app.js` live sync) and
+  the app (`MainViewModel` listener) hold live listeners on that
+  document; a new version re-fetches the data, verifies its SHA-256, and
+  re-renders with no reload. Both also poll `data/catalog_version.json`
+  every 60s (website) / on the existing 2-min foreground loop + 15-min
+  background worker (app) as fallback. A catalog change (champion/item/
+  augment data — icons ship with the build) shows a reload banner on the
+  website instead of applying silently. Detection latency is the 5-min
+  refresh tick; propagation to open clients is seconds via Firestore,
+  ≤60s via polling.
+- **Firestore rules:** `firestore.rules` (repo root) gains a
+  `sharedCatalog/set19` block — public read, unauthenticated but
+  strictly-validated writes (exact field set, increasing version int,
+  SHA-256 format, counts in range, exact comps URL). The document is only
+  a *signal*; both clients verify the SHA-256 of the re-fetched file
+  before applying it, so a forged ping can at most trigger one extra
+  re-fetch. **The rules file in the repo is not live until pasted into
+  the Firebase console (Firestore → Rules → Publish).** Until then the
+  push returns 403 (logged, never fatal) and both surfaces run on the
+  60s fallback poll. Favorites / tracked players / preferences stay
+  owner-only — the new block changes nothing about them. `firebase-config.js`
+  is never touched.
 
 ## Patch notes
 

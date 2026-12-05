@@ -302,6 +302,8 @@ function route() {
   if (page === "favs") return renderFavs();
   if (page === "about") return renderAbout();
   if (page === "guides") return renderGuides();
+  if (page === "beginner") return renderBeginner();
+  if (page === "positioning") return renderPositioning();
   if (page === "unlocks") return renderUnlocks();
   if (page === "quests") return renderQuests();
   if (page === "collab") return renderCollab();
@@ -539,7 +541,7 @@ function renderHome() {
         <span class="home-half-text"><b>COMPOSITIONS</b><i>${liveN} live comps · ${pbeN} PBE comps</i><em>Find your next comp →</em></span>
       </a>
     </div>
-    <p class="home-foot">Unofficial companion — not endorsed by Riot Games. No ads · fast · works offline once installed. <a href="#/about">About this site</a> · <a href="#/contact">Contact us</a> · <a href="#/patches">Patches</a> · <a href="#/favs">My favorites</a><br><a href="#/guides">Guides</a> · <a href="#/unlocks">Unlocks</a> · <a href="#/tools">Roll calculator &amp; item builder</a> · <a href="#/player">Player lookup</a></p>
+    <p class="home-foot">Unofficial companion — not endorsed by Riot Games. No ads · fast · works offline once installed.</p>
   </section>`;
 }
 
@@ -554,7 +556,8 @@ function browseCats() {
   return [
     { id: "champs", label: "Champions", desc: "Every champion in the set, grouped by cost", count: d19Champs().length + " champions", banner: "assets/home/Jinx_0.jpg" },
     { id: "items", label: "Items", desc: "Combined items, components and artifacts", count: (D19.items || []).length + " items", banner: "assets/home/browse-items.jpg", strip: true },
-    { id: "augments", label: "Augments", desc: "Every augment in the set, by tier", count: (D19.augments || []).length + " augments", banner: "assets/home/browse-augments.jpg", strip: true }
+    { id: "augments", label: "Augments", desc: "Every augment in the set, by tier", count: (D19.augments || []).length + " augments", banner: "assets/home/browse-augments.jpg", strip: true },
+    { id: "guides", label: "Guides", desc: "Set 19 gameplay guides — beginner, econ, levelling, positioning", count: "9 guides", banner: "assets/home/Yone_0.jpg" }
   ];
 }
 function renderBrowse(cat) {
@@ -574,7 +577,7 @@ function renderBrowse(cat) {
     return;
   }
   view.innerHTML = `
-  <section class="browse-wrap ${cat ? "split" : "chooser"}">
+  <section class="browse-wrap ${cat ? "split" : "chooser"}${cats.length > 3 ? " four" : ""}">
     <div class="browse-nav" role="navigation" aria-label="Browse categories">
       <p><a href="#/">← Home</a></p>
       <h1 class="browse-title">Browse the set</h1>
@@ -598,9 +601,40 @@ function renderBrowseContent(cat) {
   if (cat === "champs") renderChamps19(pane);
   else if (cat === "items") renderItems19(pane, "items");
   else if (cat === "augments") renderItems19(pane, "augments");
+  else if (cat === "guides") renderGuides(pane);
   else { el.innerHTML = `<div class="empty">Unknown category.</div>`; return; }
   el.scrollTop = 0;
 }
+/* Guides inside the Browse pane: a hub card opens its guide in the right
+   pane (same two-pane pattern as the other categories), and ← Guides goes
+   back to the hub. Full-page routes (#/unlocks etc.) still work as pages.
+   NOTE: #/player is NOT a pane guide — player lookup is owned by a separate
+   builder; the hub links to it as a normal page and nothing here touches
+   its data wiring. */
+const GUIDE_PANE_RENDERERS = {
+  beginner: renderBeginner, econ: renderEcon, leveling: renderLeveling,
+  positioning: renderPositioning, unlocks: renderUnlocks, quests: renderQuests,
+  collab: renderCollab, tools: renderTools
+};
+function renderGuideInPane(name) {
+  const pane = $("#browsePane");
+  const fn = GUIDE_PANE_RENDERERS[name];
+  if (!pane || !fn) return;
+  fn(pane);
+  const bc = $("#browseContent");
+  if (bc) bc.scrollTop = 0;
+}
+document.addEventListener("click", e => {
+  const b = e.target && e.target.closest ? e.target.closest("[data-guide]") : null;
+  if (!b || !$("#browsePane")) return;
+  e.preventDefault();
+  renderGuideInPane(b.dataset.guide);
+});
+document.addEventListener("click", e => {
+  const b = e.target && e.target.closest ? e.target.closest("[data-guide-back]") : null;
+  if (!b || !$("#browsePane")) return;
+  renderGuides($("#browsePane"));
+});
 /* Category buttons are toggles: clicking the category that is already open
    closes it back to the chooser; clicking it again re-opens it. Desktop
    and mobile alike. */
@@ -1232,6 +1266,7 @@ function renderContact() {
     <p><a href="#/">← Home</a></p>
     <h1>Contact us</h1>
     <p class="sub">Questions, feedback, or a comp you want featured — send it straight to Jordon.</p>
+    <p><a href="#/about">About this site</a> — what TFT's Helper is, where its data comes from, and the Riot disclaimer.</p>
     <div class="card contact-card">
       <form id="contactForm" class="contact-form">
         <label>Your name
@@ -1244,7 +1279,7 @@ function renderContact() {
         <p class="muted small">This opens your email app with the message pre-filled — nothing is sent until you press send there. Replies come from Jordon.</p>
       </form>
       <div class="donate-block">
-        <p>Enjoying Tactician's Forge? If you'd like to support Jordon and help keep the site running, you can donate — you choose the amount.</p>
+        <p>Enjoying Tactician's Forge? If you'd like to support Jordon, you can leave a tip — you choose the amount. Donations are voluntary and unlock nothing: everything on the site stays free, and no Riot content is ever for sale.</p>
         <a class="btn gold" href="https://buymeacoffee.com/jsgamingg" target="_blank" rel="noopener">☕ Donate to Jordon — Buy Me a Coffee</a>
       </div>
     </div>
@@ -1298,7 +1333,7 @@ function renderAbout() {
     <div class="card">
       <h3>TFT's Helper — web v2</h3>
       <p class="meta">Unofficial Teamfight Tactics companion. Built from Jordon's Tactician's Forge app data.</p>
-      <p class="kv" style="margin-top:10px">TFT's Helper isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+      <p class="kv" style="margin-top:10px">TFT's Helper isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. TFT's Helper was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games.</p>
       <p class="kv" style="margin-top:10px">Read-only reference companion: zero memory reading, zero game hooks, zero screen scraping, zero input automation.</p>
     </div>
     <h2>Data sources</h2>
@@ -1331,33 +1366,72 @@ function renderAbout() {
 function guidesMissing() {
   return `<div class="empty">Guide data has not loaded yet — check back after the next site build.</div>`;
 }
-function renderGuides() {
-  $("#view").innerHTML = `
+function guideBackHtml(inPane) {
+  return inPane ? `<button type="button" class="browse-back" data-guide-back>← Guides</button>`
+    : `${guideBackHtml(inPane)}`;
+}
+/* Text guides (beginner / positioning) are data-driven: sections live in
+   data/set19_guides.json, grounded in the site's own catalog counts. */
+function renderTextGuide(root, key, title, sub) {
+  const inPane = !!root;
+  const view = root || $("#view");
+  if (!GUIDES || !GUIDES[key]) { view.innerHTML = guidesMissing(); return; }
+  const g = GUIDES[key];
+  view.innerHTML = `
   <section>
-    <p><a href="#/">← Home</a></p>
+    ${guideBackHtml(inPane)}
+    <h1>${esc(title)}</h1>
+    <p class="sub">${esc(sub)}</p>
+    <p class="kv">${esc(g.intro)}</p>
+    ${g.sections.map(s => `<h2>${esc(s.h)}</h2><p class="kv">${esc(s.body)}</p>`).join("")}
+    <h2>Keep going</h2>
+    <div class="tag-row">${(g.next || []).map(n => `<a class="pill" href="${esc(n)}">${esc(n.replace("#/", ""))}</a>`).join("")}</div>
+    <p class="muted small" style="margin-top:10px">Source: ${esc((GUIDES.sources || {})[key] || "")}</p>
+  </section>`;
+}
+function renderBeginner(root) { renderTextGuide(root, "beginner", "Beginner guide — Set 19: Prismatic Tour", "Set 19 · New to TFT? Start here."); }
+function renderPositioning(root) { renderTextGuide(root, "positioning", "Positioning guide", "Set 19 · Where to stand your units — and why."); }
+/* The Guides hub. "pane" cards open inside the Browse right pane; the two
+   "href" cards (patches, player) are normal pages — player lookup is owned
+   by a separate builder and is linked, never re-rendered, from here. */
+const GUIDE_HUB_CARDS = [
+  { id: "beginner", icon: "🔰", title: "Beginner guide", desc: "New to TFT? How a game works, champions, traits, items and augments — Set 19 only.", pane: true, route: "#/beginner" },
+  { id: "econ", icon: "💰", title: "Econ & streaks", desc: "Interest breakpoints, streak gold, base income, and carousel priority — the economy rules in one place.", pane: true, route: "#/econ" },
+  { id: "leveling", icon: "📈", title: "Levelling guide", desc: "Fast 8, Fast 9, Standard and reroll — when to level, what each level costs, and the shop odds at every level.", pane: true, route: "#/leveling" },
+  { id: "positioning", icon: "🧭", title: "Positioning guide", desc: "Frontline and backline, protecting the carry, corners, and when to spread or clump.", pane: true, route: "#/positioning" },
+  { id: "unlocks", icon: "🔓", title: "Unlocks guide", desc: "All 36 unlockable champions — the exact unlock condition and level requirement for each, in Riot's words.", pane: true, route: "#/unlocks" },
+  { id: "quests", icon: "✦", title: "Prismatic Quests", desc: "The five traits whose Prismatic breakpoint only opens through a Prismatic quest augment.", pane: true, route: "#/quests" },
+  { id: "collab", icon: "🎵", title: "Collab explainer", desc: "The trait that lands on a different set of champions every game — what it does and how it ties to Sona.", pane: true, route: "#/collab" },
+  { id: "tools", icon: "🎲", title: "Roll calculator & item builder", desc: "Your odds of hitting a unit for the gold you have, what two components build, and what to build with what you have.", pane: true, route: "#/tools" },
+  { id: "patches", icon: "🩹", title: "Patch diffs & movers", desc: "What changed in 19.1 with before → after numbers, which comps rose and fell, and LIVE vs PBE.", pane: false, href: "#/patches" },
+  { id: "player", icon: "🔍", title: "Player lookup", desc: "Search a Riot ID for rank, recent placements and comps played — needs a Riot API key (see the page).", pane: false, href: "#/player" }
+];
+function renderGuides(root) {
+  const inPane = !!root;
+  const view = root || $("#view");
+  view.innerHTML = `
+  <section>
+    ${inPane ? "" : `<p><a href="#/">← Home</a></p>`}
     <h1>Guides — Set 19: Prismatic Tour</h1>
     <p class="sub">The Set 19 questions players actually search for, answered from Riot's own notes and the published Set 19 tables. No ads, no invented numbers.</p>
     <div class="meta-grid">
-      <a class="card" href="#/unlocks"><h3>🔓 Unlocks guide</h3><p class="meta">All 36 unlockable champions — the exact unlock condition and level requirement for each, in Riot's words.</p></a>
-      <a class="card" href="#/quests"><h3>✦ Prismatic Quests</h3><p class="meta">The five traits whose Prismatic breakpoint only opens through a Prismatic quest augment.</p></a>
-      <a class="card" href="#/collab"><h3>🎵 Collab explainer</h3><p class="meta">The trait that lands on a different set of champions every game — what it does and how it ties to Sona.</p></a>
-      <a class="card" href="#/leveling"><h3>📈 Levelling guide</h3><p class="meta">Fast 8, Fast 9, Standard and reroll — when to level, what each level costs, and the shop odds at every level.</p></a>
-      <a class="card" href="#/econ"><h3>💰 Econ &amp; streaks</h3><p class="meta">Interest breakpoints, streak gold, base income, and carousel priority — the economy rules in one place.</p></a>
-      <a class="card" href="#/tools"><h3>🎲 Roll calculator &amp; item builder</h3><p class="meta">Your odds of hitting a unit for the gold you have, what two components build, and what to build with what you have.</p></a>
-      <a class="card" href="#/patches"><h3>🩹 Patch diffs &amp; movers</h3><p class="meta">What changed in 19.1 with before → after numbers, which comps rose and fell, and LIVE vs PBE.</p></a>
-      <a class="card" href="#/player"><h3>🔍 Player lookup</h3><p class="meta">Search a Riot ID for rank, recent placements and comps played — needs a Riot API key (see the page).</p></a>
+      ${GUIDE_HUB_CARDS.map(c => c.pane && inPane
+        ? `<button type="button" class="card" data-guide="${c.id}"><h3>${c.icon} ${esc(c.title)}</h3><p class="meta">${esc(c.desc)}</p></button>`
+        : `<a class="card" href="${esc(c.pane ? c.route : c.href)}"><h3>${c.icon} ${esc(c.title)}</h3><p class="meta">${esc(c.desc)}</p></a>`).join("")}
     </div>
     <div class="notice">Augment tier list: deliberately not here. The Set 19 catalog carries no augment quality rating, so no S/A/B grades are shown — each comp page lists the augments that fit that comp, and the Augments browser shows every augment's full in-game text.</div>
   </section>`;
 }
 const unlockUI = { q: "", cost: "all" };
-function renderUnlocks() {
-  if (!GUIDES) { $("#view").innerHTML = guidesMissing(); return; }
+function renderUnlocks(root) {
+  const inPane = !!root;
+  const view = root || $("#view");
+  if (!GUIDES) { view.innerHTML = guidesMissing(); return; }
   const g = GUIDES;
   const costs = ["all", "1", "2", "3", "4", "5", "7"].filter(c => c === "all" || g.unlocks.some(u => String((champDetails19(u.name) || {}).cost) === c));
-  $("#view").innerHTML = `
+  view.innerHTML = `
   <section>
-    <p><a href="#/guides">← Guides</a></p>
+    ${guideBackHtml(inPane)}
     <h1>Unlocks guide — 36 unlockable champions</h1>
     <p class="sub">Set 19 · ${esc(g.setName)} · Conditions in Riot's words (tft.ninja, from the patch 19.1 game files). Level is shown only where the source states one.</p>
     <p class="kv" style="margin-bottom:12px">${esc(g.unlockRules)}</p>
@@ -1366,8 +1440,8 @@ function renderUnlocks() {
     <div id="unlockList"></div>
     <p class="muted small" style="margin-top:10px">Source: ${esc(g.sources.unlocks)}</p>
   </section>`;
-  $("#view").querySelector("#uq").addEventListener("input", e => { unlockUI.q = e.target.value; renderUnlockList(); });
-  $$("#view .chip[data-ucost]").forEach(b => b.addEventListener("click", () => { unlockUI.cost = b.dataset.ucost; renderUnlocks(); }));
+  view.querySelector("#uq").addEventListener("input", e => { unlockUI.q = e.target.value; renderUnlockList(); });
+  $$(".chip[data-ucost]", view).forEach(b => b.addEventListener("click", () => { unlockUI.cost = b.dataset.ucost; renderUnlocks(); }));
   renderUnlockList();
 }
 function renderUnlockList() {
@@ -1391,12 +1465,14 @@ function renderUnlockList() {
     }).join("")}`;
   }).join("");
 }
-function renderQuests() {
-  if (!GUIDES) { $("#view").innerHTML = guidesMissing(); return; }
+function renderQuests(root) {
+  const inPane = !!root;
+  const view = root || $("#view");
+  if (!GUIDES) { view.innerHTML = guidesMissing(); return; }
   const g = GUIDES;
-  $("#view").innerHTML = `
+  view.innerHTML = `
   <section>
-    <p><a href="#/guides">← Guides</a></p>
+    ${guideBackHtml(inPane)}
     <h1>Prismatic Trait Quests</h1>
     <p class="sub">Set 19 · ${esc(g.setName)}</p>
     <p class="kv">${esc(g.prismaticQuests.text)}</p>
@@ -1406,12 +1482,14 @@ function renderQuests() {
     <p class="muted small">Source: Riot's patch 19.1 notes (SYSTEM CHANGES — Prismatic Trait Quests).</p>
   </section>`;
 }
-function renderCollab() {
-  if (!GUIDES) { $("#view").innerHTML = guidesMissing(); return; }
+function renderCollab(root) {
+  const inPane = !!root;
+  const view = root || $("#view");
+  if (!GUIDES) { view.innerHTML = guidesMissing(); return; }
   const g = GUIDES;
-  $("#view").innerHTML = `
+  view.innerHTML = `
   <section>
-    <p><a href="#/guides">← Guides</a></p>
+    ${guideBackHtml(inPane)}
     <h1>Collab — the trait that changes every game</h1>
     <p class="sub">Set 19 · ${esc(g.setName)}</p>
     <p class="kv">${esc(g.collab.text)}</p>
@@ -1431,12 +1509,14 @@ function shopOddsTableHtml() {
   </tbody></table>
   <p class="muted small" style="margin-top:8px">${esc(g.shopOdds.note)} ${esc(g.shopOdds.poolNote)}</p>`;
 }
-function renderLeveling() {
-  if (!GUIDES) { $("#view").innerHTML = guidesMissing(); return; }
+function renderLeveling(root) {
+  const inPane = !!root;
+  const view = root || $("#view");
+  if (!GUIDES) { view.innerHTML = guidesMissing(); return; }
   const g = GUIDES;
-  $("#view").innerHTML = `
+  view.innerHTML = `
   <section>
-    <p><a href="#/guides">← Guides</a></p>
+    ${guideBackHtml(inPane)}
     <h1>Levelling guide — Fast 8 / Fast 9 / Standard / Reroll</h1>
     <p class="sub">Set 19 · ${esc(g.setName)} · ${esc(g.leveling.note)}</p>
     ${g.leveling.patterns.map(p => `<div class="card"><h3>${esc(p.name)}</h3><p class="meta">${esc(p.for)}</p><p class="kv" style="margin-top:6px">${esc(p.plan)}</p></div>`).join("")}
@@ -1454,12 +1534,14 @@ function renderLeveling() {
     <p class="muted small">Sources: ${esc(g.sources.shopOdds)}</p>
   </section>`;
 }
-function renderEcon() {
-  if (!GUIDES) { $("#view").innerHTML = guidesMissing(); return; }
+function renderEcon(root) {
+  const inPane = !!root;
+  const view = root || $("#view");
+  if (!GUIDES) { view.innerHTML = guidesMissing(); return; }
   const g = GUIDES;
-  $("#view").innerHTML = `
+  view.innerHTML = `
   <section>
-    <p><a href="#/guides">← Guides</a></p>
+    ${guideBackHtml(inPane)}
     <h1>Econ &amp; streaks guide</h1>
     <p class="sub">Set 19 · ${esc(g.setName)} · The economy rules in one place.</p>
     <h2>Interest — gold held vs bonus gold per round</h2>
@@ -1510,14 +1592,16 @@ function binomAtLeast(n, p, k) {
   }
   return Math.min(1, Math.max(0, 1 - sum));
 }
-function renderTools() {
-  if (!GUIDES) { $("#view").innerHTML = guidesMissing(); return; }
+function renderTools(root) {
+  const inPane = !!root;
+  const view = root || $("#view");
+  if (!GUIDES) { view.innerHTML = guidesMissing(); return; }
   const g = GUIDES;
   const champs = d19Champs().filter(c => c.cost >= 1 && c.cost <= 5).sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
   const comps = components19();
-  $("#view").innerHTML = `
+  view.innerHTML = `
   <section>
-    <p><a href="#/guides">← Guides</a></p>
+    ${guideBackHtml(inPane)}
     <h1>Tools — roll calculator &amp; item builder</h1>
     <p class="sub">Set 19 · ${esc(g.setName)} · Only Set 19 items are ever shown here — recipes come from the current set's catalog.</p>
     <div class="card">
@@ -1763,7 +1847,142 @@ if ("serviceWorker" in navigator && /^https?:/.test(location.protocol)) {
     navigator.serviceWorker.register("sw.js").catch(() => { /* offline cache is a bonus, not a requirement */ });
   });
 }
-loadData().then(route);
+/* ---------- live catalog sync (shared source of truth) ----------
+   The comps on this site and in the Android app come from ONE pipeline
+   (fetch_comps.py -> data/set19_comps.json). When that data changes, this
+   page must pick it up on its own — no reload, no button, no hourly wait.
+   Two legs, either one sufficient:
+   1. Firestore listener on sharedCatalog/set19 (the deploy pipeline
+      pushes the new version there the moment a build deploys — open
+      clients hear about it in seconds). No sign-in needed: the doc is
+      public-read; writes are strictly validated by firestore.rules.
+   2. Fallback poll: data/catalog_version.json every 60s (same-origin,
+      network-first through the service worker), plus an immediate check
+      whenever the tab becomes visible again. This leg also covers the
+      window before the Firestore rules are pasted in the console.
+   The announced version is only a *signal*: the new comps file is
+   re-fetched over HTTPS and its SHA-256 is verified against the
+   announcement before anything is applied, so a bad/forged signal can
+   never inject data — at worst it triggers one wasted re-fetch.
+   Comps + patch notes apply live (current page re-renders). A catalog
+   change (champion/item/augment data — icons ship with the build) shows
+   a reload banner instead: the new icons only exist after the deploy
+   that published the new catalog, so a reload is the honest path. */
+let liveSyncVersion = 0;
+let liveSyncCatalogSha = "";
+let liveSyncStarted = false;
+let liveSyncApplying = false;
+async function sha256Hex(text) {
+  try {
+    if (!window.crypto || !crypto.subtle) return "";
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+  } catch (e) { return ""; }
+}
+function showCatalogBanner() {
+  if (document.getElementById("catalogBanner")) return;
+  const d = document.createElement("div");
+  d.id = "catalogBanner";
+  d.className = "catalog-banner";
+  d.innerHTML = `New Set 19 champion/item data is live — <button id="catalogReload">Reload</button>`;
+  const b = d.querySelector("#catalogReload");
+  if (b) b.addEventListener("click", () => location.reload());
+  document.body.appendChild(d);
+}
+async function applyCatalogVersion(v) {
+  if (!v || typeof v.version !== "number" || v.version <= liveSyncVersion || liveSyncApplying) return false;
+  liveSyncApplying = true;
+  try {
+    const res = await fetch("data/set19_comps.json?v=" + v.version, { cache: "no-store" });
+    if (!res.ok) return false;
+    const text = await res.text();
+    if (v.compsSha256) {
+      const sha = await sha256Hex(text);
+      if (sha && sha !== v.compsSha256) {
+        console.warn("[live-sync] comps SHA mismatch for version " + v.version + " — ignoring");
+        return false;
+      }
+    }
+    const next = JSON.parse(text);
+    if (next.set !== 19 || !Array.isArray(next.live) || !Array.isArray(next.pbe)) return false;
+    COMPS = next;
+    liveSyncVersion = v.version;
+    /* Patch notes ride the same version — re-fetch + verify, but a
+       notes failure never blocks the comps update. */
+    if (v.patchNotesSha256) {
+      try {
+        const nr = await fetch("data/patch_notes.json?v=" + v.version, { cache: "no-store" });
+        if (nr.ok) {
+          const ntext = await nr.text();
+          const nsha = await sha256Hex(ntext);
+          if (!nsha || nsha === v.patchNotesSha256) PATCH_NOTES = JSON.parse(ntext);
+        }
+      } catch (e) { /* keep previous notes */ }
+    }
+    if (v.catalogSha256) {
+      if (liveSyncCatalogSha && v.catalogSha256 !== liveSyncCatalogSha) showCatalogBanner();
+      liveSyncCatalogSha = v.catalogSha256;
+    }
+    route();
+    toast(`Comps updated — ${next.live.length} LIVE · ${next.pbe.length} PBE`);
+    return true;
+  } catch (e) {
+    console.warn("[live-sync] apply failed", e);
+    return false;
+  } finally {
+    liveSyncApplying = false;
+  }
+}
+async function pollCatalogVersion() {
+  try {
+    const r = await fetch("data/catalog_version.json?v=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) return;
+    applyCatalogVersion(await r.json());
+  } catch (e) { /* offline — the next tick retries */ }
+}
+async function startFirestoreListener() {
+  try {
+    const cfg = window.TFH_FIREBASE_CONFIG || {};
+    if (!cfg.apiKey || !cfg.appId || !cfg.projectId) return false;
+    const [appMod, fsMod] = await Promise.all([
+      import("https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js"),
+      import("https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js")
+    ]);
+    const app = (appMod.getApps && appMod.getApps().length)
+      ? appMod.getApps()[0]
+      : appMod.initializeApp({
+        apiKey: cfg.apiKey, authDomain: cfg.authDomain, projectId: cfg.projectId,
+        storageBucket: cfg.storageBucket, messagingSenderId: cfg.messagingSenderId, appId: cfg.appId
+      });
+    const db = (cfg.databaseId && cfg.databaseId !== "(default)")
+      ? fsMod.getFirestore(app, cfg.databaseId) : fsMod.getFirestore(app);
+    fsMod.onSnapshot(fsMod.doc(db, "sharedCatalog", "set19"), snap => {
+      if (snap.exists()) applyCatalogVersion(snap.data());
+    }, err => {
+      console.warn("[live-sync] Firestore listener failed, using 60s polling", err);
+    });
+    return true;
+  } catch (e) {
+    console.warn("[live-sync] Firestore listener unavailable, using 60s polling", e);
+    return false;
+  }
+}
+async function startLiveSync() {
+  if (liveSyncStarted) return;
+  liveSyncStarted = true;
+  try {
+    const r = await fetch("data/catalog_version.json", { cache: "no-store" });
+    if (r.ok) {
+      const v = await r.json();
+      if (typeof v.version === "number") liveSyncVersion = v.version;
+      if (v.catalogSha256) liveSyncCatalogSha = v.catalogSha256;
+    }
+  } catch (e) { /* version file absent on old deploys — listener still works */ }
+  startFirestoreListener();
+  setInterval(pollCatalogVersion, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) pollCatalogVersion(); });
+}
+loadData().then(() => { startLiveSync(); route(); });
 
 /* Bridge for auth.js (classic scripts: top-level let/const are not on window). */
 window.TFH = {

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-05T15:50:01Z",
+  "compsSha256": "cca95ddb0a3e2f8cf11b71e5bc29381c695a3ae2a67283c5af05e69be67e3a97",
+  "liveCount": 61,
+  "pbeCount": 57,
+  "gamesTotal": 2860718,
+  "patchNotesSha256": "704ff397f5c812256d296e579ce41fcb97d25369c6109116e4599f25edd5b925",
+  "catalogSha256": "c5a9b8ebd37fdb13d1a72c49996169214f1f8dc6f04275bc053e977a97c246ac",
+  "compsUrl": "https://js-tft.co.uk/data/set19_comps.json"
+}

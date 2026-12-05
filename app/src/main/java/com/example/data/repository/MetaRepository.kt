@@ -165,38 +165,57 @@ class MetaRepository(
                 ?.coerceAtLeast(19)
                 ?: 19
 
+            // Shared source of truth (5 Dec 2026): the website's single
+            // pipeline (fetch_comps.py) publishes the merged LIVE + PBE
+            // catalog at https://js-tft.co.uk/data/set19_comps.json, and
+            // this app reads the SAME file the website serves — so both
+            // surfaces always show the same comps with the same stats.
+            // Try it FIRST: on success the per-source comp scrapers below
+            // are skipped this run. On any failure (offline, no newer
+            // version, SHA mismatch, bad shape) fetchIfNewer returns null
+            // and the app's own merger + offline cache run as before.
+            val sharedComps = runCatching {
+                SharedCatalogSync.fetchIfNewer(
+                    client = publicClient,
+                    context = appContext,
+                    livePatchVersion = prevLiveVer,
+                    pbePatchVersion = prevPbeVer
+                )
+            }.getOrNull()
+
             // Launch ALL independent scrapes concurrently:
             // LIVE comps: MetaTFT (Data) + TFTAcademy (Guides) ONLY
             // PBE comps:  MetaTFT (Data) + Mobalytics (Guides) ONLY
-            val metaTftLiveDeferred = async {
+            // (Skipped entirely when the shared catalog arrived above.)
+            val metaTftLiveDeferred = if (sharedComps == null) async {
                 runCatching {
                     metaTftScraper.fetchLiveComps(
                         livePatchVersion = prevLiveVer,
                         defaultLiveSetNumber = liveSetHint
                     )
                 }.getOrNull()
-            }
-            val tftAcademyLiveDeferred = async {
+            } else null
+            val tftAcademyLiveDeferred = if (sharedComps == null) async {
                 runCatching {
                     tftAcademyScraper.fetchLiveTeamComps(livePatchVersion = prevLiveVer)
                 }.getOrNull()
-            }
-            val metaTftPbeDeferred = async {
+            } else null
+            val metaTftPbeDeferred = if (sharedComps == null) async {
                 runCatching {
                     metaTftScraper.fetchPbeComps(
                         pbePatchVersion = prevPbeVer,
                         defaultPbeSetNumber = pbeSetHint
                     )
                 }.getOrNull()
-            }
-            val mobalyticsPbeDeferred = async {
+            } else null
+            val mobalyticsPbeDeferred = if (sharedComps == null) async {
                 runCatching {
                     mobalyticsPbeScraper.fetchPbeComps(
                         pbePatchVersion = prevPbeVer,
                         defaultPbeSetNumber = pbeSetHint
                     )
                 }.getOrNull()
-            }
+            } else null
             val tftipsDeferred = async { runCatching { tftipsScraper.fetchPatchesFromTftips() }.getOrNull() }
             val riotPatchesDeferred = async { runCatching { riotPatchFetcher.fetchOfficialPatchNotes() }.getOrNull() }
             val ddragonDeferred = async {
@@ -242,27 +261,38 @@ class MetaRepository(
             }
 
             // Phase 1: Immediately merge & publish LIVE (MetaTFT + TFTAcademy) and PBE (MetaTFT + Mobalytics)
-            val metaTftLiveResult = metaTftLiveDeferred.await()
-            val tftAcademyLiveResult = tftAcademyLiveDeferred.await()
-            val metaTftPbeResult = metaTftPbeDeferred.await()
-            val mobalyticsPbeResult = mobalyticsPbeDeferred.await()
+            // — or the shared catalog when it arrived (same file the website serves).
+            val metaTftLiveResult = metaTftLiveDeferred?.await()
+            val tftAcademyLiveResult = tftAcademyLiveDeferred?.await()
+            val metaTftPbeResult = metaTftPbeDeferred?.await()
+            val mobalyticsPbeResult = mobalyticsPbeDeferred?.await()
 
-            val incomingLiveComps = HybridMetaCompsMerger.mergeLiveHybrid(
-                metaTftLiveComps = metaTftLiveResult?.comps.orEmpty(),
-                tftAcademyLiveComps = tftAcademyLiveResult?.liveComps.orEmpty()
-            )
-            val incomingPbeComps = HybridMetaCompsMerger.mergePbeHybrid(
-                metaTftPbeComps = metaTftPbeResult?.comps.orEmpty(),
-                mobalyticsPbeComps = mobalyticsPbeResult?.pbeComps.orEmpty()
-            )
+            val incomingLiveComps = if (sharedComps != null) {
+                sharedComps.first
+            } else {
+                HybridMetaCompsMerger.mergeLiveHybrid(
+                    metaTftLiveComps = metaTftLiveResult?.comps.orEmpty(),
+                    tftAcademyLiveComps = tftAcademyLiveResult?.liveComps.orEmpty()
+                )
+            }
+            val incomingPbeComps = if (sharedComps != null) {
+                sharedComps.second
+            } else {
+                HybridMetaCompsMerger.mergePbeHybrid(
+                    metaTftPbeComps = metaTftPbeResult?.comps.orEmpty(),
+                    mobalyticsPbeComps = mobalyticsPbeResult?.pbeComps.orEmpty()
+                )
+            }
 
             val customLiveComps = currentBundle.liveComps.filter { it.id.startsWith("custom_") }
             val customPbeComps = currentBundle.pbeComps.filter { it.id.startsWith("custom_") }
 
-            val liveCompsArrived = (metaTftLiveResult?.fetchedFromNetwork == true || tftAcademyLiveResult?.fetchedFromNetwork == true) &&
-                incomingLiveComps.isNotEmpty()
-            val pbeCompsArrived = (metaTftPbeResult?.fetchedFromNetwork == true || mobalyticsPbeResult?.fetchedFromNetwork == true) &&
-                incomingPbeComps.isNotEmpty()
+            val liveCompsArrived = (sharedComps != null && sharedComps.first.isNotEmpty()) ||
+                ((metaTftLiveResult?.fetchedFromNetwork == true || tftAcademyLiveResult?.fetchedFromNetwork == true) &&
+                    incomingLiveComps.isNotEmpty())
+            val pbeCompsArrived = (sharedComps != null && sharedComps.second.isNotEmpty()) ||
+                ((metaTftPbeResult?.fetchedFromNetwork == true || mobalyticsPbeResult?.fetchedFromNetwork == true) &&
+                    incomingPbeComps.isNotEmpty())
 
             val phase1LiveComps = TftNinjaCompsScraper.sortCompsTierSDown(
                 if (liveCompsArrived) {
@@ -331,7 +361,8 @@ class MetaRepository(
             val pbeVersion = incomingPbePatchesCombined.firstOrNull()?.version
                 ?: tftipsResult?.pbePatchVersion
                 ?: prevPbeVer
-            var syncedFromNetwork = tftipsResult?.fetchedFromNetwork == true ||
+            var syncedFromNetwork = sharedComps != null ||
+                tftipsResult?.fetchedFromNetwork == true ||
                 riotPatchesResult?.fetchedFromNetwork == true ||
                 metaTftLiveResult?.fetchedFromNetwork == true ||
                 tftAcademyLiveResult?.fetchedFromNetwork == true ||
@@ -496,7 +527,9 @@ class MetaRepository(
                 syncedFromNetwork = true
             }
 
-            val sourceLabel = if (syncedFromNetwork) {
+            val sourceLabel = if (sharedComps != null) {
+                "Shared Catalog • Patches: Riot & tftips"
+            } else if (syncedFromNetwork) {
                 "LIVE: MetaTFT + TFTAcademy • PBE: MetaTFT + Mobalytics • Patches: Riot & tftips"
             } else {
                 "Offline Cache (MetaTFT, TFTAcademy & Mobalytics)"

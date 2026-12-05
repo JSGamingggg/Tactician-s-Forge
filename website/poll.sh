@@ -27,6 +27,10 @@
 # fetch_*.py, data/*.json, manifest.webmanifest, sw.js — deploys from the
 # repo on every new commit. Verify after any push: served file SHAs must
 # match the local files (see README "Verify a deploy").
+# data/catalog_version.json is ALSO excluded (see SYNC_EXCLUDES): it is a
+# local monotonic counter owned by publish_catalog_ping.py — the repo copy
+# is only the seed for a fresh checkout, and a repo sync must never roll
+# the live counter backwards.
 # Log: /root/tft-website/update.log (this file).
 #
 # *** APPROVAL: granted 5 Dec 2026 (Jordon: "Ensure the website updates
@@ -95,7 +99,7 @@ if [ ! -d "$WEBSITE_DIR" ]; then
   log "ERROR: $WEBSITE_DIR missing after pull — live site untouched"
   exit 1
 fi
-SYNC_EXCLUDES=(firebase-config.js poll.sh assets/ update.log last-commit.txt last-failed-commit.txt poll.lock __pycache__/ .muse-github-snapshot-sync.json)
+SYNC_EXCLUDES=(firebase-config.js poll.sh assets/ update.log last-commit.txt last-failed-commit.txt poll.lock __pycache__/ .muse-github-snapshot-sync.json data/catalog_version.json)
 if command -v rsync >/dev/null 2>&1; then
   # --checksum: rsync's default size+mtime quick check once skipped a
   # changed file whose size and mtime happened to match (reproduced in a
@@ -114,6 +118,7 @@ else
       --exclude='assets' --exclude='update.log' --exclude='last-commit.txt' \
       --exclude='last-failed-commit.txt' --exclude='poll.lock' \
       --exclude='__pycache__' --exclude='.muse-github-snapshot-sync.json' \
+      --exclude='data/catalog_version.json' \
       -cf - .) | (cd "$SRC_DIR" && tar -xf -) >>"$LOG" 2>&1 \
     || { log "ERROR: website sync (tar) failed"; exit 1; }
 fi

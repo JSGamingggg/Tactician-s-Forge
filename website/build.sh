@@ -45,7 +45,7 @@ log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [build] $*" | tee -a "$LOG"; }
 fail() { log "FAIL: $*"; exit 1; }
 
 log "starting (repo=$REPO_DIR live=$LIVE_DIR)"
-for f in index.html style.css app.js auth.js firebase-config.js localize_images.py fetch_comps.py fetch_patch_notes.py validate_icons.py icon-192.png icon-512.png apple-touch-icon.png favicon.ico manifest.webmanifest sw.js data/set19_guides.json; do
+for f in index.html style.css app.js auth.js firebase-config.js localize_images.py fetch_comps.py fetch_patch_notes.py publish_catalog_ping.py validate_icons.py icon-192.png icon-512.png apple-touch-icon.png favicon.ico manifest.webmanifest sw.js data/set19_guides.json; do
   [ -s "$SRC_DIR/$f" ] || fail "site source missing/empty: $SRC_DIR/$f"
 done
 # Browse banners: regenerate the Items/Augments icon strips from the
@@ -103,6 +103,26 @@ else
   log "no patch_notes.json — Patches page falls back to Riot links"
 fi
 
+# --- catalog version: the shared-catalog ping (see publish_catalog_ping.py).
+#     Hash the served data files; if anything changed, bump the version in
+#     data/catalog_version.json BEFORE staging, so the staged copy is the
+#     new version. Runs after the comps + patch-notes fetches above, so
+#     the version covers exactly what this build deploys. The Firestore
+#     push itself happens after the deploy (bottom of this script) — a
+#     push failure never fails the build: the website/app 60s fallback
+#     pollers read this file instead. ---
+if python3 "$SRC_DIR/publish_catalog_ping.py" "$SRC_DIR" --write-only >>"$LOG" 2>&1; then
+  log "catalog version updated"
+else
+  log "WARNING: catalog version write failed — live sync falls back to data timestamps"
+fi
+if [ -s "$SRC_DIR/data/catalog_version.json" ]; then
+  cp "$SRC_DIR/data/catalog_version.json" "$STAGE/data/"
+  log "catalog version staged"
+else
+  log "no catalog_version.json — live sync starts on the next build"
+fi
+
 # --- data: repo assets first, local copy as fallback ---
 REPO_JSON="$REPO_DIR/app/src/main/assets/set19_pbe_catalog_preload.json"
 if [ -s "$REPO_JSON" ]; then
@@ -144,7 +164,7 @@ PYEOF
 
 # --- validation (any failure aborts before the live dir is touched) ---
 if python3 - "$STAGE" <<'PYEOF'
-import json, sys, os
+import json, sys, os, hashlib
 stage = sys.argv[1]
 p = os.path.join(stage, "data", "set19_pbe_catalog_preload.json")
 with open(p, encoding="utf-8") as fh:
@@ -183,6 +203,30 @@ assert len(_with_games) >= 100, "too few comps carry a games count: %d" % len(_w
 assert isinstance(comps.get("gamesTotal"), int) and comps["gamesTotal"] == sum(c["games"] for c in _with_games), \
     "gamesTotal does not match the sum of per-comp games"
 print("stats OK: %d comps with games, %d games counted" % (len(_with_games), comps["gamesTotal"]))
+# Catalog version (live-sync ping) should describe exactly the comps staged
+# here — otherwise listeners would re-fetch data that does not match the
+# announced version and ignore a real update. A mismatch is a WARNING,
+# not a build failure: if the version write itself failed earlier in this
+# build, the file is simply stale and the next refresh run re-bumps it;
+# the deployed data is what matters, and the 60s pollers re-read this
+# file anyway.
+_vp = os.path.join(stage, "data", "catalog_version.json")
+if os.path.exists(_vp):
+    with open(_vp, encoding="utf-8") as fh:
+        _ver = json.load(fh)
+    _ver_ok = (
+        _ver.get("liveCount") == len(comps["live"]) and
+        _ver.get("pbeCount") == len(comps["pbe"]) and
+        _ver.get("gamesTotal") == comps["gamesTotal"])
+    with open(c, "rb") as fh:
+        _sha = hashlib.sha256(fh.read()).hexdigest()
+    _ver_ok = _ver_ok and _ver.get("compsSha256") == _sha
+    if _ver_ok:
+        print("catalog version OK: v%s live=%d pbe=%d" % (
+            _ver.get("version"), _ver["liveCount"], _ver["pbeCount"]))
+    else:
+        print("WARNING: catalog_version.json does not match staged comps "
+              "(stale version file — next refresh run re-bumps it)")
 # --- guides: unlocks / quests / shop odds / patch diffs (Phase 2) -------
 g = os.path.join(stage, "data", "set19_guides.json")
 with open(g, encoding="utf-8") as fh:
@@ -266,3 +310,15 @@ log "deployed OK (previous version kept at $OLD)"
 #     commit is recorded as failed and the next commit re-syncs. ---
 docker cp "$LIVE_DIR/." caddy:/srv/tft/ || fail "docker cp into Caddy container failed"
 log "container sync OK (js-tft.co.uk now serves the new version)"
+
+# --- shared-catalog ping: tell live listeners the new version is out ---
+#     Pushes data/catalog_version.json to Firestore sharedCatalog/set19.
+#     A push failure is a WARNING, never a deploy failure: the website
+#     and app fall back to polling catalog_version.json every 60s, and
+#     the next refresh run retries the push (publish_catalog_ping.py
+#     remembers the last pushed version outside the synced tree). ---
+if python3 "$SRC_DIR/publish_catalog_ping.py" "$SRC_DIR" --push-only >>"$LOG" 2>&1; then
+  log "catalog ping pushed (live listeners notified)"
+else
+  log "WARNING: catalog ping push failed — website/app fall back to 60s polling; the next refresh run retries"
+fi

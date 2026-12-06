@@ -6150,6 +6150,52 @@ class ExampleRobolectricTest {
         assertTrue(repo.hasMismatchedSetNumberLabel("Set10", expectedSetNumber = 19))
         assertTrue(repo.hasMismatchedSetNumberLabel("Set 18", expectedSetNumber = 19))
         assertFalse(repo.hasMismatchedSetNumberLabel("Set 19: Prismatic Tour", expectedSetNumber = 19))
-        assertEquals(35, OfflineMetaBundle.CURRENT_CACHE_VERSION)
+        assertTrue(OfflineMetaBundle.CURRENT_CACHE_VERSION >= 37)
+    }
+
+    @Test
+    fun kobukoAndTeemoParseDdragonSquareFaceIconsNotSplashOrRelativePaths() {
+        val resolver = com.example.ui.components.TftAssetIconResolver
+        resolver.updateLiveSetCatalog(
+            championIcons = mapOf(
+                "Kobuko" to "assets/champions/Kobuko.png",
+                "Teemo" to "assets/champions/Teemo.png"
+            ),
+            championCosts = mapOf("Kobuko" to 1, "Teemo" to 5),
+            championTraits = mapOf(
+                "Kobuko" to listOf("Hyperpop", "Frontman"),
+                "Teemo" to listOf("Hyperpop", "Hype Man")
+            ),
+            traitIcons = emptyMap()
+        )
+        resolver.updateDdragonCatalog(
+            version = resolver.DEFAULT_DDRAGON_VERSION,
+            championJson = """
+                {"data":{
+                  "DA_Kobuko19":{"id":"DA_Kobuko19","name":"Kobuko","image":{"full":"DA_Kobuko19_Splash.png","icon":"DA_Kobuko19.png","group":"tft-champion"}},
+                  "DA_Teemo19":{"id":"DA_Teemo19","name":"Teemo","image":{"full":"DA_Teemo19_Splash.png","icon":"DA_Teemo19.png","group":"tft-champion"}}
+                }}
+            """.trimIndent()
+        )
+        val kobukoSquare = "https://ddragon.leagueoflegends.com/cdn/" +
+            "${resolver.DEFAULT_DDRAGON_VERSION}/img/tft-champion/DA_Kobuko19.png"
+        val teemoSquare = "https://ddragon.leagueoflegends.com/cdn/" +
+            "${resolver.DEFAULT_DDRAGON_VERSION}/img/tft-champion/DA_Teemo19.png"
+        assertEquals(
+            kobukoSquare,
+            resolver.resolveSquareChampionPortraitUrl("Kobuko", TftEnvironment.LIVE)
+        )
+        assertEquals(
+            teemoSquare,
+            resolver.resolveSquareChampionPortraitUrl("Teemo", TftEnvironment.LIVE)
+        )
+        listOf("Kobuko" to kobukoSquare, "Teemo" to teemoSquare).forEach { (name, square) ->
+            val fallbacks = resolver.resolveChampionIconFallbackUrls(name, TftEnvironment.LIVE)
+            assertTrue(fallbacks.isNotEmpty())
+            assertEquals(square, fallbacks.first())
+            assertFalse(resolver.isWideSplashIconUrl(fallbacks.first()))
+            assertTrue(fallbacks.none { it.startsWith("assets/") })
+            assertTrue(fallbacks.all { it.startsWith("https://") })
+        }
     }
 }

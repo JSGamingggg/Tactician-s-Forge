@@ -173,15 +173,20 @@ def discover_patch_candidates(active_set, old_patches):
             letter = (m.group(3) or "").lower()
             slug = m.group(0).rstrip("/")
             is_pbe = slug.lower().endswith("-pbe")
-            if maj < active_set:
+            if maj < active_set or min_v > 30:
                 continue
             key = "%d.%d%s%s" % (maj, min_v, letter, "-pbe" if is_pbe else "")
             found[key] = "https://teamfighttactics.leagueoflegends.com" + slug + "/"
 
-    # Include any existing current-set keys so a transient index failure keeps tracking them
+    # Include existing published current-set keys so a transient index
+    # failure keeps tracking them. Never carry forward old not-published
+    # probes: doing so ratcheted the "highest minor" upward on every run
+    # (19.2 -> 19.3 -> ... -> 19.118), making each build probe over a
+    # hundred dead URLs while holding the deploy lock.
     for k, v in (old_patches or {}).items():
-        maj, _, _, _ = parse_patch_key(k)
-        if maj >= active_set and isinstance(v, dict) and v.get("sourceUrl"):
+        maj, minor, _, _ = parse_patch_key(k)
+        if (maj >= active_set and minor <= 30 and isinstance(v, dict)
+                and v.get("status") == "published" and v.get("sourceUrl")):
             found.setdefault(k, v["sourceUrl"])
 
     # Determine the highest set that has a live or discovered patch

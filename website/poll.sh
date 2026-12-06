@@ -54,8 +54,11 @@ log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [poll] $*" | tee -a "$LOG"; }
 # pair left /root/tft missing (one build's swap nested the other's live dir
 # inside /root/tft.old). flock -n skips the run if another is active.
 exec 9>"$SRC_DIR/poll.lock"
-if ! flock -n 9; then
-  log "another poller run in progress, skipping"
+# Deploys must not starve behind the 5-minute data refresh: wait for the
+# shared lock instead of skipping. The refresh skips when the lock is held
+# (it can miss a cycle; a deploy cannot).
+if ! flock -w 270 9; then
+  log "deploy lock still held after 270s, skipping this cycle"
   exit 0
 fi
 

@@ -21,8 +21,11 @@ LOG="$SRC_DIR/update.log"
 log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [refresh] $*" | tee -a "$LOG"; }
 
 exec 9>"$SRC_DIR/poll.lock"
-if ! flock -w 300 9; then
-  log "lock still held after 5 min, skipping"
+# Never queue behind a deploy or another refresh: queueing here starved
+# the poller indefinitely when a refresh overran its 5-minute slot.
+# A skipped refresh simply runs again on the next cron tick.
+if ! flock -n 9; then
+  log "deploy/refresh lock held, skipping this cycle"
   exit 0
 fi
 

@@ -1,25 +1,14 @@
-/* TFT's Helper — web v2. Static SPA. Data: data/*.json (from the app repo).
-   LIVE: Set 19 "Prismatic Tour", patch 19.1 (launched 2 Dec 2026 — verified
-   against Riot's 19.1 notes and Data Dragon 16.23.1, whose tft-champion.json
-   carries the same 94-champion Set 19 roster as the D19 file below).
-   PBE: patch 19.2-PBE — the next patch on the Public Beta Environment.
-   OLD SETS ARE REMOVED when a new set releases — like the APK, the site
-   shows only the current live set (and the PBE set while one actually
-   exists on PBE). Set 18 was dropped 5 Dec 2026.
-   COMPS: data/set19_comps.json, built by fetch_comps.py from the same
-   sources the app uses — curated guides + ranked-game stat clusters,
-   merged the same way the app merges them. LIVE comps carry live stats;
-   PBE comps carry PBE stats (same boards, PBE games — that is what the
-   PBE feed returns). The app's other PBE guide source blocks this
-   server, so PBE is stat clusters only for now.
-   STALE TRAITS: Set 18 traits are not in Set 19. Trait counts in
-   fetch_comps.py are derived ONLY from the Set 19 catalog, so no stale
-   set's traits can leak into comps — that was the bug in the app's
-   MetaRepository (fixed there too: stale CommunityDragon catalogs are
-   no longer merged into the live catalog).
-   NOTE: the D19 file still labels the set "Remix Rumble Revival (PBE)" and
-   its filename still says "pbe" (repo asset name). The live set name is
-   Prismatic Tour, so the UI relabels it and never shows the old PBE label. */
+/* TFT's Helper — web v2. Static SPA. Data: data/*.json.
+   LIVE set/patch labels come from the data files at runtime (never a
+   hardcoded fallback: unknown stays unknown). A patch whose notes publish
+   before its scheduled go-live date does not become LIVE early.
+   OLD SETS ARE REMOVED when a new set releases — the site shows only the
+   current live set (and the PBE patch while one exists).
+   COMPS: data/set19_comps.json — curated guides + ranked-game stat
+   clusters, merged at build time. Guide-only comps carry no stats
+   (statsForming) and render an honest "stats forming" state.
+   Trait counts are derived ONLY from the current set catalog, so no
+   stale set's traits can leak into comps. */
 "use strict";
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -27,20 +16,19 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp
 const initials = n => (n || "?").replace(/[^A-Za-z0-9 ]/g, "").split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase() || "?";
 
 let LIVE_SET_NUM = 19;
-let LIVE_PATCH = "19.1";
+let LIVE_PATCH = ""; /* "" = unknown until data loads */
 let LIVE_SET_LABEL = "Set 19: Prismatic Tour";
-let LIVE_LAUNCH = "2 Dec 2026";
-let PBE_PATCH = "19.2-PBE";
-let NEXT_PATCH_KEY = "19.2";
-let NEXT_PATCH_LABEL = "19.2";
-const DD_VERSION = "16.23.1";
-const OFFICIAL_191_URL = "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-19-1";
+let LIVE_LAUNCH = "";
+let PBE_PATCH = "";
+let NEXT_PATCH_KEY = "";
+let NEXT_PATCH_LABEL = "";
 
 let D19 = null;
 let COMPS = null; /* { set, setName, livePatch, pbePatch, live: [...], pbe: [...], updatedAt, gamesTotal } */
 let PATCH_NOTES = null; /* { set, livePatch, nextPatch, pbePatch, patches: {...} } */
 let GUIDES = null;
-let TRAIT_DETAILS = null; /* { set, patch, traits: { catalogName: { description, tiers/groups, note } } } */
+let TRAIT_DETAILS = null;
+let REFRESH_STATUS = null; /* data/refresh_status.json from build.sh */ /* { set, patch, traits: { catalogName: { description, tiers/groups, note } } } */
 let loaded = false, loadError = null;
 
 function syncActiveSetMeta() {
@@ -59,18 +47,40 @@ function syncActiveSetMeta() {
     LIVE_SET_LABEL = "Set " + LIVE_SET_NUM;
   }
 
-  const pnLive = (PATCH_NOTES && typeof PATCH_NOTES.livePatch === "string" && PATCH_NOTES.livePatch.startsWith(LIVE_SET_NUM + ".")) ? PATCH_NOTES.livePatch : "";
+  /* Patch labels: from the data only. Notes publishing before a patch's
+     scheduled go-live date must not flip LIVE early (19.2: 15 Dec 2026).
+     If nothing in the data names a live patch, LIVE_PATCH stays "" and
+     the UI says "patch unknown" rather than guessing. */
+  const PATCH_GO_LIVE = { "19.2": "2026-12-15" };
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const isLiveNow = p => !PATCH_GO_LIVE[p] || todayIso >= PATCH_GO_LIVE[p];
+  const prevMinor = p => { const mm = /^(\d+)\.(\d+)/.exec(p || ""); return mm && Number(mm[2]) > 1 ? mm[1] + "." + (Number(mm[2]) - 1) : ""; };
+  let pnLive = (PATCH_NOTES && typeof PATCH_NOTES.livePatch === "string" && PATCH_NOTES.livePatch.startsWith(LIVE_SET_NUM + ".")) ? PATCH_NOTES.livePatch : "";
   const cLive = (COMPS && typeof COMPS.livePatch === "string" && COMPS.livePatch.startsWith(LIVE_SET_NUM + ".")) ? COMPS.livePatch : "";
-  LIVE_PATCH = pnLive || cLive || (LIVE_SET_NUM + ".1");
+  if (!pnLive && PATCH_NOTES && PATCH_NOTES.patches) {
+    const published = Object.keys(PATCH_NOTES.patches)
+      .filter(k => k.startsWith(LIVE_SET_NUM + ".") && !/-pbe$/i.test(k) &&
+        PATCH_NOTES.patches[k] && PATCH_NOTES.patches[k].status === "published")
+      .sort((a, b) => parseFloat(a) - parseFloat(b));
+    if (published.length) pnLive = published[published.length - 1];
+  }
+  let liveCandidate = pnLive || cLive;
+  if (liveCandidate && !isLiveNow(liveCandidate)) liveCandidate = prevMinor(liveCandidate);
+  LIVE_PATCH = liveCandidate || "";
 
   const pnNext = (PATCH_NOTES && typeof PATCH_NOTES.nextPatch === "string" && PATCH_NOTES.nextPatch.startsWith(LIVE_SET_NUM + ".")) ? PATCH_NOTES.nextPatch : "";
   const m = /^(\d+)\.(\d+)/.exec(LIVE_PATCH);
-  NEXT_PATCH_KEY = pnNext || (m ? `${m[1]}.${Number(m[2]) + 1}` : `${LIVE_SET_NUM}.2`);
-  NEXT_PATCH_LABEL = (NEXT_PATCH_KEY === "19.2") ? "19.2 · 15 Dec 2026" : NEXT_PATCH_KEY;
+  NEXT_PATCH_KEY = pnNext || (m ? `${m[1]}.${Number(m[2]) + 1}` : "");
+  if (NEXT_PATCH_KEY && m && parseFloat(NEXT_PATCH_KEY) <= parseFloat(LIVE_PATCH)) {
+    NEXT_PATCH_KEY = m[1] + "." + (Number(m[2]) + 1);
+  }
+  NEXT_PATCH_LABEL = !NEXT_PATCH_KEY ? "to be confirmed"
+    : (PATCH_GO_LIVE[NEXT_PATCH_KEY] ? NEXT_PATCH_KEY + " · " + PATCH_GO_LIVE[NEXT_PATCH_KEY].split("-").reverse().join("/") : NEXT_PATCH_KEY);
+  if (NEXT_PATCH_KEY === "19.2") NEXT_PATCH_LABEL = "19.2 · 15 Dec 2026";
 
   const pnPbe = (PATCH_NOTES && typeof PATCH_NOTES.pbePatch === "string" && PATCH_NOTES.pbePatch.startsWith(LIVE_SET_NUM + ".")) ? PATCH_NOTES.pbePatch : "";
   const cPbe = (COMPS && typeof COMPS.pbePatch === "string" && COMPS.pbePatch.startsWith(LIVE_SET_NUM + ".")) ? COMPS.pbePatch : "";
-  PBE_PATCH = pnPbe || cPbe || (NEXT_PATCH_KEY + "-PBE");
+  PBE_PATCH = pnPbe || cPbe || (NEXT_PATCH_KEY ? NEXT_PATCH_KEY + "-PBE" : "");
 
   const liveObj = PATCH_NOTES && PATCH_NOTES.patches && PATCH_NOTES.patches[LIVE_PATCH];
   if (liveObj && liveObj.published) {
@@ -98,8 +108,8 @@ function setEnv(e) {
 }
 function envToggleHtml() {
   return `<div class="env-toggle" role="tablist" aria-label="Environment">
-    <button class="${env === "live" ? "on" : ""}" data-env="live">LIVE · ${LIVE_PATCH}</button>
-    <button class="${env === "pbe" ? "on" : ""}" data-env="pbe">PBE · ${PBE_PATCH}</button>
+    <button class="${env === "live" ? "on" : ""}" data-env="live">LIVE · ${esc(livePatchLabel())}</button>
+    <button class="${env === "pbe" ? "on" : ""}" data-env="pbe">PBE · ${esc(pbePatchLabel())}</button>
   </div>`;
 }
 document.addEventListener("click", e => {
@@ -107,7 +117,14 @@ document.addEventListener("click", e => {
   if (!b) return;
   setEnv(b.dataset.env);
 });
-function envLabel() { return env === "pbe" ? "PBE · " + PBE_PATCH : "LIVE · " + LIVE_PATCH; }
+function livePatchLabel() { return LIVE_PATCH || "patch unknown"; }
+function pbePatchLabel() { return PBE_PATCH || "patch unknown"; }
+function envLabel() { return env === "pbe" ? "PBE · " + pbePatchLabel() : "LIVE · " + livePatchLabel(); }
+function hasRealStats(c) { return !!(c && c.games && c.avgPlacement != null && !c.statsForming); }
+function trendDataForming() {
+  const all = ((COMPS && COMPS.live) || []).concat((COMPS && COMPS.pbe) || []);
+  return !all.some(c => c.trend != null && Math.abs(c.trend) >= 0.005);
+}
 function compsForEnv() { return (COMPS && COMPS[env]) || []; }
 function compById(id) {
   const all = ((COMPS && COMPS.live) || []).concat((COMPS && COMPS.pbe) || []);
@@ -147,12 +164,20 @@ function traitIcon19(name) {
   return _traitByNorm[normKey(name)] || "";
 }
 
-/* ---------- favorites (localStorage only, v2) ---------- */
+/* ---------- favourites (localStorage only, v2) ---------- */
 const FAV_KEY = "tfh-favs-v1";
 let favs = { champs: [], comps: [], items: [], augments: [] };
 try { const f = JSON.parse(localStorage.getItem(FAV_KEY) || "null"); if (f) favs = Object.assign(favs, f); } catch (e) {}
 function saveFavs() { try { localStorage.setItem(FAV_KEY, JSON.stringify(favs)); } catch (e) {} }
 function isFav(kind, id) { return (favs[kind] || []).includes(id); }
+/* Clear everything this site stored on this device (favourites,
+   environment choice, saved player searches). Used by the account
+   clear-data / delete-account flows in auth.js. */
+const LOCAL_DATA_KEYS = [FAV_KEY, "tfh-env-v1", "tfh-player-searches-v1"];
+function clearLocalData() {
+  favs = { champs: [], comps: [], items: [], augments: [] };
+  LOCAL_DATA_KEYS.forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+}
 function toggleFav(kind, id) {
   const a = favs[kind] || (favs[kind] = []);
   const i = a.indexOf(id);
@@ -221,7 +246,7 @@ function thumbHtml(url, name, extraCls) {
 /* Augment tier (from the catalog — the source of truth) and its icon with
    a tier frame, so the frame always matches the augment's real tier even
    when Riot's single-version icon art is gold-toned (e.g. Deadlier Caps
-   is Prismatic, but Data Dragon only serves its gold _II art). */
+   is Prismatic, but the icon set only serves its gold _II art). */
 function augTier19(name) {
   const a = (D19 && D19.augments || []).find(x => x.name === name);
   return (a && a.tier) || "";
@@ -276,7 +301,27 @@ async function loadData() {
   try {
     TRAIT_DETAILS = await fetch("data/set19_trait_details.json").then(r => { if (!r.ok) throw new Error("traits " + r.status); return r.json(); });
   } catch (e) { TRAIT_DETAILS = null; }
+  try {
+    REFRESH_STATUS = await fetch("data/refresh_status.json").then(r => r.ok ? r.json() : null);
+  } catch (e) { REFRESH_STATUS = null; }
   syncActiveSetMeta();
+  paintStaleBanner();
+}
+/* Staleness alarm: comps refresh every few minutes when the pipeline is
+   healthy, so data older than 2 hours means a refresh fell back to the
+   previous copy. Say so plainly instead of presenting it as current. */
+function paintStaleBanner() {
+  const el = document.getElementById("staleBanner");
+  if (!el) return;
+  const ts = COMPS && COMPS.updatedAt ? Date.parse(COMPS.updatedAt) : NaN;
+  const stale = !COMPS || !(COMPS.live || []).length || !isFinite(ts) ||
+    (Date.now() - ts > 2 * 60 * 60 * 1000) ||
+    !!(REFRESH_STATUS && REFRESH_STATUS.stale);
+  if (!stale) { el.hidden = true; el.textContent = ""; return; }
+  el.hidden = false;
+  el.textContent = isFinite(ts)
+    ? "Comp data may be out of date — last updated " + new Date(ts).toLocaleString("en-GB") + ". A refresh is pending."
+    : "Comp data has not loaded yet — figures below may be missing or out of date.";
 }
 
 /* ---------- mobile back button ----------
@@ -363,7 +408,7 @@ function route() {
    navigates (hash change — top/bottom nav, back link, comp card), the
    sheet must go with the old page instead of floating over the new one.
    Only the hashchange path clears it: route() is also called after a
-   favorite toggle, and a sheet's own "Save favorite" button must not
+   favourite toggle, and a sheet's own "Save favourite" button must not
    close the sheet under the user's finger. */
 window.addEventListener("hashchange", () => { clearSheets(); route(); });
 
@@ -373,14 +418,14 @@ function statStrip(cells) {
 }
 function favStarBtn(kind, id, label) {
   const on = isFav(kind, id);
-  return `<button class="btn ${on ? "gold" : "ghost"} block" data-fav="${kind}:${esc(id)}">${on ? "★" : "☆"} ${on ? "Saved" : (label || "Save favorite")}</button>`;
+  return `<button class="btn ${on ? "gold" : "ghost"} block" data-fav="${kind}:${esc(id)}">${on ? "★" : "☆"} ${on ? "Saved" : (label || "Save favourite")}</button>`;
 }
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-fav]");
   if (!b) return;
   const [kind, id] = b.dataset.fav.split(/:(.*)/).filter((_, i) => i < 2);
   toggleFav(kind, decodeURIComponent(id));
-  toast(isFav(kind, decodeURIComponent(id)) ? "Saved to favorites" : "Removed from favorites");
+  toast(isFav(kind, decodeURIComponent(id)) ? "Saved to favourites" : "Removed from favourites");
   if (window.TFHAuth) window.TFHAuth.onLocalFavChange(kind, decodeURIComponent(id));
   route();
 });
@@ -618,7 +663,7 @@ function traitDetailsHtml(name) {
    The homepage is a logo banner plus two full-height halves. BROWSE opens
    the category chooser; COMPOSITIONS opens the comp list. Art is
    self-hosted League of Legends splash art (assets/home/, downloaded
-   from Data Dragon at build time) — never hotlinked. */
+   at build time) — never hotlinked. */
 function renderHome() {
   const liveN = (COMPS && COMPS.live || []).length, pbeN = (COMPS && COMPS.pbe || []).length;
   const topComp = ((COMPS && COMPS.live) || []).find(c => c.tier === "S") || ((COMPS && COMPS.live) || [])[0];
@@ -629,7 +674,7 @@ function renderHome() {
       <img class="home-logo" src="icon-512.png" alt="Tactician's Forge logo" onerror="this.remove()">
       <div class="home-banner-text">
         <h1 class="home-title">Tactician's Forge</h1>
-        <p class="home-sub">TFT's Helper · ${esc(LIVE_SET_LABEL)} · LIVE patch ${esc(LIVE_PATCH)}</p>
+        <p class="home-sub">TFT's Helper · ${esc(LIVE_SET_LABEL)} · LIVE patch ${esc(livePatchLabel())}</p>
       </div>
       <span class="pill gold home-count">${d19Champs().length} champions · ${liveN} live comps · ${pbeN} PBE comps</span>
     </div>
@@ -896,7 +941,7 @@ function renderChamp19List(scope) {
 function openChamp19Sheet(name, returnTo) {
   const c = D19.championDetails && D19.championDetails[name];
   if (!c) return;
-  /* Unlock condition (full text, never truncated) for the 32 locked
+  /* Unlock condition (full text, never truncated) for the locked
      champions — shown in the sheet as well as on the Unlocks page. */
   const _unlock = (typeof GUIDES !== "undefined" && GUIDES && GUIDES.unlocks || []).find(u => u.name === name);
   const _unlockHtml = _unlock ? `
@@ -905,7 +950,7 @@ function openChamp19Sheet(name, returnTo) {
   openSheet(`
     <div class="detail-head ${COST[c.cost] || "c1"}">${faceHtml(champIcon19(c.name), c.name)}
       <div><h2 style="margin:0">${esc(c.name)}</h2>
-      <div class="tag-row">${costPill(c.cost)}<span class="pill gold">LIVE · ${LIVE_PATCH}</span></div></div>
+      <div class="tag-row">${costPill(c.cost)}<span class="pill gold">LIVE · ${esc(livePatchLabel())}</span></div></div>
     </div>
     <h2>Traits</h2>
     <div class="tag-row">${(c.traits || []).map(t => `<button type="button" class="item-chip" data-pop="trait:${esc(t)}">${thumbHtml((D19.traitIcons || {})[t], traitDisplayName(t))}${esc(traitDisplayName(t))}</button>`).join("") || `<span class="muted">—</span>`}</div>
@@ -978,7 +1023,7 @@ function openItem19Sheet(name, returnTo) {
   openSheet(`
     <div class="detail-head">${thumbHtml(icon, it.name)}
       <div><h2 style="margin:0">${esc(it.name)}</h2>
-      <div class="tag-row"><span class="pill gold">LIVE · ${LIVE_PATCH}</span>${cat ? `<span class="pill">${esc(ITEM_CAT_LABEL[cat])}</span>` : ""}${it.radiant ? `<span class="pill">Radiant</span>` : ""}${it.artifact ? `<span class="pill">Artifact</span>` : ""}</div></div>
+      <div class="tag-row"><span class="pill gold">LIVE · ${esc(livePatchLabel())}</span>${cat ? `<span class="pill">${esc(ITEM_CAT_LABEL[cat])}</span>` : ""}${it.radiant ? `<span class="pill">Radiant</span>` : ""}${it.artifact ? `<span class="pill">Artifact</span>` : ""}</div></div>
     </div>
     ${(it.bonus || []).map(b => `<p class="kv">${esc(b)}</p>`).join("")}
     <h2>Built from</h2>
@@ -993,7 +1038,7 @@ function openAug19Sheet(name, returnTo) {
   openSheet(`
     <div class="detail-head">${augThumbHtml(a.name)}
       <div><h2 style="margin:0">${esc(a.name)}</h2>
-      <div class="tag-row"><span class="pill gold">LIVE · ${LIVE_PATCH}</span><span class="pill">${esc(a.tier || "")}</span></div></div>
+      <div class="tag-row"><span class="pill gold">LIVE · ${esc(livePatchLabel())}</span><span class="pill">${esc(a.tier || "")}</span></div></div>
     </div>
     <p class="kv">${esc(a.bonus || "")}</p>
     <div style="margin-top:14px">${favStarBtn("augments", a.name, "Save augment")}</div>`, returnTo);
@@ -1017,9 +1062,9 @@ function openTrait19Sheet(name, returnTo) {
     </div>
     ${traitDetailsHtml(name)}
     <h2>${isCollab ? "Always Collab" : "Champions"}</h2>
-    <div class="roster">${rosterHolders.map(c => `<button type="button" class="face-btn roster-face" data-pop="champ:${esc(c.name)}" title="${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name, COST[c.cost] || "c1")}<span class="roster-name">${esc(c.name)}</span></button>`).join("")}</div>
+    <div class="roster">${rosterHolders.map(c => `<button type="button" class="face-btn roster-face" data-pop="champ:${esc(c.name)}" title="${esc(c.name)}" aria-label="${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name, COST[c.cost] || "c1")}<span class="roster-name">${esc(c.name)}</span></button>`).join("")}</div>
     ${isCollab ? `<p class="muted small trait-note">Sona is the only champion who always has Collab. The other 5–6 come from that game's preset group above.</p>` : ""}
-    <p class="muted small" style="margin-top:10px">Set ${LIVE_SET_NUM} · patch ${esc(LIVE_PATCH)}.</p>`, returnTo);
+    <p class="muted small" style="margin-top:10px">Set ${LIVE_SET_NUM} · patch ${esc(livePatchLabel())}.</p>`, returnTo);
 }
 
 /* ---------- same-page detail pop-ups (champion / trait / item / augment)
@@ -1210,7 +1255,8 @@ function compsUpdatedLine() {
   return "Updated " + t + g;
 }
 function trendHtml(c) {
-  if (c.trend == null) return `<span class="muted">trend — new</span>`;
+  if (!hasRealStats(c)) return `<span class="muted">trend — stats forming</span>`;
+  if (c.trend == null || trendDataForming()) return `<span class="muted">trend — forming</span>`;
   const d = Number(c.trend);
   if (Math.abs(d) < 0.005) return `<span class="muted">trend — steady</span>`;
   /* Trend is avg-placement change vs the last data update: negative is
@@ -1220,12 +1266,13 @@ function trendHtml(c) {
     : `<span style="color:#f472b6">▲ ${d.toFixed(2)} worse</span>`;
 }
 function gamesHtml(c) {
-  return c.games ? fmtNum(c.games) + " games" : "— games";
+  return hasRealStats(c) ? fmtNum(c.games) + " games" : "stats forming";
 }
 /* Contestedness, honestly: the feeds carry no lobby count, so the band is
    derived from pick rate and labelled as such — never presented as a
    measured "players per lobby" number. */
 function contestedBand(c) {
+  if (!hasRealStats(c)) return "Not known yet";
   const p = Number(c.pickRate || 0);
   if (p >= 5) return "Very contested";
   if (p >= 2) return "Contested";
@@ -1233,7 +1280,7 @@ function contestedBand(c) {
   return "Quiet";
 }
 function trendText(c) {
-  if (c.trend == null) return "— new";
+  if (!hasRealStats(c) || c.trend == null || trendDataForming()) return "forming";
   const d = Number(c.trend);
   if (Math.abs(d) < 0.005) return "— steady";
   return (d < 0 ? "▼ " : "▲ ") + Math.abs(d).toFixed(2);
@@ -1249,12 +1296,12 @@ function pivotOptions(c) {
     const shared = (o.coreUnits || []).filter(u => mine.has(u)).length;
     return { o, shared, sameCarry: o.carryName && c.carryName && o.carryName === c.carryName };
   }).filter(x => x.sameCarry || x.shared >= 4)
-    .sort((a, b) => (b.shared - a.shared) || (a.o.avgPlacement - b.o.avgPlacement))
+    .sort((a, b) => (b.shared - a.shared) || ((a.o.avgPlacement ?? 99) - (b.o.avgPlacement ?? 99)))
     .slice(0, 3);
   if (!scored.length) return "";
   return `<h2>Pivot options — if this comp is taken</h2>
     <p class="muted small" style="margin-bottom:8px">Comps that share this carry or most of this board, so the switch costs the fewest units:</p>
-    ${scored.map(({ o, shared, sameCarry }) => `<a class="row" href="#/comp/${encodeURIComponent(o.id)}">${faceHtml(champIcon19(o.carryName || (o.coreUnits || [])[0]), o.title)}<span class="body"><b>${esc(o.title)}</b><span>${esc(o.tier)}-tier · avg ${esc(String(o.avgPlacement))} · ${sameCarry ? "same carry (" + esc(o.carryName) + ")" : shared + " shared units"}</span></span><span class="chev">›</span></a>`).join("")}`;
+    ${scored.map(({ o, shared, sameCarry }) => `<a class="row" href="#/comp/${encodeURIComponent(o.id)}">${faceHtml(champIcon19(o.carryName || (o.coreUnits || [])[0]), o.title)}<span class="body"><b>${esc(o.title)}</b><span>${esc(o.tier)}-tier · ${hasRealStats(o) ? "avg " + esc(String(o.avgPlacement)) : "stats forming"} · ${sameCarry ? "same carry (" + esc(o.carryName) + ")" : shared + " shared units"}</span></span><span class="chev">›</span></a>`).join("")}`;
 }
 /* root: optional container (Browse right pane does not use comps, but the
    same pattern keeps the full-page and pane renders identical). */
@@ -1273,7 +1320,7 @@ function renderComps(root) {
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · ${list.length} comps${compsUpdatedLine() ? " · " + esc(compsUpdatedLine()) : ""}</p>
     ${envToggleHtml()}
     ${env === "pbe" ? `<p class="muted small" style="margin-bottom:10px">PBE comps carry PBE stats — the boards are the same as LIVE.</p>` : ""}
-    <p class="muted small" style="margin-bottom:10px">Avg Place, Win %, Top 4 % and Pick Rate are ranked-game stats; Games is the number of games behind that comp (guide-only comps show "— games"). Trend is avg-place change vs the last update. No rank split (Diamond+/Platinum+) or day window (3/7/14 days) filter is shown.</p>
+    <p class="muted small" style="margin-bottom:10px">Avg Place, Win %, Top 4 % and Pick Rate are ranked-game stats where shown; Games is the number of games behind that comp. Guide-only comps show "stats forming" until ranked games back them. Trend is avg-place change vs the last update. No rank split (Diamond+/Platinum+) or day window (3/7/14 days) filter is shown.</p>
     <div class="comp-controls">
       <button type="button" class="dd-btn" id="compSearchBtn" aria-expanded="${compSearchOpen}"><span class="dd-label" id="compSearchLabel">🔍 ${compUI.q ? "“" + esc(compUI.q) + "”" : "Search"}</span><span class="dd-chev">▾</span></button>
       <select class="dd-select" id="compSortSel" aria-label="Sort comps">
@@ -1288,7 +1335,7 @@ function renderComps(root) {
       <input class="search" id="compq" type="search" placeholder="Search comps, units or traits…" value="${esc(compUI.q)}" autocomplete="off">
       <button type="button" class="btn ghost" id="compClearSearch" ${compUI.q ? "" : "hidden"}>✕ Clear</button>
     </div>
-    <button type="button" class="fav-toggle ${compUI.favOnly ? "on" : ""}" id="compFavToggle" aria-pressed="${compUI.favOnly}">★ Favorites only</button>
+    <button type="button" class="fav-toggle ${compUI.favOnly ? "on" : ""}" id="compFavToggle" aria-pressed="${compUI.favOnly}">★ Favourites only</button>
     <div id="compList"></div>
     <p class="muted small" style="margin-top:10px">Tiers: S ≤ 4.15 avg · A ≤ 4.42 · B ≤ 4.68 · else C. Tap a comp for the hex board, level guide and items.</p>
   </section>`;
@@ -1340,14 +1387,14 @@ function renderCompList(scope) {
   const cardHtml = c => `
       <a class="comp-card" href="#/comp/${encodeURIComponent(c.id)}">
         <div class="comp-top"><b>${esc(c.title)}</b>${tierPill(c.tier)}</div>
-        <div class="comp-meta">${esc(c.playstyle || "")} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")} · avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}% · win ${esc(String(c.winRate))}% · pick ${esc(String(c.pickRate))}%</div>
+        <div class="comp-meta">${esc(c.playstyle || "")} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")}${hasRealStats(c) ? ` · avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}% · win ${esc(String(c.winRate))}% · pick ${esc(String(c.pickRate))}%` : " · stats forming"}</div>
         <div class="comp-meta">${esc(gamesHtml(c))} · ${trendHtml(c)}</div>
         <div class="comp-traits">${(c.traits || []).slice(0, 4).map(t => { const name = t.replace(/^\d+\s+/, ""); const count = (t.match(/^\d+\s+/) || [""])[0]; return `<span class="pill">${esc(count + traitDisplayName(name))}</span>`; }).join("")}</div>
         <div class="roster">${(c.hex || []).slice(0, 9).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[D19.championCosts && D19.championCosts[h.unit] || h.cost] || "c1", h.items)).join("")}</div>
         <div class="comp-src">${isFav("comps", c.id) ? "★ Saved" : ""}</div>
       </a>`;
   if (compUI.sort !== "tier") {
-    const key = { avg: c => c.avgPlacement, win: c => -c.winRate, top4: c => -c.top4Rate, pick: c => -c.pickRate, games: c => -(c.games || 0) }[compUI.sort] || (c => c.avgPlacement);
+    const key = { avg: c => c.avgPlacement ?? 99, win: c => -(c.winRate ?? -1), top4: c => -(c.top4Rate ?? -1), pick: c => -(c.pickRate ?? -1), games: c => -(c.games || 0) }[compUI.sort] || (c => c.avgPlacement ?? 99);
     list = list.slice().sort((a, b) => key(a) - key(b));
     el.innerHTML = `<div class="comp-grid">${list.map(cardHtml).join("")}</div>`;
     return;
@@ -1391,10 +1438,11 @@ function renderCompDetail(id) {
     <p class="comp-actions"><a href="#/comps">← All comps</a>${c.teamPlannerCode ? ` <button class="btn teal-o" data-copycode="${esc(c.id)}">⧉ Code</button>` : ""} <button class="btn ${favd ? "gold" : "ghost"}" data-fav="comps:${esc(c.id)}">${favd ? "★ Saved" : "☆ Save comp"}</button></p>
     <h1>${esc(c.title)}</h1>
     <p class="sub">${esc(c.metaTitle || "")}</p>
-    <div class="tag-row">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE · " + PBE_PATCH : "LIVE · " + LIVE_PATCH)}</span><span class="pill">${esc(c.playstyle || "")}</span>${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
-    ${statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["PICK", String(c.pickRate) + "%", ""], ["GAMES", c.games ? fmtNum(c.games) : "—", ""], ["TREND", trendText(c), ""]])}
-    <p class="muted small" style="margin-bottom:10px">${compsUpdatedLine() ? esc(compsUpdatedLine()) + " · " : ""}Trend is avg-place change vs the last update (▼ better). ${c.games ? "Games is the number of games behind this comp." : "No games behind this comp yet — its stats are the guide's tier defaults."}</p>
-    <p class="muted small" style="margin-bottom:10px">Contested: <b>${esc(contestedBand(c))}</b> (from pick rate ${esc(String(c.pickRate))}%) · Difficulty: <b>${esc(c.difficulty || "Not stated")}</b></p>
+    <div class="tag-row">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE · " + pbePatchLabel() : "LIVE · " + livePatchLabel())}</span><span class="pill">${esc(c.playstyle || "")}</span>${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
+    ${hasRealStats(c) ? statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["PICK", String(c.pickRate) + "%", ""], ["GAMES", fmtNum(c.games), ""], ["TREND", trendText(c), ""]])
+      : `<div class="notice">Stats forming — no ranked games back this guide yet, so no average, top-4, win or pick rate is shown.</div>`}
+    <p class="muted small" style="margin-bottom:10px">${compsUpdatedLine() ? esc(compsUpdatedLine()) + " · " : ""}${hasRealStats(c) ? "Trend is avg-place change vs the last update (▼ better). Games is the number of games behind this comp." : "Stats will appear here once ranked games back this comp."}</p>
+    <p class="muted small" style="margin-bottom:10px">Contested: <b>${esc(contestedBand(c))}</b>${hasRealStats(c) ? " (from pick rate " + esc(String(c.pickRate)) + "%)" : ""} · Difficulty: <b>${esc(c.difficulty || "Not stated")}</b></p>
     <div class="comp-layout">
       <div>
         <h2>Hex board — frontline top, backline bottom</h2>
@@ -1452,8 +1500,9 @@ function riotPatchUrlFor(key) {
   return `https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-${slug}/`;
 }
 function patchNotesHtml(key, label, fallbackUrl) {
+  if (!key) return `<p class="muted small">Patch details are not available yet — check back after the next data refresh.</p>`;
   const p = PATCH_NOTES && PATCH_NOTES.patches && PATCH_NOTES.patches[key];
-  const url = (p && p.sourceUrl) || fallbackUrl || riotPatchUrlFor(key);
+  const url = fallbackUrl || riotPatchUrlFor(key);
   if (!p || p.status !== "published") {
     return `<p class="muted small">Full notes for ${esc(label)} aren't published yet — read them on Riot's site when they land: <a href="${esc(url)}" target="_blank" rel="noopener">Riot — TFT patch ${esc(label)}</a>.</p>`;
   }
@@ -1487,17 +1536,17 @@ function renderPatches() {
     ${envToggleHtml()}
     <div class="meta-grid">
       <div class="card ${isPbe ? "" : "gold-border"}">
-        <div class="tag-row"><span class="pill gold">LIVE · ${esc(LIVE_PATCH)}</span><span class="pill">Published ${esc(LIVE_LAUNCH)}</span></div>
+        <div class="tag-row"><span class="pill gold">LIVE · ${esc(livePatchLabel())}</span>${LIVE_LAUNCH ? `<span class="pill">Published ${esc(LIVE_LAUNCH)}</span>` : ""}</div>
         <p class="meta" style="margin-top:8px">${esc(LIVE_SET_LABEL)} is live — ${champCount} champions in the current set catalog. Older sets are automatically removed.</p>
         ${patchNotesHtml(LIVE_PATCH, LIVE_PATCH, riotPatchUrlFor(LIVE_PATCH))}
       </div>
       <div class="card teal-border">
-        <div class="tag-row"><span class="pill teal">NEXT · ${esc(NEXT_PATCH_KEY)}</span><span class="pill">Upcoming ${esc(NEXT_PATCH_LABEL)}</span></div>
+        <div class="tag-row"><span class="pill teal">NEXT · ${esc(NEXT_PATCH_KEY || "to be confirmed")}</span><span class="pill">Upcoming ${esc(NEXT_PATCH_LABEL)}</span></div>
         <p class="meta" style="margin-top:8px">Next scheduled live balance patch for ${esc(LIVE_SET_LABEL)}. Full notes appear here automatically once Riot publishes them.</p>
         ${patchNotesHtml(NEXT_PATCH_KEY, NEXT_PATCH_KEY, riotPatchUrlFor(NEXT_PATCH_KEY))}
       </div>
       <div class="card ${isPbe ? "gold-border" : "teal-border"}">
-        <div class="tag-row"><span class="pill teal">PBE · ${esc(PBE_PATCH)}</span><span class="pill">Upcoming ${esc(NEXT_PATCH_LABEL)}</span></div>
+        <div class="tag-row"><span class="pill teal">PBE · ${esc(pbePatchLabel())}</span><span class="pill">Upcoming ${esc(NEXT_PATCH_LABEL)}</span></div>
         <p class="meta" style="margin-top:8px">Preview patch on the Public Beta Environment for ${esc(LIVE_SET_LABEL)}.</p>
         <p class="meta">PBE comps: <a href="#/comps">Meta comps — PBE</a> (${(COMPS && COMPS.pbe || []).length} comps with PBE stats).</p>
         ${patchNotesHtml(pbeKey, PBE_PATCH, riotPatchUrlFor(pbeKey))}
@@ -1519,34 +1568,29 @@ function renderPatches() {
 }
 
 /* ---------- CONTACT ----------
-   Static site, no backend: the form composes an email to Jordon's inbox
-   via mailto: — it opens the visitor's email app with the feedback
-   pre-filled, nothing is sent until they press send there. The
-   destination address is assembled in JavaScript at submit time, from
-   parts — it never appears as a complete string in any served file, so
-   it can't be scraped from the page source or seen in the status bar on
-   hover. The Donate button links to Jordon's Buy Me a Coffee page
-   (https://buymeacoffee.com/jsgamingg — verified 5 Dec 2026, shows
-   "Jordon"). No amount is hardcoded in the URL: supporters choose the
-   amount on that page (floor $1 per coffee; the coffee price is set in
-   his Buy Me a Coffee settings, not here). */
+   The form posts to the site's own server endpoint (/api/contact, see
+   server/player_api.py), which stores the message for Jordon to read.
+   No email address is assembled or exposed anywhere in served code.
+   The Donate button links to Jordon's Buy Me a Coffee page; no amount
+   is hardcoded — supporters choose the amount there. */
 function renderContact() {
   $("#view").innerHTML = `
   <section>
     <p><a href="#/">← Home</a></p>
     <h1>Contact us</h1>
     <p class="sub">Questions, feedback, or a comp you want featured — send it straight to Jordon.</p>
-    <p><a href="#/about">About this site</a> — what TFT's Helper is, where its data comes from, and the Riot disclaimer.</p>
+    <p><a href="#/about">About this site</a> — what TFT's Helper is and the Riot disclaimer.</p>
     <div class="card contact-card">
       <form id="contactForm" class="contact-form">
         <label>Your name
-          <input name="name" type="text" placeholder="Your name" autocomplete="name" required>
+          <input name="name" type="text" placeholder="Your name" autocomplete="name" maxlength="80" required>
         </label>
         <label>Your message
-          <textarea name="message" rows="6" placeholder="Tell us what's on your mind…" required></textarea>
+          <textarea name="message" rows="6" placeholder="Tell us what's on your mind…" maxlength="4000" required></textarea>
         </label>
-        <button class="btn gold" type="submit">Send feedback</button>
-        <p class="muted small">This opens your email app with the message pre-filled — nothing is sent until you press send there. Replies come from Jordon.</p>
+        <input name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
+        <button class="btn gold" type="submit" id="contactSend">Send feedback</button>
+        <p class="muted small" id="contactStatus">Your message is stored on this site's server for Jordon to read. Please do not include passwords or payment details.</p>
       </form>
       <div class="donate-block">
         <p>Enjoying Tactician's Forge? If you'd like to support Jordon, you can leave a tip — you choose the amount. Donations are voluntary and unlock nothing: everything on the site stays free, and no Riot content is ever for sale.</p>
@@ -1555,26 +1599,37 @@ function renderContact() {
     </div>
     <div class="notice">TFT's Helper is an unofficial companion, made by Jordon.</div>
   </section>`;
-  $("#contactForm").addEventListener("submit", e => {
+  $("#contactForm").addEventListener("submit", async e => {
     e.preventDefault();
     const fd = new FormData(e.target);
     const name = (fd.get("name") || "").toString().trim();
-    const msg = (fd.get("message") || "").toString().trim();
-    const subject = encodeURIComponent("TFT's Helper feedback" + (name ? " — " + name : ""));
-    const body = encodeURIComponent("Hi Jordon,\n\n" + msg + "\n\n— " + (name || "A visitor"));
-    /* Destination assembled here, at submit time, from parts — the full
-       address never appears in any served file. */
-    const to = ["jsgamingggg", "@", "gmail", ".com"].join("");
-    location.href = "mailto:" + to + "?subject=" + subject + "&body=" + body;
-    toast("Opening your email app…");
+    const message = (fd.get("message") || "").toString().trim();
+    const website = (fd.get("website") || "").toString();
+    const status = $("#contactStatus"), btn = $("#contactSend");
+    if (!name || !message) return;
+    btn.disabled = true; status.textContent = "Sending…";
+    try {
+      const r = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, message, website })
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok || !data.ok) throw new Error(data.message || "send failed");
+      e.target.reset();
+      status.textContent = "Thanks — your message has been sent to Jordon.";
+      toast("Message sent — thank you.");
+    } catch (err) {
+      status.textContent = "Sorry — the message could not be sent just now. Please try again later.";
+    } finally { btn.disabled = false; }
   });
 }
 
-/* ---------- FAVORITES / ABOUT ---------- */
+/* ---------- FAVOURITES / ABOUT ---------- */
 function renderFavs() {
-  /* Favorites are resolved against the CURRENT set only. Anything saved
+  /* Favourites are resolved against the CURRENT set only. Anything saved
      from a removed set simply doesn't resolve and is skipped — the page
-     never breaks on stale favorites. */
+     never breaks on stale favourites. */
   const champ19Favs = (favs.champs || []).map(id => { const c = D19.championDetails && D19.championDetails[id]; return c ? { name: c.name, cost: c.cost } : null; }).filter(Boolean);
   const item19Favs = (favs.items || []).map(id => { const it = (D19.items || []).find(i => i.name === id); return it ? { name: it.name } : null; }).filter(Boolean);
   const aug19Favs = (favs.augments || []).map(id => { const a = (D19.augments || []).find(x => x.name === id); return a ? { name: a.name } : null; }).filter(Boolean);
@@ -1583,8 +1638,8 @@ function renderFavs() {
   $("#view").innerHTML = `
   <section>
     <p><a href="#/">← Home</a></p>
-    <h1>My favorites</h1>
-    <p class="sub">Champions, items and augments save on this device only. Comp favorites sync with the app when signed in with Google.</p>
+    <h1>My favourites</h1>
+    <p class="sub">Sign in with Google to sync all favourites — comps, champions, items and augments — across devices. Signed out, they save on this device only.</p>
     <div id="syncCard"></div>
     ${empty ? `<div class="empty">Nothing saved yet.<br><span class="small">Tap ☆ on any champion, item, augment or comp to save it here.</span></div>` : `
     ${compFavs.length ? `<h2>Comps</h2>${compFavs.map(c => `<a class="row" href="#/comp/${encodeURIComponent(c.id)}">${faceHtml(champIcon19(c.carryName || (c.coreUnits || [])[0]), c.title)}<span class="body"><b>${esc(c.title)}</b><span>${esc(c.tier)}-tier · ${esc(c.playstyle || "")} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")}</span></span><span class="chev">›</span></a>`).join("")}` : ""}
@@ -1608,24 +1663,23 @@ function renderAbout() {
     </div>
     <h2 class="teal">What's in v2 — and what isn't</h2>
     <div class="card">
-      <p class="kv">In: split-screen homepage (Browse + Compositions), Set ${LIVE_SET_NUM} live (patch ${esc(LIVE_PATCH)}) and PBE (${esc(PBE_PATCH)}), champion/item/augment/trait browsers, meta comps with tiers, hex boards and level guides, full patch notes on-site, patches, on-device favorites, Google sign-in with cloud-synced comp favorites, and a proper desktop website layout.<br><br>
+      <p class="kv">In: split-screen homepage (Browse + Compositions), Set ${LIVE_SET_NUM} live (patch ${esc(livePatchLabel())}) and PBE (${esc(pbePatchLabel())}), champion/item/augment/trait browsers, meta comps with tiers, hex boards and level guides, full patch notes on-site, patches, favourites, Google sign-in with cloud-synced favourites, and a proper desktop website layout.<br><br>
       Not in v2: the floating live-match overlay (Android-only), push notifications, APK self-updates.</p>
     </div>
     <h2 class="teal">Fast, no ads, works offline</h2>
     <div class="card">
       <p class="kv">No ads, no tracking scripts, self-hosted icons. The site is a PWA: install it from your browser (Add to Home screen / Install) and the current patch's champions, items, comps and guides keep working offline. <button class="btn gold" data-install-app type="button">Install the app</button></p>
     </div>
-    <div class="footer">TFT's Helper web v2 · Set ${LIVE_SET_NUM} live (patch ${esc(LIVE_PATCH)})</div>
+    <div class="footer">TFT's Helper web v2 · Set ${LIVE_SET_NUM} live (patch ${esc(livePatchLabel())})</div>
   </section>`;
   if (window.TFHAuth) window.TFHAuth.paintSyncCard();
 }
 
 /* ---------- GUIDES (Set 19) ----------
    All guide content comes from data/set19_guides.json, hand-built from
-   verified sources (see that file's "sources" key). Nothing here is
-   invented: unlock conditions are Riot's words, shop odds / XP / econ
-   are the published Set 19 tables, patch diffs are Riot's own 19.1
-   numbers. Where a source does not give a number, the page says so. */
+   verified data. Nothing here is invented: unlock conditions are
+   the official wording, shop odds / XP / econ are the published
+   Set 19 tables, patch diffs are the official numbers. Where a source does not give a number, the page says so. */
 function guidesMissing() {
   return `<div class="empty">Guide data has not loaded yet — check back after the next site build.</div>`;
 }
@@ -1661,11 +1715,11 @@ const GUIDE_HUB_CARDS = [
   { id: "econ", icon: "💰", title: "Econ & streaks", desc: "Interest breakpoints, streak gold, base income, and carousel priority — the economy rules in one place.", pane: true, route: "#/econ" },
   { id: "leveling", icon: "📈", title: "Levelling guide", desc: "Fast 8, Fast 9, Standard and reroll — when to level, what each level costs, and the shop odds at every level.", pane: true, route: "#/leveling" },
   { id: "positioning", icon: "🧭", title: "Positioning guide", desc: "Frontline and backline, protecting the carry, corners, and when to spread or clump.", pane: true, route: "#/positioning" },
-  { id: "unlocks", icon: "🔓", title: "Unlocks guide", desc: "All 32 unlockable champions — the exact unlock condition and level requirement for each.", pane: true, route: "#/unlocks" },
+  { id: "unlocks", icon: "🔓", title: "Unlocks guide", desc: "Every unlockable champion — the exact unlock condition and level requirement for each.", pane: true, route: "#/unlocks" },
   { id: "quests", icon: "✦", title: "Prismatic Quests", desc: "The five traits whose Prismatic breakpoint only opens through a Prismatic quest augment.", pane: true, route: "#/quests" },
   { id: "collab", icon: "🎵", title: "Collab explainer", desc: "The trait that lands on a different set of champions every game — what it does and how it ties to Sona.", pane: true, route: "#/collab" },
   { id: "tools", icon: "🎲", title: "Roll calculator & item builder", desc: "Your odds of hitting a unit for the gold you have, what two components build, and what to build with what you have.", pane: true, route: "#/tools" },
-  { id: "patches", icon: "🩹", title: "Patch diffs & movers", desc: "What changed in 19.1 with before → after numbers, which comps rose and fell, and LIVE vs PBE.", pane: false, href: "#/patches" },
+  { id: "patches", icon: "🩹", title: "Patch diffs & movers", desc: "What changed in the latest patch with before → after numbers, which comps rose and fell, and LIVE vs PBE.", pane: false, href: "#/patches" },
   { id: "player", icon: "🔍", title: "Player lookup", desc: "Search a Riot ID for rank, recent placements and comps played.", pane: false, href: "#/player" }
 ];
 function renderGuides(root) {
@@ -1694,8 +1748,8 @@ function renderUnlocks(root) {
   view.innerHTML = `
   <section>
     ${guideBackHtml(inPane)}
-    <h1>Unlocks guide — 32 unlockable champions</h1>
-    <p class="sub">Set 19 · ${esc(g.setName)} · The exact unlock condition for each of the 32 locked champions. Level is shown only where one applies.</p>
+    <h1>Unlocks guide — ${(g.unlocks || []).length} unlockable champions</h1>
+    <p class="sub">Set 19 · ${esc(g.setName)} · The exact unlock condition for each locked champion. Level is shown only where one applies.</p>
     <p class="kv" style="margin-bottom:12px">${esc(g.unlockRules)}</p>
     <input class="search" id="uq" type="search" placeholder="Search unlockable champions…" value="${esc(unlockUI.q)}" autocomplete="off">
     <div class="chips">${costs.map(c => `<button class="chip ${unlockUI.cost === c ? "on" : ""}" data-ucost="${c}">${c === "all" ? "All costs" : c + "-cost"}</button>`).join("")}</div>
@@ -1768,7 +1822,7 @@ function renderCollab(root) {
     ${collabCombinationsHtml()}
     <h2>Collab and Sona</h2>
     <p class="kv">Sona (7-cost, Producer / Collab) is unlockable: ${esc((g.unlocks.find(u => u.name === "Sona") || {}).condition || "")} ${esc("Level " + ((g.unlocks.find(u => u.name === "Sona") || {}).level || "") + " required.")}</p>
-    <div class="roster"><button type="button" class="face-btn" data-pop="champ:Sona">${faceHtml(champIcon19("Sona"), "Sona", "c7")}</button></div>
+    <div class="roster"><button type="button" class="face-btn" data-pop="champ:Sona" aria-label="Sona">${faceHtml(champIcon19("Sona"), "Sona", "c7")}</button></div>
   </section>`;
 }
 function shopOddsTableHtml() {
@@ -2279,8 +2333,10 @@ function renderProfile() {
     <section>
       <p><a href="#/">← Home</a></p>
       <h1>Profile</h1>
-      <div class="notice">Google sign-in isn't set up yet — the profile needs it to save your linked LoL account. (Setup: paste the Firebase web app config into <b>firebase-config.js</b> and add this site's domain in Firebase → Authentication → Authorized domains.)</div>
+      <div class="notice">Google sign-in is not set up yet — the profile needs it to save your linked LoL account.</div>
+      <div id="syncCard"></div>
     </section>`;
+    if (window.TFHAuth) window.TFHAuth.paintSyncCard();
     return;
   }
   if (!A.isSignedIn()) {
@@ -2306,7 +2362,9 @@ function renderProfile() {
     <div class="btn-row"><button class="btn ghost" id="profileSignOut">Log out</button></div></div>
     <div id="linkedAccountBox"><div class="loading">Loading your linked account…</div></div>
     <div id="profileMatches"></div>
+    <div id="syncCard"></div>
   </section>`;
+  if (window.TFHAuth) window.TFHAuth.paintSyncCard();
   $("#profileSignOut").addEventListener("click", () => A.signOut());
   A.getLinkedAccount().then(acct => {
     const box = $("#linkedAccountBox");
@@ -2357,7 +2415,7 @@ function pbeLiveDiffHtml() {
   (COMPS.live || []).forEach(c => { liveByTitle[normTitle(c.title)] = c; });
   const rows = (COMPS.pbe || []).map(p => {
     const l = liveByTitle[normTitle(p.title)];
-    if (!l) return null;
+    if (!l || !hasRealStats(l) || !hasRealStats(p)) return null;
     return { title: p.title, live: l.avgPlacement, pbe: p.avgPlacement, delta: +(p.avgPlacement - l.avgPlacement).toFixed(2) };
   }).filter(Boolean).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
   if (!rows.length) return `<p class="muted small">No comp appears in both LIVE and PBE yet, so no diff can be computed.</p>`;
@@ -2369,7 +2427,9 @@ function pbeLiveDiffHtml() {
 function moversHtml() {
   if (!COMPS) return "";
   const all = (COMPS.live || []).concat(COMPS.pbe || []).filter(c => c.trend != null && Math.abs(c.trend) >= 0.05);
-  if (!all.length) return `<p class="muted small">No comp has moved by 0.05 avg place or more since the last data update (${esc(compsUpdatedLine())}). Movers appear here automatically after the next refresh.</p>`;
+  if (!all.length) return `<p class="muted small">${trendDataForming()
+    ? "Trend data is still forming — there is no measured movement to show yet. Movers will appear here once comps have moved between data updates."
+    : "No comp has moved by 0.05 avg place or more since the last data update. Movers appear here automatically after the next refresh."}${compsUpdatedLine() ? " (" + esc(compsUpdatedLine()) + ")" : ""}</p>`;
   const risers = all.filter(c => c.trend < 0).sort((a, b) => a.trend - b.trend).slice(0, 5);
   const fallers = all.filter(c => c.trend > 0).sort((a, b) => b.trend - a.trend).slice(0, 5);
   const row = c => `<tr><td><b>${esc(c.title)}</b></td><td>${esc(c.env === "pbe" ? "PBE" : "LIVE")}</td><td>${c.avgPlacement}</td><td>${trendHtml(c)}</td></tr>`;
@@ -2543,7 +2603,7 @@ async function startLiveSync() {
   setInterval(pollCatalogVersion, 60000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) pollCatalogVersion(); });
 }
-loadData().then(() => { startLiveSync(); route(); });
+window.TFH_READY = loadData().then(() => { startLiveSync(); route(); });
 
 /* Bridge for auth.js (classic scripts: top-level let/const are not on window). */
 window.TFH = {
@@ -2560,5 +2620,7 @@ window.TFH = {
   toggleFav: toggleFav,
   isFav: isFav,
   saveFavs: saveFavs,
+  clearLocalData: clearLocalData,
+  get ready() { return window.TFH_READY || Promise.resolve(); },
   apiNameToDisplay: apiNameToDisplay
 };

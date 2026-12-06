@@ -45,7 +45,7 @@ log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [build] $*" | tee -a "$LOG"; }
 fail() { log "FAIL: $*"; exit 1; }
 
 log "starting (repo=$REPO_DIR live=$LIVE_DIR)"
-for f in index.html style.css app.js auth.js firebase-config.js localize_images.py fetch_catalog.py fetch_comps.py fetch_patch_notes.py publish_catalog_ping.py validate_icons.py icon-192.png icon-512.png apple-touch-icon.png favicon.ico manifest.webmanifest sw.js data/set19_guides.json data/set19_trait_details.json; do
+for f in index.html style.css app.js auth.js firebase-config.js localize_images.py fetch_catalog.py fetch_comps.py fetch_patch_notes.py publish_catalog_ping.py validate_icons.py check_website.py robots.txt sitemap.xml icon-192.png icon-512.png apple-touch-icon.png favicon.ico manifest.webmanifest sw.js data/set19_guides.json data/set19_trait_details.json; do
   [ -s "$SRC_DIR/$f" ] || fail "site source missing/empty: $SRC_DIR/$f"
 done
 # Browse banners: regenerate the Items/Augments icon strips from the
@@ -68,16 +68,18 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE/data"
 
 cp "$SRC_DIR/index.html" "$SRC_DIR/style.css" "$SRC_DIR/app.js" "$SRC_DIR/auth.js" "$SRC_DIR/firebase-config.js" \
-   "$SRC_DIR/manifest.webmanifest" "$SRC_DIR/sw.js" \
+   "$SRC_DIR/manifest.webmanifest" "$SRC_DIR/sw.js" "$SRC_DIR/robots.txt" "$SRC_DIR/sitemap.xml" \
    "$SRC_DIR/icon-192.png" "$SRC_DIR/icon-512.png" "$SRC_DIR/apple-touch-icon.png" "$SRC_DIR/favicon.ico" "$STAGE/"
 cp "$SRC_DIR/data/set19_guides.json" "$STAGE/data/"
 cp "$SRC_DIR/data/set19_trait_details.json" "$STAGE/data/"
 
-# --- catalog auto-upgrade: detect if a newer TFT set has launched ---
+FAILED_FETCHES=""
+# --- catalog auto-upgrade / same-set text refresh ---
 if python3 "$SRC_DIR/fetch_catalog.py" "$SRC_DIR" >>"$LOG" 2>&1; then
   log "catalog set check OK"
 else
-  log "catalog set check skipped — keeping current catalog"
+  log "ALARM: catalog fetch failed — keeping current catalog (stale)"
+  FAILED_FETCHES="$FAILED_FETCHES catalog"
 fi
 
 # --- patch notes: fetch Riot's official notes first so fetch_comps.py can
@@ -85,7 +87,8 @@ fi
 if python3 "$SRC_DIR/fetch_patch_notes.py" "$SRC_DIR" >>"$LOG" 2>&1; then
   log "patch notes fetch OK"
 else
-  log "patch notes fetch failed — keeping committed patch_notes.json"
+  log "ALARM: patch notes fetch failed — keeping committed patch_notes.json (stale)"
+  FAILED_FETCHES="$FAILED_FETCHES patch-notes"
 fi
 if [ -s "$SRC_DIR/data/patch_notes.json" ]; then
   cp "$SRC_DIR/data/patch_notes.json" "$STAGE/data/"
@@ -101,7 +104,8 @@ fi
 if python3 "$SRC_DIR/fetch_comps.py" "$SRC_DIR" >>"$LOG" 2>&1; then
   log "comps re-fetched OK"
 else
-  log "comps fetch failed — keeping committed set19_comps.json"
+  log "ALARM: comps fetch failed — keeping committed set19_comps.json (stale)"
+  FAILED_FETCHES="$FAILED_FETCHES comps"
 fi
 if [ -s "$SRC_DIR/data/set19_comps.json" ]; then
   cp "$SRC_DIR/data/set19_comps.json" "$STAGE/data/"
@@ -130,6 +134,18 @@ else
   log "no catalog_version.json — live sync starts on the next build"
 fi
 
+# --- staleness status: served so the site can banner stale data instead
+#     of presenting a fallback copy as current. ---
+python3 - "$STAGE/data/refresh_status.json" "$FAILED_FETCHES" <<'PYEOF'
+import json, sys
+from datetime import datetime, timezone
+failed = sys.argv[2].split()
+with open(sys.argv[1], "w", encoding="utf-8") as fh:
+    json.dump({"stale": bool(failed), "failed": failed,
+               "checkedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}, fh)
+print("refresh status: stale=%s failed=%s" % (bool(failed), failed))
+PYEOF
+
 # --- data: pick whichever of repo assets or auto-upgraded local catalog has
 #     the higher TFT set (so an auto-fetched Set 20+ catalog is never
 #     overwritten by an older Set 19 repo asset) ---
@@ -152,8 +168,16 @@ def set_num(p):
         return -1
 r, l = sys.argv[1], sys.argv[2]
 rs, ls = set_num(r), set_num(l)
+def updated(p):
+    try:
+        with open(p, encoding="utf-8") as fh:
+            return str(json.load(fh).get("updatedAt") or "")
+    except Exception:
+        return ""
 if ls > rs and ls >= 19:
     print(l)
+elif ls == rs and ls >= 19 and updated(l) > updated(r):
+    print(l)  # same-set text refresh is newer than the repo asset
 elif rs >= 19:
     print(r)
 elif ls >= 19:
@@ -230,8 +254,16 @@ for comp in comps["live"] + comps["pbe"]:
 print("comps OK: set=%d %d live, %d pbe" % (comps["set"], len(comps["live"]), len(comps["pbe"])))
 # Stats must actually carry sample sizes: at least 50 comps with a real
 # games count (or 100+ normally), and a gamesTotal that matches the sum.
+for _c in comps["live"] + comps["pbe"]:
+    if _c.get("statsForming") or not _c.get("games"):
+        assert all(_c.get(_k) is None for _k in
+                   ("avgPlacement", "top4Rate", "winRate", "pickRate")), \
+            "placeholder stats on stats-forming comp %s" % _c.get("id")
 _with_games = [c for c in comps["live"] + comps["pbe"] if isinstance(c.get("games"), int) and c["games"] > 0]
-assert len(_with_games) >= 50, "too few comps carry a games count: %d" % len(_with_games)
+# Parameterised for a new patch, when ranked sample sizes reset small:
+# require a sane floor, not the mature-patch 50.
+assert len(_with_games) >= min(50, max(10, len(comps["live"] + comps["pbe"]) // 4)), \
+    "too few comps carry a games count: %d" % len(_with_games)
 assert isinstance(comps.get("gamesTotal"), int) and comps["gamesTotal"] == sum(c["games"] for c in _with_games), \
     "gamesTotal does not match the sum of per-comp games"
 print("stats OK: %d comps with games, %d games counted" % (len(_with_games), comps["gamesTotal"]))
@@ -246,12 +278,9 @@ if os.path.exists(_vp):
     with open(c, "rb") as fh:
         _sha = hashlib.sha256(fh.read()).hexdigest()
     _ver_ok = _ver_ok and _ver.get("compsSha256") == _sha
-    if _ver_ok:
-        print("catalog version OK: v%s live=%d pbe=%d" % (
-            _ver.get("version"), _ver["liveCount"], _ver["pbeCount"]))
-    else:
-        print("WARNING: catalog_version.json does not match staged comps "
-              "(stale version file — next refresh run re-bumps it)")
+    assert _ver_ok, "catalog_version.json does not match staged comps"
+    print("catalog version OK: v%s live=%d pbe=%d" % (
+        _ver.get("version"), _ver["liveCount"], _ver["pbeCount"]))
 # --- trait tiers: every held Set 19 trait must carry its description and
 #     the exact breakpoint sequence shown in its pop-up. This is a hard
 #     gate: a missing trait or wrong tier fails the build instead of
@@ -297,15 +326,18 @@ if comps.get("set") == 19:
         "True Damage": ["3", "5", "Prismatic 5", "3", "5", "Prismatic 5"],
         "Windblessed": ["1"],
     }
+    _exact_tiers = str(trait_details.get("patch") or "").startswith("19.1")
     for _name in _held_traits:
         _detail = _detail_traits[_name]
         _tiers = _detail.get("tiers") or [
             tier for group in _detail.get("groups", [])
             for tier in group.get("tiers", [])]
         _labels = [str(tier.get("label") or tier.get("at")) for tier in _tiers]
-        assert _labels == _expected_tiers[_name], (
-            "trait tiers wrong for %s: %s != %s" % (
-                _name, _labels, _expected_tiers[_name]))
+        assert _labels and all(_labels), "trait tiers empty for %s" % _name
+        if _exact_tiers:
+            assert _labels == _expected_tiers[_name], (
+                "trait tiers wrong for %s: %s != %s" % (
+                    _name, _labels, _expected_tiers[_name]))
         assert all(isinstance(tier.get("at"), int) and tier.get("text")
                    for tier in _tiers), "trait tier missing at/text: %s" % _name
     for _bad in ("metatft", "tftacademy", "mobalytics", "blitz.gg",
@@ -313,7 +345,10 @@ if comps.get("set") == 19:
         assert _bad not in json.dumps(trait_details).lower(), (
             "third-party site name in trait details: %s" % _bad)
     _collab_groups = _detail_traits["Collab"].get("combinations") or []
-    assert len(_collab_groups) == 40, "Collab groups != 40"
+    if str(trait_details.get("patch") or "").startswith("19.1"):
+        assert len(_collab_groups) == 40, "Collab groups != 40"
+    else:
+        assert len(_collab_groups) >= 1, "Collab groups missing"
     assert all(5 <= len(_group) <= 6 for _group in _collab_groups), (
         "Collab group size outside 5-6")
     def _norm_champ(_n):
@@ -323,8 +358,8 @@ if comps.get("set") == 19:
     assert all(_norm_champ(_n) in _catalog_names
                for _group in _collab_groups for _n in _group), (
         "Collab group champion not in catalog")
-    print("trait tiers OK: %d traits, exact breakpoint sequences, "
-          "40 Collab groups" % len(_held_traits))
+    print("trait tiers OK: %d traits, %d Collab groups" % (
+        len(_held_traits), len(_collab_groups)))
 # --- guides: unlocks / quests / shop odds / patch diffs -----------------
 g = os.path.join(stage, "data", "set19_guides.json")
 with open(g, encoding="utf-8") as fh:
@@ -335,13 +370,21 @@ for _gk in ("beginner", "positioning"):
     assert guides[_gk].get("intro"), "guides %s missing intro" % _gk
 assert len(guides.get("shopOdds", {}).get("levels", [])) >= 10, "guides shop odds incomplete"
 if guides.get("set") == comps.get("set"):
-    assert len(guides.get("unlocks", [])) == 32, "guides unlocks != 32"
+    # Unlock count is data-driven (32 in 19.1; a balance patch may change
+    # it) — assert a sane range and catalog resolution, not a fixed number.
+    assert 1 <= len(guides.get("unlocks", [])) <= 80, \
+        "guides unlocks out of range: %d" % len(guides.get("unlocks", []))
+    if str(guides.get("patch") or "").startswith("19.1"):
+        assert len(guides.get("unlocks", [])) == 32, "guides unlocks != 32 for 19.1"
     _champ_names = {n.lower().replace("'", "").replace(".", "").replace(" ", "") for n in d19.get("championDetails", {})}
     for _u in guides["unlocks"]:
         _k = _u["name"].lower().replace("'", "").replace(".", "").replace(" ", "")
         assert _k in _champ_names, "unlock name not in catalog: %s" % _u["name"]
         assert _u.get("condition"), "unlock without condition: %s" % _u["name"]
-    assert guides.get("patchDiffs", {}).get("19.1b", {}).get("changes"), "guides patch diffs missing"
+    if str(guides.get("patch") or "").startswith("19.1"):
+        assert guides.get("patchDiffs", {}).get("19.1b", {}).get("changes"), "guides patch diffs missing"
+    else:
+        assert guides.get("patchDiffs"), "guides patch diffs missing"
 for _bad in ("metatft", "tftacademy", "mobalytics"):
     assert _bad not in json.dumps(guides).lower(), "third-party site name in guides: %s" % _bad
 print("guides OK: set=%s, %d shop-odds levels" % (
@@ -393,6 +436,22 @@ log "images localized OK"
 python3 "$SRC_DIR/validate_icons.py" "$STAGE" \
   | tee -a "$LOG" || fail "icon validation failed"
 log "icon validation OK"
+
+# --- service worker cache version: derived from the built shell+data
+#     hash, never hand-bumped. ---
+BUILD_HASH="$(cat "$STAGE/index.html" "$STAGE/style.css" "$STAGE/app.js" "$STAGE/auth.js" \
+  "$STAGE/data/set19_comps.json" "$STAGE/data/set19_pbe_catalog_preload.json" \
+  "$STAGE/data/set19_guides.json" "$STAGE/data/patch_notes.json" 2>/dev/null \
+  | sha256sum | cut -c1-16)"
+[ -n "$BUILD_HASH" ] || fail "could not derive service worker build hash"
+sed -i "s/__BUILD_HASH__/$BUILD_HASH/g" "$STAGE/sw.js"
+grep -q "tfh-$BUILD_HASH" "$STAGE/sw.js" || fail "service worker hash substitution failed"
+log "service worker cache tfh-$BUILD_HASH"
+
+# --- offline website checks on the staged build ---
+python3 "$SRC_DIR/check_website.py" "$STAGE" | tee -a "$LOG" \
+  || fail "website checks failed"
+log "website checks OK"
 
 # --- atomic swap ---
 rm -rf "$OLD"

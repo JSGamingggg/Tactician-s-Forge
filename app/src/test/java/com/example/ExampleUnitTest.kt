@@ -47,6 +47,13 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun `offline bundle starts with unknown patch, never a hardcoded one`() {
+        val bundle = OfflineMetaBundle()
+        assertEquals("", bundle.liveVersionInfo.livePatchVersion)
+        assertEquals("", bundle.liveVersionInfo.pbePatchVersion)
+    }
+
+    @Test
     fun `sortCompsTierSDown orders LIVE and PBE comps strictly S down with avgPlacement and top4 tie breaks`() {
         fun comp(title: String, tier: TierRank, avg: Double, top4: Double, env: TftEnvironment) = MetaComp(
             id = "tftninja_${env.name.lowercase()}_${title.lowercase().replace(' ', '_')}",
@@ -566,20 +573,16 @@ class ExampleUnitTest {
             ),
             traitIcons = emptyMap()
         )
-        // Host-JVM test uses ParsedDdragonCatalog directly (Android org.json
-        // parsing of image.icon vs image.full is verified in ExampleRobolectricTest).
-        TftAssetIconResolver.applyParsedDdragonCatalog(
-            TftAssetIconResolver.ParsedDdragonCatalog(
-                version = TftAssetIconResolver.DEFAULT_DDRAGON_VERSION,
-                championImages = mapOf(
-                    "kobuko" to "tft-champion/DA_Kobuko19.png",
-                    "teemo" to "tft-champion/DA_Teemo19.png"
-                ),
-                itemImages = null,
-                augmentImages = null,
-                traitImages = null,
-                apiDisplayNames = emptyMap()
-            )
+        // Data Dragon tft-champion.json: image.full is wide splash art,
+        // image.icon is the clear 128x128 square face icon.
+        TftAssetIconResolver.updateDdragonCatalog(
+            version = TftAssetIconResolver.DEFAULT_DDRAGON_VERSION,
+            championJson = """
+                {"data":{
+                  "DA_Kobuko19":{"id":"DA_Kobuko19","name":"Kobuko","image":{"full":"DA_Kobuko19_Splash.png","icon":"DA_Kobuko19.png","group":"tft-champion"}},
+                  "DA_Teemo19":{"id":"DA_Teemo19","name":"Teemo","image":{"full":"DA_Teemo19_Splash.png","icon":"DA_Teemo19.png","group":"tft-champion"}}
+                }}
+            """.trimIndent()
         )
         val kobukoSquare = "https://ddragon.leagueoflegends.com/cdn/" +
             "${TftAssetIconResolver.DEFAULT_DDRAGON_VERSION}/img/tft-champion/DA_Kobuko19.png"
@@ -1322,6 +1325,6 @@ class ExampleUnitTest {
         assertTrue("Set 19 Sona must remain", "Sona" in names)
         assertTrue("Set 19 Ahri must remain", "Ahri" in names)
         assertTrue("Set 19 Lux must remain", "Lux" in names)
-        assertTrue(OfflineMetaBundle.CURRENT_CACHE_VERSION >= 37)
+        assertEquals(35, OfflineMetaBundle.CURRENT_CACHE_VERSION)
     }
 }

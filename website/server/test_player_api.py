@@ -134,6 +134,17 @@ def match(mid, dt, placement, champ):
     }
 
 
+def post_json(url, payload):
+    req = urllib.request.Request(
+        url, data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read().decode() or "{}")
+
+
 def get(url):
     req = urllib.request.Request(url)
     try:
@@ -151,6 +162,8 @@ def main():
     base_env["PLAYER_API_HOST"] = "127.0.0.1"
     base_env["PLAYER_API_PORT"] = str(API_PORT)
     base_env["PLAYER_API_CACHE_DIR"] = cache_dir
+    contact_file = os.path.join(cache_dir, "contact-messages.jsonl")
+    base_env["CONTACT_MESSAGES_FILE"] = contact_file
     base_env["RIOT_BASE_OVERRIDE"] = (
         "http://127.0.0.1:%d/{routing}" % MOCK_PORT)
     api = "http://127.0.0.1:%d" % API_PORT
@@ -181,6 +194,26 @@ def main():
         check("no Riot calls without key", len(hits) == 0, hits)
         s, body = get(api + "/api/player/status")
         check("status reports unconfigured", s == 200 and body.get("configured") is False, body)
+        # --- contact form: stored server-side, no email involved -------
+        s, body = post_json(api + "/api/contact",
+                            {"name": "Test Visitor", "message": "Hello!",
+                             "website": ""})
+        check("contact accepted", s == 200 and body.get("ok") is True, body)
+        stored = []
+        if os.path.isfile(contact_file):
+            stored = [json.loads(x) for x in open(contact_file) if x.strip()]
+        check("contact stored as JSON line",
+              len(stored) == 1 and stored[0].get("name") == "Test Visitor"
+              and stored[0].get("message") == "Hello!", stored)
+        s, body = post_json(api + "/api/contact",
+                            {"name": "Bot", "message": "spam",
+                             "website": "http://example.invalid"})
+        stored2 = [json.loads(x) for x in open(contact_file) if x.strip()]
+        check("honeypot silently dropped",
+              s == 200 and len(stored2) == 1, (s, stored2))
+        s, body = post_json(api + "/api/contact",
+                            {"name": "", "message": "", "website": ""})
+        check("empty contact rejected", s == 400, (s, body))
     finally:
         proc.terminate()
         proc.wait(timeout=5)

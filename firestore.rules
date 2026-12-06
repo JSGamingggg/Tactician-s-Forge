@@ -138,6 +138,18 @@ service cloud.firestore {
       allow delete: if isOwner(userId) && isValidId(compId);
     }
 
+    match /users/{userId}/favouriteItems/{docId} {
+      allow get, list, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) &&
+        incoming().keys().hasOnly(['userId','kind','name','createdAt','updatedAt']) &&
+        incoming().userId == userId &&
+        incoming().kind in ['champs','items','augments'] &&
+        incoming().name is string && incoming().name.size() >= 1 &&
+        incoming().name.size() <= 120 &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+    }
+
     match /users/{userId}/tracked_players/{playerId} {
       allow get: if isOwner(userId) && isValidId(playerId);
       allow list: if isOwner(userId);

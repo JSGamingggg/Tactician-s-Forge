@@ -45,15 +45,23 @@ mobile-app UI. Phones keep the bottom nav plus a back button (see below).
 - **Patches** — LIVE 19.1 / NEXT 19.2 / PBE 19.2-PBE cards with the **full
   official patch notes rendered inline** under each card (expandable), plus
   the Riot source link (see Patch notes)
-- **Contact** — feedback form (opens the visitor's email app, pre-filled
-  and addressed to Jordon; his address is assembled in JavaScript at
-  submit time and never appears on the page), plus a **Donate to Jordon**
+- **Contact** — feedback form posting to the site's own server endpoint
+  (`POST /api/contact` in `server/player_api.py`), which stores each
+  message as a JSON line in `CONTACT_MESSAGES_FILE` (default
+  `contact-messages.jsonl` in the player-API cache dir) for Jordon to
+  read on the server. No email address is assembled or exposed anywhere
+  in served code. Plus a **Donate to Jordon**
   button linking to his Buy Me a Coffee page (https://buymeacoffee.com/jsgamingg, verified 5 Dec
   2026 — shows "Jordon"; opens in a new tab, no amount hardcoded, the
   supporter chooses the amount there).
-- **Favorites** — star anything; saved in the browser (localStorage).
-  Signed-in users also sync **comp** favorites with the app (see Sign-in
-  below).
+- **Favourites** — star anything; saved in the browser (localStorage).
+  Signed-in users sync **all** favourites (comps, champions, items,
+  augments) via Firebase (see Sign-in below), with local fallback.
+- **Account controls** — the favourites/profile sync card offers
+  "Clear data on this device" (local favourites/searches only) and, when
+  signed in, "Delete my account and data" (double confirm; deletes
+  favourites, preferences, linked account and tracked players from
+  Firestore, then the Firebase auth user, then local data).
 - **LIVE / PBE toggle** — the same environment switch the app has on its
   comps, champion and patches screens. The app uses one Set 19 catalog for
   both environments, so champions/items/augments/traits are identical in
@@ -62,7 +70,7 @@ mobile-app UI. Phones keep the bottom nav plus a back button (see below).
   no account needed to browse anything.
 - **Navigation** — desktop has no top nav bar (removed 5 Dec 2026): the
   header logo links home, every page has a ← Home link, and the homepage
-  footer links Patches + My favorites. Phones keep the bottom nav
+  footer links Patches + My favourites. Phones keep the bottom nav
   (Home / Browse / Comps / Patches / Contact) and get a **back button**
   top-left in the sticky header on every page except Home: it goes back
   exactly one step in history, closes an in-place detail sheet first,
@@ -107,8 +115,8 @@ Android app uses, merged the same way the app does
   the same `flock` as `poll.sh` so it never races a poller build (it
   *waits* up to 5 min for the lock). A failed fetch changes nothing; a
   failed build restores the previous comps file so the next run retries.
-  Favorites pointing at a deleted comp keep being skipped gracefully (the
-  site never breaks on stale favorites). `fetch_comps.py` writes the file
+  Favourites pointing at a deleted comp keep being skipped gracefully (the
+  site never breaks on stale favourites). `fetch_comps.py` writes the file
   idempotently: if the fetched comps are identical to the file on disk it
   keeps the old file (its `updatedAt` then means "last real change")
   instead of stamping a fresh timestamp that would force a rebuild every
@@ -196,7 +204,7 @@ Now there is ONE pipeline and ONE file:
   re-fetch. **The rules file in the repo is not live until pasted into
   the Firebase console (Firestore → Rules → Publish).** Until then the
   push returns 403 (logged, never fatal) and both surfaces run on the
-  60s fallback poll. Favorites / tracked players / preferences stay
+  60s fallback poll. Favourites / tracked players / preferences stay
   owner-only — the new block changes nothing about them. `firebase-config.js`
   is never touched.
 
@@ -245,7 +253,7 @@ notifications, APK self-updates.
 | `index.html` | Page shell, header, bottom nav (mobile) |
 | `style.css` | Theme + desktop website layout |
 | `app.js` | All views, routing, data lookups |
-| `auth.js` | Google sign-in + Firestore favorites sync (repo HEAD version + login-stick fix, see Sign-in) |
+| `auth.js` | Google sign-in + Firestore favourites sync (repo HEAD version + login-stick fix, see Sign-in) |
 | `make_browse_banners.py` | Builds the Browse Items/Augments banner images from self-hosted icons into `assets/home/` |
 | `firebase-config.js` | Firebase web app config (live values filled in) |
 | `data/set19_pbe_catalog_preload.json` | Live Set 19 data, copied from the app repo's `app/src/main/assets/` (the filename still says "pbe" — repo asset name — but the content is the live Set 19 data) |
@@ -256,12 +264,14 @@ notifications, APK self-updates.
 | `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `favicon.ico` | Site icon, extracted from the APK's launcher icon |
 | `build.sh` | Build + validate + atomic deploy (see below) |
 | `fetch_patch_notes.py` | Fetches Riot's official patch notes at build time into `data/patch_notes.json` (see Patch notes) |
-| `refresh_comps.sh` | Hourly comps refresh cron job (see Comps) |
+| `refresh_comps.sh` | 5-minute comps refresh cron job (see Comps) |
 | `data/patch_notes.json` | Official patch notes, fetched at build time (committed so builds work offline) |
 | `assets/home/` | Homepage + Browse art (Ahri, Yone, Jinx splash art, ~80 KB each, plus `browse-items.jpg` / `browse-augments.jpg` composites built by `make_browse_banners.py`; binary, NOT in git — synced to the VPS with the site source, like the icon cache, so the poller never wipes it) |
 | `localize_images.py` | Downloads the data's icons into `assets/` and rewrites the data JSON to same-origin paths (see Speed) |
 | `assets/` | Self-hosted champion/trait/item/augment icons (401 files, ~4.4 MB). **NOT in the git repo** — binary files can't go through the snapshot push, so `build.sh` downloads any missing icons into this cache at build time |
-| `poll.sh` | 5-minute auto-update poller (see below — NOT installed) |
+| `check_website.py` | Offline website checks (see Patch 19.2 readiness) |
+| `robots.txt` + `sitemap.xml` | Search-engine files (hash routes listed) |
+| `poll.sh` | 5-minute auto-update poller (installed in root's crontab, see below) |
 
 ## Speed
 
@@ -399,7 +409,7 @@ for a failed sync/build and that the Caddy `docker cp` step ran.
 > container (`/srv/tft`) — the container has no host `/root` mount, so
 > without this the poller would swap `/root/tft` and the served site would
 > never change. The first live sync (commit `7472e32`, "sync cloud
-> favorites and update hex board UI", pushed after the 09:34 push) deployed
+> favourites and update hex board UI", pushed after the 09:34 push) deployed
 > through the fixed path on 5 Dec.
 
 ## Phase 2 (5 Dec 2026) — ranked stats, Set 19 guides, tools, PWA
@@ -411,12 +421,13 @@ New pages (all hash routes, all in `app.js`):
   update), with sort by each stat and an "Updated HH:MM · n games counted ·
   Community Data" line. Game counts come from the feeds' own places
   histograms (`fetch_comps.py` used to compute them and throw them away);
-  one guide-only comp ("He's Electric Kennen") has no cluster behind it,
-  so it shows "— games" rather than a guessed number. **Not available:**
+  guide-only comps with no cluster behind them carry null stats
+  (`statsForming`) and show an honest "stats forming" state — never
+  tier-derived placeholder numbers. **Not available:**
   the feeds publish no rank split (Diamond+/Platinum+) or day window
   (3/7/14 days), so no such filter exists — the Comps page says so instead
   of faking one.
-- **Guides (`#/guides`):** Unlocks (all 36, condition + level requirement in
+- **Guides (`#/guides`):** Unlocks (all 32, condition + level requirement in
   Riot's words, from the patch 19.1 game files), Prismatic Quests (the five
   traits), Collab explainer, levelling guide (Fast 8 / Fast 9 / Standard /
   reroll + XP table + shop odds), econ/streaks + carousel priority. Data in
@@ -501,7 +512,7 @@ New pages (all hash routes, all in `app.js`):
 - **Footer links removed:** the home-page footer is now plain text
   only ("Unofficial companion — not endorsed by Riot Games. No ads ·
   fast · works offline once installed."). Reachability: Contact and
-  Patches are on the bottom nav; Favorites is the header star; Guides /
+  Patches are on the bottom nav; Favourites is the header star; Guides /
   Unlocks / Tools / Player lookup are on the Guides hub (and Browse →
   Guides); About was only linked from the footer, so it is now linked
   from the top of the Contact page instead. Nothing is orphaned.
@@ -529,7 +540,7 @@ New pages (all hash routes, all in `app.js`):
 - **Avatar opens the profile:** the top-right avatar (`#authBtn`,
   shows the signed-in user's initial, e.g. "J") now opens `#/profile`.
   Signed out it starts Google sign-in first, then opens the profile.
-  Favorites are unaffected — they live on the separate star button.
+  Favourites are unaffected — they live on the separate star button.
 - **Linked Riot ID (per-account, Firebase):** the profile lets a
   signed-in user save game name + tagline + region, stored as
   `users/{uid}/linkedAccount/profile` (`auth.js`: `getLinkedAccount` /
@@ -589,19 +600,42 @@ works on app and website.
   it never flashes signed-out while the saved session restores on a slow
   phone. Combined with the nip.io → js-tft.co.uk redirect above, there is
   exactly one login origin.
-- Signed-out users keep local-only favorites (like the app's Guest Mode).
-- On sign-in, **comp** favorites merge both ways with Firestore
+- Signed-out users keep local-only favourites (like the app's Guest Mode).
+- On sign-in, **comp** favourites merge both ways with Firestore
   `users/{uid}/favorites` in the exact `FavoriteCompDoc` shape the app's
-  `firestore.rules` allows (owner-only; strict field validation). Champion /
-  item / augment favorites stay local-only — the rules have no collection
-  for them.
+  `firestore.rules` allows (owner-only; strict field validation).
+- Champion / item / augment favourites sync via
+  `users/{uid}/favouriteItems/{kind}_{name}`
+  (`{userId, kind, name, createdAt, updatedAt}`, kind one of
+  champs/items/augments), merging both ways on sign-in with local
+  fallback. **RULES CHANGE NEEDED:** the current `firestore.rules` has
+  no `favouriteItems` block, so until the block below is added and
+  published in the Firebase console those favourites stay local-only
+  (the site says so) — comp favourites are unaffected. Owner deletes
+  for `favorites`, `preferences`, `tracked_players` and `linkedAccount`
+  are already allowed by the current rules, so account deletion works
+  for those today.
+
+  ```
+  match /users/{userId}/favouriteItems/{docId} {
+    allow get, list, delete: if isOwner(userId);
+    allow create, update: if isOwner(userId) &&
+      incoming().keys().hasOnly(['userId','kind','name','createdAt','updatedAt']) &&
+      incoming().userId == userId &&
+      incoming().kind in ['champs','items','augments'] &&
+      incoming().name is string && incoming().name.size() >= 1 &&
+      incoming().name.size() <= 120 &&
+      isValidTimestamp(incoming().createdAt) &&
+      isValidTimestamp(incoming().updatedAt);
+  }
+  ```
 - Web-written comp docs use the exact Android `HexUnitPlacement.encode()`
   format (`"UnitName@row,col@Item1,Item2,Item3"`, carry first, max 10) so
-  web-saved favorites render natively on the app's hex board AND floating
-  overlay; updating a favorite preserves the `pinnedToOverlay` state the
-  app set. Cloud favorites are matched to web comps by exact id, then by
+  web-saved favourites render natively on the app's hex board AND floating
+  overlay; updating a favourite preserves the `pinnedToOverlay` state the
+  app set. Cloud favourites are matched to web comps by exact id, then by
   source-prefix-stripped key, then by environment + title, so app-saved
-  and web-saved favorites for the same comp merge instead of duplicating.
+  and web-saved favourites for the same comp merge instead of duplicating.
   (5 Dec 2026: the local copy had drifted to a simpler sync that wrote a
   different hex format and skipped the matching — it was replaced with
   the repo HEAD version plus the login-stick fix above; the diff vs HEAD
@@ -609,11 +643,45 @@ works on app and website.
 - If `firebase-config.js` is still a placeholder, the sign-in button shows
   "Google sign-in isn't set up yet" — never a broken error.
 
+## Patch 19.2 readiness (6 Dec 2026)
+
+- **Go-live gate:** 19.2 is scheduled for 15 Dec 2026. Patch notes
+  publishing early must not flip the LIVE label: `fetch_patch_notes.py`,
+  `fetch_comps.py` and `app.js` all gate the LIVE patch on the scheduled
+  go-live date (`PATCH_GO_LIVE`). Unknown patch data shows "patch
+  unknown" — there is no hardcoded 19.1 fallback.
+- **Catalogue text refresh:** `fetch_catalog.py` no longer no-ops within
+  Set 19 — it refreshes ability/item/augment/trait text for existing
+  entries (icons, counts and entry sets preserved), and `build.sh`
+  prefers the local catalogue when that refresh is newer than the repo
+  asset.
+- **Parameterised build assertions:** exact trait breakpoints, the
+  40 Collab groups, the 32 unlocks and 19.1b patch diffs are asserted
+  only for 19.1 data; a correct 19.2 update is validated structurally
+  (coverage, resolution, sane ranges) instead of hard-failing.
+- **Staleness:** fetch failures log `ALARM:` in `build.sh` /
+  `refresh_comps.sh`, `build.sh` serves `data/refresh_status.json`, and
+  the site banners comp data older than 2 hours (or a failed refresh)
+  as possibly out of date. Trend/movers show an honest "still forming"
+  empty state when there is no measured movement.
+- **Service worker:** cache version is derived from a hash of the built
+  shell+data (`__BUILD_HASH__` substituted by `build.sh`) — never
+  hand-bumped.
+- **Checks:** `python3 check_website.py .` runs offline (forbidden
+  source/feed names, email/assembled-email guard, placeholder-stat
+  guard, unlock-count consistency, service-worker version, SEO files,
+  catalog-version hashes) and `build.sh` runs it on the staged build.
+  `catalog_version.json` hashes are canonical for the catalogue
+  (sourceUrl dropped, icon paths reduced to file names) so the version
+  file matches both the source and served copies.
+- **SEO:** canonical/Open Graph/Twitter meta in `index.html`, plus
+  `robots.txt` and `sitemap.xml` (hash routes listed).
+
 ## Public URL
 
 The site is public by design: the Caddy routes have no auth, and every
 page + data file loads with no sign-in. Google sign-in is strictly optional,
-only for syncing that person's own favorites. Live at https://js-tft.co.uk
+only for syncing that person's own favourites. Live at https://js-tft.co.uk
 (registered 4 Dec 2026, Cloudflare Registrar, $5.30/yr, auto-renew on).
 
 ## Rebuild / update manually

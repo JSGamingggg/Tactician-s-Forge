@@ -1,30 +1,16 @@
 /* TFT's Helper — service worker. Offline cache of the current patch's
-   shell + data (champions, items, comps, guides, patch notes). No ads,
-   no tracking, no third-party requests: everything cached is same-origin.
-   Strategy: navigation + data JSONs = network-first with cache fallback
-   (fresh when online, last copy when offline); icons/assets = cache-first.
-   Bump CACHE when the shell changes. tfh-v6 (5 Dec 2026): emblem icons +
-   the dark Region select on #/player — the v5 shell was stuck in phones'
-   caches, so the previous deploy's CSS/JS never reached them. tfh-v7
-   (5 Dec 2026): #/comps search panel actually hidden — the .search-panel
-   display:flex rule defeated the `hidden` attribute, so the field and its
-   Clear button stayed visible on load. tfh-v8 (5 Dec 2026): responsive
-   pass — desktop comp actions in a row, landscape home 4px trim. tfh-v9
-   (5 Dec 2026): comp detail split — each column scrolls on its own
-   (capped column height + overflow-y), so scrolling one side never
-   moves the other. tfh-v10 (6 Dec 2026): trait descriptions and every
-   breakpoint tier in trait pop-ups and the Traits list. tfh-v11
-   (6 Dec 2026): Collab pop-up explains the 40 rotating groups behind
-   tiers 3 and 5 and lists every group. tfh-v12 (6 Dec 2026): champion
-   grid tiles square (1/1) so 120x120 face icons fit without cropping. */
-const CACHE = "tfh-v12";
+   shell + data. Strategy: navigation + data JSONs = network-first with
+   cache fallback; icons/assets = cache-first. The cache version is
+   derived from a hash of the built shell+data by build.sh, which
+   replaces __BUILD_HASH__ in the staged copy — never bump it by hand. */
+const CACHE = "tfh-__BUILD_HASH__";
 const CORE = [
   "./", "index.html", "style.css", "app.js", "auth.js",
   "manifest.webmanifest", "icon-192.png", "icon-512.png",
   "apple-touch-icon.png", "favicon.ico",
   "data/set19_pbe_catalog_preload.json", "data/set19_comps.json",
   "data/set19_guides.json", "data/set19_trait_details.json",
-  "data/patch_notes.json"
+  "data/patch_notes.json", "robots.txt", "sitemap.xml"
 ];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));

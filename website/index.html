@@ -1,11 +1,23 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-GB">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="TFT's Helper — unofficial Teamfight Tactics companion: LIVE meta, champion/item/augment tier lists and patches.">
+<meta name="description" content="TFT's Helper — unofficial Teamfight Tactics companion for Set 19: meta comps with ranked stats, champions, items, augments, unlocks, guides and patch notes. No ads, works offline.">
 <meta name="theme-color" content="#0a1128">
-<title>TFT's Helper — Teamfight Tactics Companion</title>
+<title>TFT's Helper — Teamfight Tactics Set 19 Comps, Champions &amp; Guides</title>
+<link rel="canonical" href="https://js-tft.co.uk/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="TFT's Helper">
+<meta property="og:title" content="TFT's Helper — Teamfight Tactics Set 19 Companion">
+<meta property="og:description" content="Meta comps with ranked stats, champions, items, augments, unlocks, guides and patch notes for Teamfight Tactics Set 19. Unofficial, no ads, works offline.">
+<meta property="og:url" content="https://js-tft.co.uk/">
+<meta property="og:image" content="https://js-tft.co.uk/icon-512.png">
+<meta property="og:locale" content="en_GB">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="TFT's Helper — Teamfight Tactics Set 19 Companion">
+<meta name="twitter:description" content="Meta comps, champions, items, augments, unlocks, guides and patch notes for Teamfight Tactics Set 19.">
+<meta name="twitter:image" content="https://js-tft.co.uk/icon-512.png">
 <link rel="stylesheet" href="style.css">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
@@ -29,21 +41,22 @@
     </a>
     <span class="spacer"></span>
     <button class="icon-btn" id="authBtn" title="Sign in with Google" aria-label="Sign in with Google">👤</button>
-    <button class="icon-btn" id="favBtn" title="My favorites" aria-label="My favorites">☆</button>
+    <button class="icon-btn" id="favBtn" title="My favourites" aria-label="My favourites">☆</button>
   </div>
 </header>
+<div id="staleBanner" class="stale-banner" role="status" hidden></div>
 <main id="view"><div class="loading">Loading Tactician's Forge…</div></main>
 <nav class="bottomnav" aria-label="Main navigation">
   <div class="nav-in" id="nav">
-    <a href="#/" data-nav="home"><span class="ic">⌂</span>Home</a>
-    <a href="#/browse" data-nav="browse"><span class="ic">▦</span>Browse</a>
-    <a href="#/comps" data-nav="comps"><span class="ic">♛</span>Comps</a>
-    <a href="#/patches" data-nav="patches"><span class="ic">▤</span>Patches</a>
-    <a href="#/contact" data-nav="contact"><span class="ic">✉</span>Contact</a>
+    <a href="#/" data-nav="home"><span class="ic" aria-hidden="true">⌂</span>Home</a>
+    <a href="#/browse" data-nav="browse"><span class="ic" aria-hidden="true">▦</span>Browse</a>
+    <a href="#/comps" data-nav="comps"><span class="ic" aria-hidden="true">♛</span>Comps</a>
+    <a href="#/patches" data-nav="patches"><span class="ic" aria-hidden="true">▤</span>Patches</a>
+    <a href="#/contact" data-nav="contact"><span class="ic" aria-hidden="true">✉</span>Contact</a>
   </div>
 </nav>
 <div id="sheetRoot"></div>
-<div id="toastRoot"></div>
+<div id="toastRoot" aria-live="polite"></div>
 <script src="firebase-config.js"></script>
 <script src="app.js"></script>
 <script src="auth.js"></script>

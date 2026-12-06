@@ -1,11 +1,11 @@
 {
-  "version": 3,
-  "updatedAt": "2026-12-05T16:17:47Z",
-  "compsSha256": "893aa51bb5d1b49d0892c777dbfc25ed277cd2374d0ab4cf18d3d3724f34391d",
+  "version": 6,
+  "updatedAt": "2026-12-06T20:54:08Z",
+  "compsSha256": "0a366dcb3b960398b511cc6ae33e3192e29fee721110fbf13c73a1b0089f14e1",
   "liveCount": 61,
   "pbeCount": 57,
   "gamesTotal": 2860718,
-  "patchNotesSha256": "b6db9b7cac02bbb014463444620f5358ea7126ddc47cd6810cb42c0518de90c2",
-  "catalogSha256": "c5a9b8ebd37fdb13d1a72c49996169214f1f8dc6f04275bc053e977a97c246ac",
+  "patchNotesSha256": "2e1081cc72fa1721121c4803d95493945f0a897ec125bbc3033242a3f3e8ad0c",
+  "catalogSha256": "acfec0f27ece7ee4eda6a980a8eeb78aee88524814863c6675b99474ee951322",
   "compsUrl": "https://js-tft.co.uk/data/set19_comps.json"
 }

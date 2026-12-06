@@ -3,7 +3,9 @@ package com.example.ui.viewmodel
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -26,12 +28,14 @@ import com.example.data.model.TierRank
 import com.example.data.model.TraitTierEntry
 import com.example.data.model.UserPreferencesDoc
 import com.example.data.repository.FirestoreUserRepository
+import com.example.data.repository.LinkedRiotAccount
 import com.example.data.repository.LocalPreferencesStore
 import com.example.data.repository.MetaCacheUpdates
 import com.example.data.repository.MetaRepository
 import com.example.data.repository.OfflineMetaBundle
 import com.example.data.repository.SharedCatalogSync
 import com.example.notifications.MetaUpdateNotifier
+import com.example.ui.components.TftAssetIconResolver
 import com.example.notifications.PatchMonitorWorker
 import com.example.prefetch.MetaPrefetchScheduler
 import com.example.prefetch.PrefetchScope
@@ -77,6 +81,22 @@ data class EnvironmentSnapshot(
     val augments: List<AugmentTierEntry>,
     val patches: List<PatchUpdateRecord>,
     val cacheStatus: OfflineCacheStatus
+)
+
+data class WebGuideLink(
+    val title: String,
+    val url: String
+)
+
+// Routes verified against the website router (js-tft.co.uk hash routes).
+private val WEB_GUIDE_LINKS = listOf(
+    WebGuideLink("Beginner guide", "https://js-tft.co.uk/#/beginner"),
+    WebGuideLink("Unlocks guide", "https://js-tft.co.uk/#/unlocks"),
+    WebGuideLink("Prismatic Quests", "https://js-tft.co.uk/#/quests"),
+    WebGuideLink("Collab explainer", "https://js-tft.co.uk/#/collab"),
+    WebGuideLink("Roll calculator & item builder", "https://js-tft.co.uk/#/tools"),
+    WebGuideLink("Patch diffs & movers", "https://js-tft.co.uk/#/patches"),
+    WebGuideLink("All guides", "https://js-tft.co.uk/#/guides")
 )
 
 class MainViewModel(
@@ -221,8 +241,8 @@ class MainViewModel(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val rootError = firestoreError ?: error
-                    Log.w(TAG, "Error observing favorites", rootError)
-                    emit(UiState.Error(rootError.message ?: "Failed to load cloud favorites"))
+                    Log.w(TAG, "Error observing favourites", rootError)
+                    emit(UiState.Error(rootError.message ?: "Failed to load cloud favourites"))
                 }
                 .stateIn(
                     scope = viewModelScope,
@@ -230,6 +250,75 @@ class MainViewModel(
                     initialValue = UiState.Loading
                 )
         }
+
+    /**
+     * Linked Riot ID (website profile parity): read from Firebase
+     * linkedAccount, saved/displayed only — no Riot API key in the app.
+     * Null in guest mode or when nothing is linked.
+     */
+    val linkedAccountState: StateFlow<LinkedRiotAccount?> =
+        if (currentUserId.isNullOrBlank()) {
+            MutableStateFlow<LinkedRiotAccount?>(null).asStateFlow()
+        } else {
+            firestoreRepo.observeLinkedAccount(currentUserId)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w(TAG, "Error observing linked account", firestoreError ?: error)
+                    emit(null)
+                }
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                    initialValue = null
+                )
+        }
+
+    fun saveLinkedRiotAccount(gameName: String, tagLine: String, region: String) {
+        if (currentUserId.isNullOrBlank()) {
+            _snackbarMessage.value = "Sign in to link your Riot ID."
+            return
+        }
+        viewModelScope.launch {
+            firestoreRepo.saveLinkedAccount(gameName, tagLine, region)
+                .onSuccess { _snackbarMessage.value = "Riot ID linked." }
+                .onFailure {
+                    _snackbarMessage.value = it.localizedMessage ?: "Could not link Riot ID."
+                }
+        }
+    }
+
+    fun removeLinkedRiotAccount() {
+        if (currentUserId.isNullOrBlank()) return
+        viewModelScope.launch {
+            firestoreRepo.removeLinkedAccount()
+                .onSuccess { _snackbarMessage.value = "Linked Riot ID removed." }
+                .onFailure {
+                    _snackbarMessage.value = it.localizedMessage ?: "Could not remove linked Riot ID."
+                }
+        }
+    }
+
+    /** Web guides and tools on js-tft.co.uk, linked out from the app. */
+    val webGuideLinks: List<WebGuideLink> = WEB_GUIDE_LINKS
+
+    fun openWebGuide(link: WebGuideLink) {
+        val ctx = appContext ?: run {
+            _snackbarMessage.value = "Browser unavailable."
+            return
+        }
+        val opened = runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link.url))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (!opened) {
+            _snackbarMessage.value = "Unable to open ${link.title} in browser."
+        }
+    }
 
     val hasUnreadPatchUpdate: StateFlow<Boolean> = combine(
         _metaBundle,
@@ -525,7 +614,7 @@ class MainViewModel(
      */
     private fun startSharedCatalogListener() {
         val ctx = appContext ?: return
-        if (!autoSyncCompsOnInitEnabled) return
+        if (!autoSyncOnInit) return
         if (sharedCatalogJob?.isActive == true) return
         sharedCatalogJob = viewModelScope.launch {
             firestoreRepo.observeSharedCatalogVersion()
@@ -797,7 +886,7 @@ class MainViewModel(
         viewModelScope.launch {
             localStore.clearAllLocalData()
             _themeMode.value = ThemeMode.DARK
-            _snackbarMessage.value = "Cleared local preferences, favorites, and overlay settings."
+            _snackbarMessage.value = "Cleared local preferences, favourites and overlay settings."
         }
     }
 
@@ -807,7 +896,7 @@ class MainViewModel(
             if (result.isSuccess) {
                 localStore.clearAllLocalData()
                 _themeMode.value = ThemeMode.DARK
-                _snackbarMessage.value = "Account and cloud favorites permanently deleted."
+                _snackbarMessage.value = "Account, cloud favourites and linked Riot ID permanently deleted."
                 onDeleted()
             } else {
                 _snackbarMessage.value = result.exceptionOrNull()?.localizedMessage
@@ -918,8 +1007,12 @@ class MainViewModel(
 
                 if (notifyIfUpdated) {
                     val updates = buildList {
-                        if (sync.newLivePatchDetected) add("LIVE ${sync.versionInfo.livePatchVersion}")
-                        if (sync.newPbePatchDetected) add("PBE ${sync.versionInfo.pbePatchVersion}")
+                        if (sync.newLivePatchDetected && sync.versionInfo.livePatchVersion.isNotBlank()) {
+                            add("LIVE ${sync.versionInfo.livePatchVersion}")
+                        }
+                        if (sync.newPbePatchDetected && sync.versionInfo.pbePatchVersion.isNotBlank()) {
+                            add("PBE ${sync.versionInfo.pbePatchVersion}")
+                        }
                         if (sync.newlyAddedComps.isNotEmpty()) {
                             add("${sync.newlyAddedComps.size} new comp(s)")
                         } else if (sync.compsUpdatedDetected) {
@@ -1043,7 +1136,7 @@ class MainViewModel(
             if (currentUserId.isNullOrBlank()) {
                 if (isAlreadyFav) {
                     localStore.removeLocalFavorite(comp.id)
-                    _snackbarMessage.value = "Removed '${comp.title}' from favorites"
+                    _snackbarMessage.value = "Removed '${comp.title}' from favourites"
                 } else {
                     localStore.saveLocalFavorite(
                         FavoriteCompDoc(
@@ -1071,12 +1164,12 @@ class MainViewModel(
                 }
                 result.onSuccess {
                     _snackbarMessage.value = if (isAlreadyFav) {
-                        "Removed '${comp.title}' from cloud favorites"
+                        "Removed '${comp.title}' from cloud favourites"
                     } else {
                         "Synced '${comp.title}' & pinned to Live Overlay"
                     }
                 }.onFailure { err ->
-                    _snackbarMessage.value = err.localizedMessage ?: "Failed to update favorites"
+                    _snackbarMessage.value = err.localizedMessage ?: "Failed to update favourites"
                 }
             }
         }
@@ -1115,14 +1208,23 @@ class MainViewModel(
             .take(10)
             .ifEmpty { listOf(carryName.trim().ifBlank { "Carry" }) }
 
+        // Real unit costs from the catalog; 0 = cost not known for
+        // that name. Never a flat invented cost for every unit.
+        val catalogChampions = when (environment) {
+            TftEnvironment.LIVE -> _metaBundle.value.liveChampions
+            TftEnvironment.PBE -> _metaBundle.value.pbeChampions
+        }
         val placements = unitList.mapIndexed { idx, name ->
             val row = if (idx < unitList.size / 2) 0 else 3
             val col = (idx * 2) % 7
+            val realCost = catalogChampions.firstOrNull { it.name.equals(name, ignoreCase = true) }?.cost
+                ?: TftAssetIconResolver.getChampionCost(name, environment)
+                ?: 0
             HexUnitPlacement(
                 unitName = name,
                 row = row,
                 col = col,
-                cost = 4,
+                cost = realCost,
                 isCarry = name.equals(carryName.trim(), ignoreCase = true)
             )
         }
@@ -1133,16 +1235,19 @@ class MainViewModel(
             title = cleanTitle,
             tier = tier,
             playstyle = playstyle.trim().ifBlank { "Flex" },
-            avgPlacement = 3.9,
-            top4Rate = 58.0,
-            winRate = 14.0,
-            pickRate = 1.0,
-            trendDelta = "CUSTOM",
+            // Honest no-stats state: a custom comp has no games
+            // behind it, so no average/top-4/win/pick figures are
+            // invented for it (0.0 = no data).
+            avgPlacement = 0.0,
+            top4Rate = 0.0,
+            winRate = 0.0,
+            pickRate = 0.0,
+            trendDelta = "Custom comp — no stats yet",
             isTrending = false,
             patchTag = if (environment == TftEnvironment.PBE) {
-                _liveVersionInfo.value?.pbePatchVersion ?: "19.2-PBE"
+                _liveVersionInfo.value?.pbePatchVersion.orEmpty()
             } else {
-                _liveVersionInfo.value?.livePatchVersion ?: "19.1"
+                _liveVersionInfo.value?.livePatchVersion.orEmpty()
             },
             carryName = carryName.trim().ifBlank { unitList.first() },
             traits = emptyList(),
@@ -1150,7 +1255,10 @@ class MainViewModel(
             hexPlacements = placements,
             augmentPriorities = emptyList(),
             levelingGuide = notes.trim(),
-            notes = notes.trim()
+            notes = listOf(
+                "Custom comp — no stats yet.",
+                notes.trim()
+            ).filter { it.isNotBlank() }.joinToString("\n")
         )
 
         viewModelScope.launch {

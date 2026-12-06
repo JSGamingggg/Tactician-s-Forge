@@ -64,6 +64,31 @@ def log(*a):
     print("[catalog-ping]", *a)
 
 
+def catalog_sha256(path):
+    """Hash of the catalog's content, canonicalised so the source copy and
+    the staged/served copy hash identically: sourceUrl is dropped (build.sh
+    scrubs it) and icon locations are reduced to their file name (build.sh
+    localises icon URLs to assets/... paths). Without this the version
+    file's catalog hash never matched the served catalog."""
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    if isinstance(data, dict):
+        data.pop("sourceUrl", None)
+
+    def norm(v):
+        if isinstance(v, dict):
+            return {k: norm(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [norm(x) for x in v]
+        if isinstance(v, str) and (v.startswith(("http://", "https://", "assets/"))):
+            return v.rsplit("/", 1)[-1]
+        return v
+
+    blob = json.dumps(norm(data), ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
+
+
 def sha256_file(path):
     h = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -108,7 +133,7 @@ def build_payload(site_dir):
         "pbeCount": len(pbe),
         "gamesTotal": int(comps.get("gamesTotal") or 0),
         "patchNotesSha256": sha256_file(notes_path),
-        "catalogSha256": sha256_file(catalog_path),
+        "catalogSha256": catalog_sha256(catalog_path),
         "compsUrl": COMPS_URL,
     }
     return payload

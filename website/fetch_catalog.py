@@ -8,7 +8,10 @@ retain old-set champions, traits, items, or augments.
 
 Behavior:
   - When the live set matches the catalog already on disk (e.g. Set 19),
-    this script exits 0 quickly without modifying the verified catalog.
+    it still refreshes ability/item/augment/trait TEXT for existing
+    entries from the current set data (patch balance text changes within
+    a set must not no-op), preserving icons, structure and counts. It
+    never adds or removes entries within the same set.
   - When a strictly newer live set (detected_set > current_set) is live,
     it fetches CommunityDragon + Data Dragon + MetaTFT lookups for that
     new set, strips all old-set data, scrubs all third-party references,
@@ -319,6 +322,47 @@ def build_new_set_catalog(target_set, cdragon_data, ddragon_ver=None):
     return catalog
 
 
+def merge_same_set_text(existing, fresh):
+    """Update text fields of existing entries from a freshly built catalog
+    of the SAME set. Returns (merged, changed_count). Icons, costs, traits,
+    counts and entry sets are preserved exactly — only wording that a
+    balance patch can change is refreshed, and only where the fresh text
+    is non-empty. New/removed entries are ignored within a set."""
+    changed = 0
+    merged = json.loads(json.dumps(existing))
+    fresh_champs = fresh.get("championDetails") or {}
+    for name, champ in (merged.get("championDetails") or {}).items():
+        f = fresh_champs.get(name)
+        if not isinstance(f, dict):
+            continue
+        for key in ("abilityName", "abilityDescription"):
+            if f.get(key) and champ.get(key) != f[key]:
+                champ[key] = f[key]
+                changed += 1
+    for list_key, text_keys in (("items", ("description", "bonus")),
+                                ("augments", ("description", "bonus"))):
+        fresh_by_name = {i.get("name"): i for i in (fresh.get(list_key) or [])
+                         if isinstance(i, dict)}
+        for entry in merged.get(list_key) or []:
+            f = fresh_by_name.get(entry.get("name"))
+            if not isinstance(f, dict):
+                continue
+            for key in text_keys:
+                if key in entry and f.get(key) and entry.get(key) != f[key]:
+                    entry[key] = f[key]
+                    changed += 1
+    for map_key in ("traitDescriptions", "itemDescriptions",
+                    "augmentDescriptions", "championAbilities"):
+        fresh_map = fresh.get(map_key) or {}
+        cur_map = merged.get(map_key)
+        if isinstance(cur_map, dict):
+            for name in list(cur_map):
+                if fresh_map.get(name) and cur_map[name] != fresh_map[name]:
+                    cur_map[name] = fresh_map[name]
+                    changed += 1
+    return merged, changed
+
+
 def main(argv):
     if len(argv) < 2:
         print("usage: fetch_catalog.py <site-dir>", file=sys.stderr)
@@ -340,8 +384,34 @@ def main(argv):
         print("[fetch_catalog] live set probe failed (%s) — keeping Set %d" % (e, current_set))
         return 0
 
-    if detected_set <= current_set:
+    if detected_set < current_set:
         print("[fetch_catalog] Set %d is still live — catalog unchanged" % current_set)
+        return 0
+
+    if detected_set == current_set:
+        # Same set: refresh ability/item/augment/trait text in place so a
+        # balance patch's wording updates land instead of no-opping.
+        try:
+            with open(cat_path, encoding="utf-8") as fh:
+                existing = json.load(fh)
+            cdragon_data = fetch_json(CDRAGON_TFT_JSON, timeout=45)
+            fresh = build_new_set_catalog(current_set, cdragon_data)
+            merged, changed = merge_same_set_text(existing, fresh)
+        except Exception as e:
+            print("[fetch_catalog] same-set text refresh skipped (%s) — "
+                  "keeping current catalog" % e)
+            return 0
+        if not changed:
+            print("[fetch_catalog] Set %d text already current" % current_set)
+            return 0
+        merged["updatedAt"] = datetime.now(timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ")
+        tmp = cat_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(merged, fh, ensure_ascii=False)
+        os.replace(tmp, cat_path)
+        print("[fetch_catalog] Set %d catalog text refreshed (%d fields)"
+              % (current_set, changed))
         return 0
 
     print("[fetch_catalog] NEW LIVE SET DETECTED: Set %d -> Set %d! Fetching fresh catalog..."

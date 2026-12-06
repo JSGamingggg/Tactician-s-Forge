@@ -11,7 +11,7 @@
    ID — that is why the console could not find the project at first.
    The apiKey here is a public browser key, not a secret — it only identifies
    the Firebase project; Firestore rules still enforce that a user can only
-   read/write their own favorites.
+   read/write their own favourites.
    ========================================================================== */
 window.TFH_FIREBASE_CONFIG = {
   apiKey: "AIzaSyAEwtYBB-k1hRcEZqwzBDIWuOr8FiPwV1Q",

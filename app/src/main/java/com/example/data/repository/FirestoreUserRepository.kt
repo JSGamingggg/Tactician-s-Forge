@@ -23,6 +23,20 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
+/**
+ * Linked Riot ID, synced exactly like the website profile: one doc at
+ * users/{uid}/linkedAccount/profile with {userId, gameName, tagLine,
+ * region, createdAt, updatedAt}. The app only saves and displays it —
+ * no Riot API key is used in the app and the ID is never resolved here.
+ */
+data class LinkedRiotAccount(
+    val gameName: String,
+    val tagLine: String,
+    val region: String
+) {
+    val riotId: String get() = "$gameName#$tagLine"
+}
+
 class FirestoreUserRepository(
     private val dbProvider: () -> FirebaseFirestore,
     private val authProvider: () -> FirebaseAuth = { Firebase.auth }
@@ -280,8 +294,103 @@ class FirestoreUserRepository(
         }
     }
 
+    fun observeLinkedAccount(userId: String): Flow<LinkedRiotAccount?> = flow {
+        check(userId.isNotBlank() && auth.currentUser?.uid == userId) {
+            "Refusing unauthenticated Firestore query."
+        }
+        val path = "users/$userId/linkedAccount/profile"
+        emitAll(
+            db.collection("users").document(userId).collection("linkedAccount").document("profile")
+                .snapshots()
+                .map { snapshot ->
+                    if (!snapshot.exists()) {
+                        null
+                    } else {
+                        val gameName = snapshot.getString("gameName")?.trim().orEmpty()
+                        val tagLine = snapshot.getString("tagLine")?.trim().orEmpty()
+                        val region = snapshot.getString("region")?.trim().orEmpty()
+                        if (gameName.isBlank() || tagLine.isBlank() || region.isBlank()) {
+                            null
+                        } else {
+                            LinkedRiotAccount(gameName = gameName, tagLine = tagLine, region = region)
+                        }
+                    }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveLinkedAccount(gameName: String, tagLine: String, region: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/linkedAccount/profile"
+        return try {
+            val uid = requireUserId()
+            val cleanGameName = gameName.trim()
+            val cleanTagLine = tagLine.trim()
+            val cleanRegion = region.trim().uppercase()
+            require(cleanGameName.length in 3..16 && cleanGameName.all { it.isLetterOrDigit() || it == ' ' }) {
+                "Game name must be 3-16 letters, numbers or spaces."
+            }
+            require(cleanTagLine.length in 3..5 && cleanTagLine.all { it.isLetterOrDigit() }) {
+                "Tagline must be 3-5 letters or numbers (the part after the #)."
+            }
+            require(cleanRegion in LINKED_REGIONS) { "Pick a region." }
+            val docRef = db.collection("users").document(uid).collection("linkedAccount").document("profile")
+            docPath = docRef.path
+            val existing = docRef.get().await()
+            // createdAt must stay equal to the stored value on update
+            // (Firestore rules); only updatedAt is fresh.
+            val createdAt: Any = if (existing.exists()) {
+                existing.getTimestamp("createdAt") ?: FieldValue.serverTimestamp()
+            } else {
+                FieldValue.serverTimestamp()
+            }
+            docRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "gameName" to cleanGameName,
+                    "tagLine" to cleanTagLine,
+                    "region" to cleanRegion,
+                    "createdAt" to createdAt,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removeLinkedAccount(): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/linkedAccount/profile"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid).collection("linkedAccount").document("profile")
+            docPath = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     /**
-     * Permanently deletes the signed-in user's synced Firestore favorites, preferences,
+     * Permanently deletes the signed-in user's synced Firestore favourites, preferences,
      * and Firebase Authentication account (required by Google Play Account Deletion & Apple 5.1.1(v)).
      */
     suspend fun deleteAllUserDataAndAccount(): Result<Unit> {
@@ -291,16 +400,25 @@ class FirestoreUserRepository(
             val uid = user.uid
             val userDoc = db.collection("users").document(uid)
 
-            activePath = "users/$uid/favorites"
-            val favDocs = userDoc.collection("favorites").get().await()
-            for (doc in favDocs.documents) {
-                doc.reference.delete().await()
+            // Every user-owned collection, not just favourites and
+            // preferences: linkedAccount (Riot ID) and tracked_players
+            // must go too, or account deletion leaves personal data
+            // behind. Any failure here aborts before the auth account
+            // is deleted, so nothing is orphaned silently.
+            for (collection in USER_COLLECTIONS) {
+                activePath = "users/$uid/$collection"
+                val docs = userDoc.collection(collection).get().await()
+                for (doc in docs.documents) {
+                    doc.reference.delete().await()
+                }
             }
 
-            activePath = "users/$uid/preferences/settings"
-            runCatching {
-                userDoc.collection("preferences").document("settings").delete().await()
-            }
+            // The parent users/{uid} document itself, if one was ever
+            // created. Best-effort: it normally does not exist and the
+            // rules grant no delete on it, so a refusal here must not
+            // block deleting the account itself.
+            activePath = "users/$uid"
+            runCatching { userDoc.delete().await() }
 
             activePath = "auth/users/$uid"
             user.delete().await()
@@ -311,5 +429,21 @@ class FirestoreUserRepository(
             handleFirestoreError(e, OperationType.DELETE, activePath)
             Result.failure(e)
         }
+    }
+
+    private companion object {
+        // Same region list the website profile and Firestore rules use.
+        val LINKED_REGIONS = setOf(
+            "EUW", "EUNE", "NA", "BR", "LAN", "LAS", "KR", "JP", "OCE",
+            "TR", "RU", "PH", "SG", "TH", "TW", "VN", "ME"
+        )
+
+        // All collections under users/{uid} (see firestore.rules).
+        val USER_COLLECTIONS = listOf(
+            "favorites",
+            "tracked_players",
+            "preferences",
+            "linkedAccount"
+        )
     }
 }

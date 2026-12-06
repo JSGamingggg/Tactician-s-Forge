@@ -35,6 +35,19 @@ DROP_TAGS = {"script", "style", "iframe", "video",
              "audio", "svg", "form", "button", "noscript"}
 DROP_VOID_TAGS = {"img", "meta", "link", "input", "hr"}
 
+# Scheduled live go-live dates. Notes publishing early (usually the day
+# before) must NOT flip the LIVE patch label before this date.
+PATCH_GO_LIVE = {"19.2": "2026-12-15"}
+
+
+def patch_is_live(patch, today=None):
+    go = PATCH_GO_LIVE.get(str(patch or ""))
+    if not go:
+        return True
+    from datetime import date
+    return (today or date.today()).isoformat() >= go
+
+
 PATCH_SLUG_RE = re.compile(
     r"/en-us/news/game-updates/teamfight-tactics-patch-(\d+)-(\d+)([a-z]?)(?:-pbe)?/?",
     re.I,
@@ -267,14 +280,32 @@ def compute_patch_summary(target_set, patches):
             if v.get("status") == "published":
                 live_published.append((min_v, letter, k))
 
-    if live_published:
+    # Only patches whose scheduled go-live date has arrived count as LIVE,
+    # even if their notes are already published.
+    live_now = [x for x in live_published if patch_is_live(x[2])]
+    if live_now:
+        live_now.sort()
+        live_min, _, live_key = live_now[-1]
+    elif live_published:
+        # Every published patch is still pre-go-live (notes out early):
+        # LIVE is the minor before the earliest of them, if that exists.
         live_published.sort()
-        live_min, _, live_key = live_published[-1]
+        first_min = live_published[0][0]
+        if first_min > 1:
+            live_min = first_min - 1
+            live_key = "%d.%d" % (target_set, live_min)
+        else:
+            live_min, live_key = first_min, ""
     elif live_all:
         live_all.sort()
-        live_min, _, live_key = live_all[0]
+        live_min, _, live_key = live_all[0][0], ""
     else:
-        live_min, live_key = 1, "%d.1" % target_set
+        live_min, live_key = 1, ""
+    if not live_key:
+        # Unknown LIVE patch: say so (empty) rather than guessing 19.1.
+        next_key = "%d.%d" % (target_set, live_min)
+        pbe_key = "%d.%d-pbe" % (target_set, live_min)
+        return live_key, next_key, re.sub(r"-pbe$", "-PBE", pbe_key, flags=re.I)
 
     next_key = "%d.%d" % (target_set, live_min + 1)
     # Pick matching PBE key (prefer next minor's PBE)

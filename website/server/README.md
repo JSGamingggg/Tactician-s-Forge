@@ -15,7 +15,14 @@ map Riot's API names like `TFT19_Augment_BuriedTreasures` to display
 names). This is the same approach the big TFT sites use: official Riot
 API, production key held server-side, heavy caching.
 
-Endpoint map (all `GET`, all server-side, key in the `X-Riot-Token`
+Contact form: `POST /api/contact` with JSON `{name, message, website}`
+(the last is a honeypot) stores each message as one JSON line in
+`CONTACT_MESSAGES_FILE` (default `contact-messages.jsonl` inside
+`PLAYER_API_CACHE_DIR`), rate-limited to 5 messages per hour per IP.
+No email address is involved or exposed; read messages on the server,
+e.g. `cat /root/tft-player-api-cache/contact-messages.jsonl`.
+
+Endpoint map (player lookup `GET`, all server-side, key in the `X-Riot-Token`
 header — never in the URL or the browser):
 
 | Step | Endpoint | Routing |
@@ -106,7 +113,7 @@ RIOT_API_KEY=RGAPI-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
 ## Checks
 
-- `python3 server/test_player_api.py` — 19 checks against a mock Riot
+- `python3 server/test_player_api.py` — 22 checks against a mock Riot
   API (no real key): not-configured state, full lookup incl. region
   sweep, caching (repeat = zero upstream calls), 429 → clean 503,
   404 → clean 404, no PUUID/key leakage into responses.

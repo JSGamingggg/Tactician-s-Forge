@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Offline website checks for TFT's Helper (no network).
+
+Usage: python3 check_website.py [site-dir]   (default: this script's dir)
+Works on the source tree and on a staged build directory. Fails (exit 1)
+on: visible/served source or feed names, any email address or assembled
+email parts in served JS/HTML, placeholder comp stats presented as real,
+unlock-count claims that disagree with the data, a hand-bumped service
+worker version, missing SEO files/meta, US "favorite" spelling in served
+UI code (the Firestore "favorites" collection name and FavoriteCompDoc
+shape are kept for app compatibility and are allowlisted), and catalog
+version hashes that do not match the data files.
+"""
+import hashlib
+import json
+import os
+import re
+import sys
+
+FORBIDDEN = ("metatft", "tftacademy", "mobalytics", "blitz.gg", "lolchess",
+             "tactics.tools", "op.gg", "communitydragon", "data dragon",
+             "ddragon", "sunderarmor")
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
+def catalog_sha256(path):
+    """Mirror publish_catalog_ping.catalog_sha256 (canonical content hash)."""
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    if isinstance(data, dict):
+        data.pop("sourceUrl", None)
+
+    def norm(v):
+        if isinstance(v, dict):
+            return {k: norm(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [norm(x) for x in v]
+        if isinstance(v, str) and v.startswith(("http://", "https://", "assets/")):
+            return v.rsplit("/", 1)[-1]
+        return v
+
+    blob = json.dumps(norm(data), ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
+
+
+def main(argv):
+    site = argv[1] if len(argv) > 1 else os.path.dirname(os.path.abspath(__file__))
+    errors = []
+
+    def read(rel):
+        p = os.path.join(site, rel)
+        if not os.path.isfile(p):
+            errors.append("missing file: %s" % rel)
+            return ""
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+
+    def load_json(rel):
+        txt = read(rel)
+        if not txt:
+            return None
+        try:
+            return json.loads(txt)
+        except ValueError as e:
+            errors.append("%s is not valid JSON: %s" % (rel, e))
+            return None
+
+    served = {rel: read(rel) for rel in
+              ("index.html", "app.js", "auth.js", "sw.js", "style.css",
+               "robots.txt", "sitemap.xml")}
+    data = {rel: load_json("data/" + rel) for rel in
+            ("set19_comps.json", "set19_guides.json", "patch_notes.json",
+             "set19_trait_details.json", "catalog_version.json",
+             "set19_pbe_catalog_preload.json")}
+
+    # --- forbidden source/feed names + email in served code/data --------
+    for rel, txt in served.items():
+        low = txt.lower()
+        for bad in FORBIDDEN:
+            if bad in low:
+                errors.append("forbidden source name %r in %s" % (bad, rel))
+        if EMAIL_RE.search(txt):
+            errors.append("email address in served file %s" % rel)
+        if "mailto:" in low or "gmail" in low:
+            errors.append("assembled email / mailto in served file %s" % rel)
+    for rel in ("set19_comps.json", "set19_guides.json",
+                "set19_trait_details.json", "patch_notes.json"):
+        if data.get(rel) is None:
+            continue
+        blob = json.dumps(data[rel]).lower()
+        for bad in FORBIDDEN:
+            if bad in blob:
+                errors.append("forbidden source name %r in data/%s" % (bad, rel))
+        if EMAIL_RE.search(blob):
+            errors.append("email address in data/%s" % rel)
+
+    # --- en-GB: no US "favorite" in served UI code ----------------------
+    for rel in ("index.html", "app.js", "auth.js"):
+        txt = served[rel]
+        txt = txt.replace('"favorites"', '""').replace("FavoriteCompDoc", "")
+        txt = txt.replace("users/{uid}/favorites", "")
+        if re.search(r"favorit", txt, re.I):
+            errors.append("US spelling 'favorite' in %s (use favourites)" % rel)
+
+    # --- placeholder stats guard ----------------------------------------
+    comps = data.get("set19_comps.json") or {}
+    for env in ("live", "pbe"):
+        for c in comps.get(env) or []:
+            if c.get("statsForming") or not c.get("games"):
+                for k in ("avgPlacement", "top4Rate", "winRate", "pickRate"):
+                    if c.get(k) is not None:
+                        errors.append(
+                            "placeholder stat %s=%r on stats-forming comp %s"
+                            % (k, c.get(k), c.get("id")))
+            elif c.get("avgPlacement") is None:
+                errors.append("comp %s has games but no avgPlacement" % c.get("id"))
+
+    # --- unlock count: data is truth, docs/UI must not claim otherwise --
+    guides = data.get("set19_guides.json") or {}
+    unlocks = guides.get("unlocks") or []
+    if not unlocks:
+        errors.append("guides unlocks missing/empty")
+    for rel in ("app.js", "README.md"):
+        p = os.path.join(site, rel)
+        if not os.path.isfile(p):
+            continue
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            txt = fh.read()
+        for m in re.finditer(r"(\d+)\s+(?:unlockable|locked|unlock conditions|unlocks)\b", txt):
+            if int(m.group(1)) != len(unlocks):
+                errors.append("%s claims %s unlocks, data has %d"
+                              % (rel, m.group(1), len(unlocks)))
+        for m in re.finditer(r"all\s+(\d+)\b[^\n]{0,40}unlock", txt, re.I):
+            if int(m.group(1)) != len(unlocks):
+                errors.append("%s claims all %s unlocks, data has %d"
+                              % (rel, m.group(1), len(unlocks)))
+
+    # --- service worker version: derived, never hand-bumped -------------
+    sw = served["sw.js"]
+    if "__BUILD_HASH__" in sw:
+        pass  # source tree: build.sh substitutes the staged copy
+    elif re.search(r'const CACHE = "tfh-[0-9a-f]{8,}"', sw):
+        pass  # staged build: hash-derived version
+    else:
+        errors.append("sw.js cache version is not build-hash derived")
+    build_sh = os.path.join(site, "build.sh")
+    if os.path.isfile(build_sh):
+        with open(build_sh, encoding="utf-8", errors="replace") as fh:
+            if "__BUILD_HASH__" not in fh.read():
+                errors.append("build.sh does not substitute __BUILD_HASH__")
+
+    # --- SEO -------------------------------------------------------------
+    index = served["index.html"]
+    for needle in ('rel="canonical"', 'property="og:title"',
+                   'property="og:description"', 'property="og:image"',
+                   'name="twitter:card"', 'lang="en-GB"',
+                   'name="description"'):
+        if needle not in index:
+            errors.append("index.html missing %s" % needle)
+    if "Sitemap:" not in served["robots.txt"]:
+        errors.append("robots.txt missing Sitemap line")
+    if "https://js-tft.co.uk/#/comps" not in served["sitemap.xml"]:
+        errors.append("sitemap.xml missing hash routes")
+
+    # --- catalog version hashes match the data --------------------------
+    ver = data.get("catalog_version.json")
+    if ver:
+        def sha(rel):
+            with open(os.path.join(site, "data", rel), "rb") as fh:
+                return hashlib.sha256(fh.read()).hexdigest()
+        if ver.get("compsSha256") != sha("set19_comps.json"):
+            errors.append("catalog_version compsSha256 does not match comps data")
+        if ver.get("patchNotesSha256") != sha("patch_notes.json"):
+            errors.append("catalog_version patchNotesSha256 does not match patch notes")
+        cat_path = os.path.join(site, "data", "set19_pbe_catalog_preload.json")
+        if os.path.isfile(cat_path) and ver.get("catalogSha256") != catalog_sha256(cat_path):
+            errors.append("catalog_version catalogSha256 does not match catalog data")
+        if ver.get("liveCount") != len(comps.get("live") or []):
+            errors.append("catalog_version liveCount mismatch")
+        if ver.get("pbeCount") != len(comps.get("pbe") or []):
+            errors.append("catalog_version pbeCount mismatch")
+
+    if errors:
+        print("website checks FAILED (%d):" % len(errors))
+        for e in errors:
+            print("  - " + e)
+        return 1
+    print("website checks OK (%d unlocks, %d live comps, %d pbe comps)"
+          % (len(unlocks), len(comps.get("live") or []),
+             len(comps.get("pbe") or [])))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

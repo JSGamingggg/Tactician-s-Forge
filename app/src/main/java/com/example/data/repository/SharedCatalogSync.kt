@@ -15,46 +15,35 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-data class SharedCatalogPayload(
-    val liveComps: List<MetaComp>,
-    val pbeComps: List<MetaComp>,
-    val setNumber: Int,
-    val pbeSetNumber: Int,
-    val setName: String,
-    val livePatch: String?,
-    val pbePatch: String?
-)
-
-sealed interface SharedCatalogFetchResult {
-    data class Updated(
-        val version: Int,
-        val sha256: String,
-        val payload: SharedCatalogPayload
-    ) : SharedCatalogFetchResult
-
-    data class UpToDate(
-        val version: Int,
-        val sha256: String
-    ) : SharedCatalogFetchResult
-
-    data object Unavailable : SharedCatalogFetchResult
-}
-
 /**
- * Shared source of truth for comps: the website's single pipeline
- * (fetch_comps.py) publishes the merged LIVE + PBE catalog at
- * https://js-tft.co.uk/data/set19_comps.json, and BOTH the website and
- * this Android app read it so both surfaces always display identical
- * armies, placements, items, augments, and stats.
+ * Shared source of truth for comps (5 Dec 2026): the website's single
+ * pipeline (fetch_comps.py) publishes the merged LIVE + PBE catalog at
+ * https://js-tft.co.uk/data/set19_comps.json, and the website and this
+ * app BOTH read it — so both surfaces always show the same comps,
+ * champions, items and augments with the same stats.
  *
- * Future-set safe:
- * - Accepts any set >= [minSetNumber] (default 19), rejecting older sets
- *   while automatically upgrading to Set 20, Set 21, etc. the moment the
- *   website pipeline publishes them.
- * - Distinguishes [SharedCatalogFetchResult.UpToDate] from
- *   [SharedCatalogFetchResult.Unavailable] so MetaRepository keeps the
- *   synced website armies untouched on subsequent ticks instead of
- *   overwriting them with divergent per-source scrapes.
+ * How it fits in:
+ * - MetaRepository.refreshAndPersistMeta() calls fetchIfNewer() FIRST.
+ *   When a newer version exists it is downloaded, SHA-256-verified
+ *   against the announced hash, parsed into MetaComp lists and used as
+ *   the incoming comps — the per-source scrapers are skipped that run.
+ *   On ANY failure (offline, no newer version, SHA mismatch, bad shape)
+ *   it returns null and the app's own HybridMetaCompsMerger flow runs
+ *   exactly as before, with the offline cache as fallback.
+ * - MainViewModel holds a live Firestore listener on
+ *   sharedCatalog/set19 (see FirestoreUserRepository
+ *   .observeSharedCatalogVersion) so a version published by the website
+ *   pipeline triggers a refresh while the app is open, instead of
+ *   waiting for the 2-minute foreground loop or the 15-minute
+ *   PatchMonitorWorker. The 2-minute loop and the worker stay as the
+ *   fallback when the listener is unavailable.
+ *
+ * The Firestore document is only a *signal* (a version number). The real
+ * data always comes over HTTPS from js-tft.co.uk and is SHA-256-verified
+ * before it is applied, so a bad signal can never inject data.
+ *
+ * Set 19 ONLY. The shared file carries set == 19 and is rejected
+ * otherwise — an old set's catalog can never leak in here.
  */
 object SharedCatalogSync {
 
@@ -67,20 +56,12 @@ object SharedCatalogSync {
 
     private const val METATFT_LIVE_URL = "https://www.metatft.com/comps"
     private const val METATFT_PBE_URL = "https://www.metatft.com/pbe-comps"
-    private const val MINIMUM_SUPPORTED_SET = 19
+    private const val TFTACADEMY_GUIDES_URL = "https://tftacademy.com/tierlist/comps/set19"
 
     fun storedVersion(context: Context?): Int {
         if (context == null) return -1
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getInt(KEY_VERSION, -1)
-    }
-
-    fun storedSha(context: Context?): String {
-        if (context == null) return ""
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_SHA, "")
-            .orEmpty()
-            .lowercase(Locale.US)
     }
 
     /** True when [version] is newer than anything this device has applied. */
@@ -89,16 +70,11 @@ object SharedCatalogSync {
         return version > storedVersion(context)
     }
 
-    internal fun clearStoredState(context: Context?) {
-        if (context == null) return
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
-    }
-
     private fun storeVersion(context: Context?, version: Int, sha256: String) {
         if (context == null) return
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putInt(KEY_VERSION, version)
-            .putString(KEY_SHA, sha256.lowercase(Locale.US))
+            .putString(KEY_SHA, sha256)
             .apply()
     }
 
@@ -109,171 +85,90 @@ object SharedCatalogSync {
             .readTimeout(15, TimeUnit.SECONDS)
             .build()
 
-    internal fun sha256Hex(text: String): String {
+    private fun sha256Hex(text: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(text.toByteArray(Charsets.UTF_8))
+        // Bytes are signed: mask to unsigned or 0x80..0xFF format as
+        // "ffffff80" and never match the website's SHA-256.
         return digest.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
     }
 
     /**
-     * Checks the shared catalog version manifest and downloads/verifies
-     * the shared comps payload when newer (or when [forceRefetch] is true).
-     *
-     * Returns:
-     * - [SharedCatalogFetchResult.Updated] when new verified comps arrived.
-     * - [SharedCatalogFetchResult.UpToDate] when the device already holds
-     *   the exact latest shared version/SHA (caller must keep synced comps).
-     * - [SharedCatalogFetchResult.Unavailable] on network, SHA, or schema failure.
-     */
-    suspend fun fetchLatest(
-        client: OkHttpClient,
-        context: Context?,
-        livePatchVersion: String = "19.1",
-        pbePatchVersion: String = "19.2-PBE",
-        minSetNumber: Int = MINIMUM_SUPPORTED_SET,
-        forceRefetch: Boolean = false,
-        versionUrl: String = VERSION_URL,
-        compsUrl: String = COMPS_URL
-    ): SharedCatalogFetchResult = withContext(Dispatchers.IO) {
-        try {
-            val http = shortTimeoutClient(client)
-            val versionJson = http.newCall(
-                Request.Builder().url(versionUrl).get().build()
-            ).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext SharedCatalogFetchResult.Unavailable
-                resp.body?.string() ?: return@withContext SharedCatalogFetchResult.Unavailable
-            }
-            val versionObj = JSONObject(versionJson)
-            val version = versionObj.optInt("version", -1)
-            if (version <= 0) return@withContext SharedCatalogFetchResult.Unavailable
-            val announcedSha = versionObj.optString("compsSha256", "").trim().lowercase(Locale.US)
-            val localVersion = storedVersion(context)
-            val localSha = storedSha(context)
-            val shaMatches = announcedSha.isBlank() || (localSha.isNotBlank() && localSha == announcedSha)
-
-            if (!forceRefetch && version <= localVersion && shaMatches) {
-                return@withContext SharedCatalogFetchResult.UpToDate(
-                    version = version,
-                    sha256 = announcedSha.ifBlank { localSha }
-                )
-            }
-
-            val compsJson = http.newCall(
-                Request.Builder().url(compsUrl).get().build()
-            ).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext SharedCatalogFetchResult.Unavailable
-                resp.body?.string() ?: return@withContext SharedCatalogFetchResult.Unavailable
-            }
-            val actualSha = sha256Hex(compsJson)
-            if (announcedSha.isNotBlank() && actualSha != announcedSha) {
-                return@withContext SharedCatalogFetchResult.Unavailable
-            }
-            val parsed = parseSharedPayload(
-                json = compsJson,
-                fallbackLivePatchVersion = livePatchVersion,
-                fallbackPbePatchVersion = pbePatchVersion,
-                minSetNumber = minSetNumber
-            ) ?: return@withContext SharedCatalogFetchResult.Unavailable
-
-            val finalSha = announcedSha.ifBlank { actualSha }
-            storeVersion(context, version, finalSha)
-            SharedCatalogFetchResult.Updated(
-                version = version,
-                sha256 = finalSha,
-                payload = parsed
-            )
-        } catch (_: Exception) {
-            SharedCatalogFetchResult.Unavailable
-        }
-    }
-
-    /**
-     * Backward-compatible helper returning (liveComps, pbeComps) only when
-     * newly updated, or null otherwise.
+     * Returns (liveComps, pbeComps) from the shared catalog when a newer
+     * version exists, or null when there is nothing new / anything fails.
+     * Never throws.
      */
     suspend fun fetchIfNewer(
         client: OkHttpClient,
         context: Context?,
-        livePatchVersion: String = "19.1",
-        pbePatchVersion: String = "19.2-PBE"
-    ): Pair<List<MetaComp>, List<MetaComp>>? {
-        return when (val result = fetchLatest(client, context, livePatchVersion, pbePatchVersion)) {
-            is SharedCatalogFetchResult.Updated -> result.payload.liveComps to result.payload.pbeComps
-            else -> null
-        }
-    }
+        // Blank = patch not known yet. Never default to a hardcoded
+        // patch: it mislabels every comp after the next patch.
+        livePatchVersion: String = "",
+        pbePatchVersion: String = ""
+    ): Pair<List<MetaComp>, List<MetaComp>>? = withContext(Dispatchers.IO) {
+        try {
+            val http = shortTimeoutClient(client)
+            val versionJson = http.newCall(
+                Request.Builder().url(VERSION_URL).get().build()
+            ).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                resp.body?.string() ?: return@withContext null
+            }
+            val versionObj = JSONObject(versionJson)
+            val version = versionObj.optInt("version", -1)
+            if (version <= 0 || version <= storedVersion(context)) return@withContext null
+            val announcedSha = versionObj.optString("compsSha256", "").lowercase(Locale.US)
 
-    /** Parses the shared comps JSON into a validated [SharedCatalogPayload] (accepts current & future sets). */
-    fun parseSharedPayload(
-        json: String,
-        fallbackLivePatchVersion: String,
-        fallbackPbePatchVersion: String,
-        minSetNumber: Int = MINIMUM_SUPPORTED_SET
-    ): SharedCatalogPayload? {
-        return try {
-            val root = JSONObject(json)
-            val setNumber = root.optInt("set", -1)
-            val floor = minSetNumber.coerceAtLeast(MINIMUM_SUPPORTED_SET)
-            if (setNumber < floor) return null
-
-            val pbeSetNumber = root.optInt("pbeSet", setNumber).coerceAtLeast(setNumber)
-            val rawSetName = root.optString("setName", "").trim()
-            val setName = rawSetName.ifBlank { "Set $setNumber" }
-            val livePatch = root.optString("livePatch", "").trim().takeIf { it.isNotBlank() }
-            val pbePatch = root.optString("pbePatch", "").trim().takeIf { it.isNotBlank() }
-
-            val effectiveLivePatch = livePatch ?: fallbackLivePatchVersion
-            val effectivePbePatch = pbePatch ?: fallbackPbePatchVersion
-
-            val live = parseCompList(root.optJSONArray("live"), TftEnvironment.LIVE, effectiveLivePatch, setNumber)
-            val pbe = parseCompList(root.optJSONArray("pbe"), TftEnvironment.PBE, effectivePbePatch, pbeSetNumber)
-            if (live.isEmpty() && pbe.isEmpty()) return null
-
-            SharedCatalogPayload(
-                liveComps = live,
-                pbeComps = pbe,
-                setNumber = setNumber,
-                pbeSetNumber = pbeSetNumber,
-                setName = setName,
-                livePatch = livePatch,
-                pbePatch = pbePatch
-            )
+            val compsJson = http.newCall(
+                Request.Builder().url(COMPS_URL).get().build()
+            ).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                resp.body?.string() ?: return@withContext null
+            }
+            if (announcedSha.isNotBlank() && sha256Hex(compsJson) != announcedSha) {
+                return@withContext null // announced file is not the file served: refuse it
+            }
+            val parsed = parseSharedComps(compsJson, livePatchVersion, pbePatchVersion)
+                ?: return@withContext null
+            storeVersion(context, version, announcedSha)
+            parsed
         } catch (_: Exception) {
             null
         }
     }
 
-    /** Parses the shared comps JSON shape into (live, pbe) MetaComp lists. */
+    /** Parses the shared set19_comps.json shape into (live, pbe) MetaComp lists. */
     fun parseSharedComps(
         json: String,
         livePatchVersion: String,
-        pbePatchVersion: String,
-        minSetNumber: Int = MINIMUM_SUPPORTED_SET
+        pbePatchVersion: String
     ): Pair<List<MetaComp>, List<MetaComp>>? {
-        val payload = parseSharedPayload(json, livePatchVersion, pbePatchVersion, minSetNumber) ?: return null
-        return payload.liveComps to payload.pbeComps
+        return try {
+            val root = JSONObject(json)
+            if (root.optInt("set", -1) != 19) return null
+            val live = parseCompList(root.optJSONArray("live"), TftEnvironment.LIVE, livePatchVersion)
+            val pbe = parseCompList(root.optJSONArray("pbe"), TftEnvironment.PBE, pbePatchVersion)
+            if (live.isEmpty() && pbe.isEmpty()) return null
+            live to pbe
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun parseCompList(
         arr: org.json.JSONArray?,
         env: TftEnvironment,
-        patchTag: String,
-        setNumber: Int
+        patchTag: String
     ): List<MetaComp> {
         if (arr == null) return emptyList()
         val out = ArrayList<MetaComp>(arr.length())
         for (i in 0 until arr.length()) {
-            parseComp(arr.optJSONObject(i) ?: continue, env, patchTag, setNumber)?.let { out.add(it) }
+            parseComp(arr.optJSONObject(i) ?: continue, env, patchTag)?.let { out.add(it) }
         }
         return out
     }
 
-    private fun parseComp(
-        obj: JSONObject,
-        env: TftEnvironment,
-        patchTag: String,
-        setNumber: Int
-    ): MetaComp? {
+    private fun parseComp(obj: JSONObject, env: TftEnvironment, patchTag: String): MetaComp? {
         val id = obj.optString("id", "").trim()
         if (id.isBlank()) return null
         val title = obj.optString("title", "").trim().ifBlank { return null }
@@ -322,12 +217,73 @@ object SharedCatalogSync {
                 )
             }
         }
-        val avg = obj.optDouble("avgPlacement", 4.35)
-        val top4 = obj.optDouble("top4Rate", 52.0)
-        val win = obj.optDouble("winRate", 13.0)
+        // Missing stats stay missing (0.0 = no data). Defaults here
+        // would be invented numbers presented as real stats.
+        val avg = obj.optDouble("avgPlacement", 0.0)
+        val top4 = obj.optDouble("top4Rate", 0.0)
+        val win = obj.optDouble("winRate", 0.0)
+        val games = obj.optLong("games", 0L)
+        val trend = if (obj.has("trend") && !obj.isNull("trend")) obj.optDouble("trend", 0.0) else null
+        val difficulty = obj.optString("difficulty", "").trim()
+        val carousel = stringList(obj.optJSONArray("carousel"))
+        val levelUps = stringList(obj.optJSONArray("levelUps"))
+        val earlyBoard = ArrayList<String>()
+        obj.optJSONArray("early")?.let { earlyArr ->
+            for (i in 0 until earlyArr.length()) {
+                val u = earlyArr.optJSONObject(i) ?: continue
+                val unit = u.optString("unit", "").trim()
+                if (unit.isBlank()) continue
+                val unitItems = stringList(u.optJSONArray("items"))
+                val stars = u.optInt("stars", 0)
+                earlyBoard.add(
+                    buildString {
+                        append(unit)
+                        if (stars > 1) append(" ").append(stars).append("-star")
+                        if (unitItems.isNotEmpty()) append(" (").append(unitItems.joinToString(", ")).append(")")
+                    }
+                )
+            }
+        }
+        val tips = ArrayList<String>()
+        obj.optJSONArray("tips")?.let { tipsArr ->
+            for (i in 0 until tipsArr.length()) {
+                val t = tipsArr.optJSONObject(i) ?: continue
+                val tip = t.optString("tip", "").trim()
+                if (tip.isBlank()) continue
+                val stage = t.optString("stage", "").trim()
+                tips.add(if (stage.isBlank()) tip else "$stage: $tip")
+            }
+        }
+        // MetaComp has no dedicated fields for games/trend/difficulty/
+        // early board/tips/carousel, so they are carried in the fields
+        // the comp detail screen already shows (notes + levelling
+        // guide) instead of being dropped in sync.
+        val trendText = when {
+            trend == null -> "new"
+            kotlin.math.abs(trend) < 0.005 -> "steady"
+            trend < 0 -> "avg place ${"%.2f".format(Locale.US, trend)} since the last update"
+            else -> "avg place +${"%.2f".format(Locale.US, trend)} since the last update"
+        }
+        val detailNotes = buildList {
+            if (avg > 0.0) {
+                add("Avg ${"%.2f".format(Locale.US, avg)} • Top 4 ${"%.1f".format(Locale.US, top4)}% • Win ${"%.1f".format(Locale.US, win)}%")
+            } else {
+                add("No stats for this comp yet.")
+            }
+            add(if (games > 0L) "Games: $games" else "Games: —")
+            add("Trend: $trendText")
+            if (difficulty.isNotBlank()) add("Difficulty: $difficulty")
+            if (earlyBoard.isNotEmpty()) add("Early board: ${earlyBoard.joinToString(", ")}")
+            if (levelUps.isNotEmpty()) add("Level-ups: ${levelUps.joinToString(", ")}")
+            if (carousel.isNotEmpty()) add("Carousel priority: ${carousel.joinToString(", ")}")
+            if (tips.isNotEmpty()) add("Tips:\n${tips.joinToString("\n")}")
+        }.joinToString("\n")
+        // The app's merger keeps the source URL on every comp so the
+        // existing source gates (isAllowedLiveSource / isAllowedPbeSource)
+        // keep passing for shared comps. The URL is never shown in the UI.
         val sourceUrl = when (obj.optString("source", "")) {
             "stats" -> if (env == TftEnvironment.PBE) METATFT_PBE_URL else METATFT_LIVE_URL
-            else -> "https://tftacademy.com/tierlist/comps/set$setNumber"
+            else -> TFTACADEMY_GUIDES_URL
         }
         return MetaComp(
             id = id,
@@ -338,17 +294,17 @@ object SharedCatalogSync {
             avgPlacement = avg,
             top4Rate = top4,
             winRate = win,
-            pickRate = obj.optDouble("pickRate", 1.1),
-            trendDelta = obj.optString("sourceLabel", "Community Data").ifBlank { "Community Data" },
-            isTrending = tier == TierRank.S,
+            pickRate = obj.optDouble("pickRate", 0.0),
+            trendDelta = trendText,
+            isTrending = trend != null && trend < -0.005,
             patchTag = patchTag,
             carryName = obj.optString("carryName", "").trim(),
             traits = traits,
             coreUnits = coreUnits,
             hexPlacements = placements,
             augmentPriorities = augments,
-            levelingGuide = "",
-            notes = "Community Data: Avg ${"%.2f".format(Locale.US, avg)} • Top 4 ${"%.1f".format(Locale.US, top4)}% • Win ${"%.1f".format(Locale.US, win)}%",
+            levelingGuide = tips.joinToString("\n"),
+            notes = detailNotes,
             sourceUrl = sourceUrl,
             teamPlannerCode = obj.optString("teamPlannerCode", ""),
             levelGuideStages = stages

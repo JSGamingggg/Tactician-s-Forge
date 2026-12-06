@@ -1,12 +1,15 @@
 /* TFT's Helper — Google sign-in (web equivalent of the app's GoogleAuthHelper).
    Firebase Auth (JS SDK) + Google provider, SAME Firebase project as the app,
-   so the same Google account works on app and website. Favorites sync via
-   Firestore users/{uid}/favorites — COMP favorites only, in the exact
-   FavoriteCompDoc shape the app's firestore.rules allows. Champion / item /
-   augment favorites stay local-only (there is no rules collection for them).
-   Signed-out users keep local-only favorites in localStorage, exactly like
-   the app's Guest Mode. If firebase-config.js is still a placeholder, sign-in
-   is off and the button says so plainly — never a broken error. */
+   so the same Google account works on app and website. Comp favourites sync
+   via Firestore users/{uid}/favorites (collection name kept for app
+   compatibility) in the exact FavoriteCompDoc shape the rules allow.
+   Champion/item/augment favourites sync via users/{uid}/favouriteItems —
+   that collection needs the matching firestore.rules block (see README);
+   until it is published they stay local-only and the site says so.
+   Signed-out users keep local-only favourites in localStorage.
+   Account controls: clear this device's data, or delete the account and
+   all of its cloud data (favourites, preferences, linked account,
+   tracked players, then the auth user). */
 (function () {
   "use strict";
   var SDK = "https://www.gstatic.com/firebasejs/11.1.0";
@@ -17,7 +20,7 @@
   var fb = null;            // { app, auth, db, fns... } once the SDK loads
   var user = null;          // current Firebase user (null when signed out)
   var sdkLoading = null;    // in-flight SDK import promise
-  var mergedForUid = null;  // uid we already merged cloud favorites for
+  var mergedForUid = null;  // uid we already merged cloud favourites for
   var authResolved = false; // true once onAuthStateChanged has fired at least once
   var cloudDocIdByWebId = {}; // maps local web comp.id -> actual Firestore docId (handles app-created IDs)
 
@@ -30,9 +33,9 @@
     return id || ("item_" + Date.now());
   }
 
-  /* Strip the source prefix (e.g. guide_live_x / tftacademy_live_x /
-     stats_live_x / metatft_live_x -> live_x) so app-saved and web-saved
-     favorites for the exact same comp match seamlessly across devices. */
+  /* Strip any source prefix (e.g. guide_live_x / stats_live_x -> live_x)
+     so app-saved and web-saved favourites for the exact same comp match
+     seamlessly across devices. */
   function canonicalCompKey(id) {
     return String(id || "").toLowerCase().replace(/^[a-z0-9]+_(live|pbe)_/, "$1_");
   }
@@ -113,7 +116,7 @@
       whenDataReady().then(function () {
         return syncOnSignIn();
       }).catch(function () {
-        toast("Cloud sync failed — favorites stay on this device.");
+        toast("Cloud sync failed — favourites stay on this device for now.");
       });
     }
     if (!user) {
@@ -122,7 +125,7 @@
       linkedCache = null;
       linkedCacheUid = null;
     }
-    if (was && !user) toast("Signed out — favorites stay on this device.");
+    if (was && !user) toast("Signed out — favourites stay on this device.");
     /* Tapping the avatar while signed out starts sign-in and then opens
        the profile (set by the authBtn handler below). Only on a fresh
        sign-in transition, never on a session restore. */
@@ -141,7 +144,7 @@
   }
 
   function signIn() {
-    if (!configured) { toast("Google sign-in isn't set up yet — favorites stay on this device for now."); return; }
+    if (!configured) { toast("Google sign-in isn't set up yet — favourites stay on this device for now."); return; }
     loadSdk().then(function () {
       var provider = new fb.authMod.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
@@ -163,7 +166,7 @@
         throw err;
       });
     }).catch(function (e) {
-      if (e && e.message === "setup-pending") { toast("Google sign-in isn't set up yet — favorites stay on this device for now."); return; }
+      if (e && e.message === "setup-pending") { toast("Google sign-in isn't set up yet — favourites stay on this device for now."); return; }
       toast("Google sign-in failed — please try again.");
     });
   }
@@ -243,12 +246,12 @@
     }).catch(function () { /* local copy is safe */ });
   }
 
-  /* ---------- favorites sync (comps only) ---------- */
+  /* ---------- favourites sync (comps only) ---------- */
   /* Encodes hex positions in the exact Android HexUnitPlacement.encode() format:
      "UnitName@row,col@Item1,Item2,Item3" (carry first -> most items -> highest cost,
-     max 10 entries, each <= 160 chars) so web-saved favorites render natively on the
+     max 10 entries, each <= 160 chars) so web-saved favourites render natively on the
      Android app's hex board AND floating overlay. */
-  function buildFavoritePayload(g, uid, docId, pinnedToOverlay, includeCreateFields) {
+  function buildFavouritePayload(g, uid, docId, pinnedToOverlay, includeCreateFields) {
     var placements = [];
     if (Array.isArray(g.hex)) {
       placements = g.hex.filter(function (h) { return h && h.unit; }).slice().sort(function (a, b) {
@@ -329,10 +332,10 @@
       if (snap.exists()) {
         // Preserve existing pinnedToOverlay state set by the Android app
         var existingPinned = !!(snap.data() && snap.data().pinnedToOverlay);
-        return fb.fsMod.updateDoc(ref, buildFavoritePayload(g, user.uid, docId, existingPinned, false));
+        return fb.fsMod.updateDoc(ref, buildFavouritePayload(g, user.uid, docId, existingPinned, false));
       }
       cloudDocIdByWebId[compId] = docId;
-      return fb.fsMod.setDoc(ref, buildFavoritePayload(g, user.uid, docId, false, true));
+      return fb.fsMod.setDoc(ref, buildFavouritePayload(g, user.uid, docId, false, true));
     }).catch(function () { toast("Could not sync that comp — it stays saved on this device."); });
   }
 
@@ -355,14 +358,138 @@
           }
         }
       });
-      // Local -> cloud: upload any local comp favorite missing from the cloud.
+      // Local -> cloud: upload any local comp favourite missing from the cloud.
       var uploads = TFH.favs.comps.filter(function (id) { return !matchedWebIds[id]; })
         .map(function (id) { return syncCompToCloud(id); });
       return Promise.all(uploads).then(function () {
         if (changed) { TFH.saveFavs(); if (TFH.route) TFH.route(); }
-        toast("Signed in — comp favorites synced with the app.");
+        return syncItemsOnSignIn();
+      }).then(function () {
+        toast("Signed in — favourites synced.");
       });
     });
+  }
+
+  /* ---------- champion/item/augment favourites sync ----------
+     One doc per favourite: users/{uid}/favouriteItems/{kind}_{name}
+     {userId, kind, name, createdAt, updatedAt}. Needs the matching
+     firestore.rules block; permission-denied degrades to local-only. */
+  var ITEM_KINDS = ["champs", "items", "augments"];
+  var itemSyncBlocked = false;
+  function itemDocId(kind, name) { return sanitizeDocId(kind + "_" + name); }
+  function syncItemToCloud(kind, name) {
+    if (!fb || !user || itemSyncBlocked) return Promise.resolve();
+    var fav = window.TFH.favs[kind].indexOf(name) >= 0;
+    var ref = fb.fsMod.doc(fb.db, "users", user.uid, "favouriteItems",
+                           itemDocId(kind, name));
+    if (!fav) return fb.fsMod.deleteDoc(ref).catch(function () {});
+    return fb.fsMod.getDoc(ref).then(function (snap) {
+      var payload = { userId: user.uid, kind: kind, name: String(name).slice(0, 120),
+        createdAt: (snap.exists() && snap.data().createdAt) || fb.fsMod.serverTimestamp(),
+        updatedAt: fb.fsMod.serverTimestamp() };
+      return fb.fsMod.setDoc(ref, payload, { merge: true });
+    }).catch(function (e) {
+      if (e && (e.code === "permission-denied" || e.code === "PERMISSION_DENIED")) {
+        itemSyncBlocked = true;
+        toast("Champion, item and augment favourites stay on this device until sync is enabled for them.");
+      }
+    });
+  }
+  function syncItemsOnSignIn() {
+    if (itemSyncBlocked) return Promise.resolve();
+    var colRef = fb.fsMod.collection(fb.db, "users", user.uid, "favouriteItems");
+    return fb.fsMod.getDocs(colRef).then(function (snap) {
+      var cloud = {};
+      var changed = false;
+      snap.forEach(function (d) {
+        var data = d.data() || {};
+        if (ITEM_KINDS.indexOf(data.kind) < 0 || !data.name) return;
+        cloud[data.kind + ":" + data.name] = true;
+        if (window.TFH.favs[data.kind].indexOf(data.name) < 0) {
+          window.TFH.favs[data.kind].push(data.name);
+          changed = true;
+        }
+      });
+      var uploads = [];
+      ITEM_KINDS.forEach(function (kind) {
+        window.TFH.favs[kind].forEach(function (name) {
+          if (!cloud[kind + ":" + name]) uploads.push(syncItemToCloud(kind, name));
+        });
+      });
+      return Promise.all(uploads).then(function () {
+        if (changed) { window.TFH.saveFavs(); if (window.TFH.route) window.TFH.route(); }
+      });
+    }).catch(function (e) {
+      if (e && (e.code === "permission-denied" || e.code === "PERMISSION_DENIED")) {
+        itemSyncBlocked = true;
+      }
+    });
+  }
+
+  /* ---------- clear data / delete account ---------- */
+  function clearDeviceData() {
+    if (!window.confirm("Clear TFT's Helper data stored on this device? Favourites and saved searches on this device will be removed. Your account and cloud data are not affected.")) return;
+    if (window.TFH && window.TFH.clearLocalData) window.TFH.clearLocalData();
+    toast("Data on this device cleared.");
+    if (window.TFH && window.TFH.route) window.TFH.route();
+    paintSyncCard();
+  }
+  function deleteCollectionDocs(name) {
+    var colRef = fb.fsMod.collection(fb.db, "users", user.uid, name);
+    return fb.fsMod.getDocs(colRef).then(function (snap) {
+      var dels = [];
+      snap.forEach(function (d) { dels.push(fb.fsMod.deleteDoc(d.ref)); });
+      return Promise.all(dels);
+    });
+  }
+  function deleteAccount() {
+    if (!user || !fb) { toast("Sign in first to delete your account."); return; }
+    if (!window.confirm("Delete your account and all of its data? This removes your favourites, preferences, linked account and tracked players, then deletes the account itself. This cannot be undone.")) return;
+    if (!window.confirm("Are you sure? Tap OK to permanently delete your account and data.")) return;
+    var uid = user.uid;
+    var maybeReauth = Promise.resolve();
+    var last = user.metadata && user.metadata.lastSignInTime
+      ? Date.parse(user.metadata.lastSignInTime) : 0;
+    if (!last || Date.now() - last > 5 * 60 * 1000) {
+      var provider = new fb.authMod.GoogleAuthProvider();
+      maybeReauth = fb.authMod.reauthenticateWithPopup(user, provider);
+    }
+    maybeReauth.then(function () {
+      var core = ["favorites", "preferences", "tracked_players", "linkedAccount"];
+      return Promise.all(core.map(deleteCollectionDocs)).then(function () {
+        return deleteCollectionDocs("favouriteItems").catch(function () {
+          /* Rules for favouriteItems may not be published yet; core data
+             is gone and the account delete below still proceeds. */
+        });
+      });
+    }).then(function () {
+      return fb.authMod.deleteUser(fb.auth.currentUser);
+    }).then(function () {
+      if (window.TFH && window.TFH.clearLocalData) window.TFH.clearLocalData();
+      mergedForUid = null; cloudDocIdByWebId = {};
+      linkedCache = null; linkedCacheUid = null;
+      toast("Your account and data have been deleted.");
+      location.hash = "#/";
+      if (window.TFH && window.TFH.route) window.TFH.route();
+    }).catch(function (e) {
+      if (e && (e.code === "auth/popup-closed-by-user" ||
+                e.code === "auth/cancelled-popup-request")) {
+        toast("Account deletion cancelled — nothing was deleted.");
+        return;
+      }
+      toast("Account deletion did not finish — please try again. Some data may already have been removed.");
+    });
+  }
+  function accountButtonsHtml(signedIn) {
+    return '<div class="btn-row"><button class="btn ghost" id="clearDeviceData">Clear data on this device</button>' +
+      (signedIn ? '<button class="btn ghost" id="deleteAccount">Delete my account and data</button>' : "") +
+      "</div>";
+  }
+  function wireAccountButtons() {
+    var c = document.getElementById("clearDeviceData");
+    if (c) c.addEventListener("click", clearDeviceData);
+    var d = document.getElementById("deleteAccount");
+    if (d) d.addEventListener("click", deleteAccount);
   }
 
   /* ---------- UI ---------- */
@@ -382,32 +509,40 @@
       b.textContent = label;
       b.classList.add("on");
       b.title = "Signed in as " + (user.displayName || "Tactician") + " — tap for profile";
+      b.setAttribute("aria-label", b.title);
     } else {
       b.textContent = "👤";
       b.classList.remove("on");
       b.title = configured ? "Sign in with Google" : "Google sign-in — setup pending";
+      b.setAttribute("aria-label", b.title);
     }
   }
   function paintSyncCard() {
     var el = document.getElementById("syncCard");
     if (!el) return;
     if (!configured) {
-      el.innerHTML = '<div class="notice">Google sign-in isn\'t set up yet — favorites stay on this device for now. (Setup: paste the Firebase web app config into <b>firebase-config.js</b> and add this site\'s domain in Firebase → Authentication → Authorized domains.)</div>';
+      el.innerHTML = '<div class="notice">Google sign-in is not set up yet — favourites stay on this device for now.</div>' +
+        '<div class="card">' + accountButtonsHtml(false) + "</div>";
+      wireAccountButtons();
       return;
     }
     if (!user) {
-      el.innerHTML = '<div class="card gold-border"><h3>☁️ Sync favorites with the app</h3>' +
-        '<p class="meta">Sign in with the same Google account you use in TFT\'s Helper. Comp favorites sync between the website and the app — champions, items and augments stay on this device only.</p>' +
-        '<div class="btn-row"><button class="btn gold" id="syncSignIn">Sign in with Google</button></div></div>';
+      el.innerHTML = '<div class="card gold-border"><h3>☁️ Sync favourites with the app</h3>' +
+        '<p class="meta">Sign in with the same Google account you use in TFT\'s Helper. All favourites — comps, champions, items and augments — sync across devices.</p>' +
+        '<div class="btn-row"><button class="btn gold" id="syncSignIn">Sign in with Google</button></div>' +
+        accountButtonsHtml(false) + "</div>";
       var s = document.getElementById("syncSignIn");
       if (s) s.addEventListener("click", signIn);
+      wireAccountButtons();
       return;
     }
     el.innerHTML = '<div class="card teal-border"><h3>☁️ Synced as ' + esc(user.displayName || "Tactician") + '</h3>' +
-      '<p class="meta">Signed in — comp favorites sync with the app.</p>' +
-      '<div class="btn-row"><button class="btn ghost" id="syncSignOut">Sign out</button></div></div>';
+      '<p class="meta">Signed in — all favourites sync across devices.</p>' +
+      '<div class="btn-row"><button class="btn ghost" id="syncSignOut">Sign out</button></div>' +
+      accountButtonsHtml(true) + "</div>";
     var o = document.getElementById("syncSignOut");
     if (o) o.addEventListener("click", signOut);
+    wireAccountButtons();
   }
 
   /* ---------- public API ---------- */
@@ -423,16 +558,21 @@
     validateLinkedAccount: validateLinkedAccount,
     paintAuthBtn: paintAuthBtn,
     paintSyncCard: paintSyncCard,
+    clearDeviceData: clearDeviceData,
+    deleteAccount: deleteAccount,
     onLocalFavChange: function (kind, id) {
-      if (kind !== "comps" || !user || !fb) return;
+      if (!user || !fb) return;
       whenDataReady().then(function () { return loadSdk(); })
-        .then(function () { return syncCompToCloud(id); })
+        .then(function () {
+          if (kind === "comps") return syncCompToCloud(id);
+          if (ITEM_KINDS.indexOf(kind) >= 0) return syncItemToCloud(kind, id);
+        })
         .catch(function () { /* local copy is safe */ });
     }
   };
 
   // Wire the header avatar: signed in it opens the profile; signed out
-  // it starts Google sign-in and then opens the profile. (Favorites live
+  // it starts Google sign-in and then opens the profile. (Favourites live
   // on the separate star button, #favBtn — this change loses no route.)
   document.addEventListener("click", function (e) {
     if (e.target && e.target.id === "authBtn") {

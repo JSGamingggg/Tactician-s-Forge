@@ -32,9 +32,12 @@ data class OfflineMetaBundle(
     val cacheVersion: Int = CURRENT_CACHE_VERSION,
     val cachedAtMillis: Long = System.currentTimeMillis(),
     val liveVersionInfo: LiveVersionInfo = LiveVersionInfo(
-        livePatchVersion = "19.1",
-        pbePatchVersion = "19.2-PBE",
-        source = "TFT's Helper Live Meta Sync",
+        // Honest unknown state: no patch is claimed until a sync has
+        // actually checked. Never hardcode a patch here — a stale
+        // fallback mislabels the whole app after the next patch.
+        livePatchVersion = "",
+        pbePatchVersion = "",
+        source = "Patch not checked yet",
         checkedAtMillis = System.currentTimeMillis(),
         liveSetName = TftEnvironment.LIVE.setName,
         pbeSetName = TftEnvironment.PBE.setName
@@ -125,7 +128,13 @@ data class OfflineMetaBundle(
         // and website-relative preload icon paths blocked real fallbacks, so
         // some icons (Kobuko, Teemo) still fitted tiles badly. Bumping purges
         // caches holding splash/relative icon URLs.
-        const val CURRENT_CACHE_VERSION = 37
+        // Bumped 37 -> 38 on 6 Dec 2026: the bundled seed synthesised
+        // champion/item/augment tiers and average placements from fixed
+        // per-tier/per-cost constants, and defaulted the patch label to
+        // a hardcoded version. Seed entries are now unrated (TierRank.X,
+        // 0.0 = no data) and the patch starts unknown. Bumping purges
+        // caches holding the invented ratings.
+        const val CURRENT_CACHE_VERSION = 38
     }
 }
 
@@ -633,8 +642,8 @@ class OfflineMetaCacheStore(context: Context) {
                         environment = TftEnvironment.LIVE,
                         traits = parseStrings(o.optJSONArray("traits")).map { formatRiotAssetLabel(it) },
                         role = o.optString("role"),
-                        avgPlacement = o.optDouble("avgPlacement", 4.0),
-                        top4Rate = o.optDouble("top4Rate", 52.0),
+                        avgPlacement = o.optDouble("avgPlacement", 0.0),
+                        top4Rate = o.optDouble("top4Rate", 0.0),
                         bestItems = parseStrings(o.optJSONArray("bestItems")).map { formatRiotAssetLabel(it) },
                         synergyComps = emptyList(),
                         abilityName = o.optString("abilityName").trim(),
@@ -658,8 +667,8 @@ class OfflineMetaCacheStore(context: Context) {
                         category = cat,
                         components = parseStrings(o.optJSONArray("components")).map { formatRiotAssetLabel(it) },
                         statsSummary = sanitizeTftDescription(o.optString("statsSummary")),
-                        avgPlacement = o.optDouble("avgPlacement", 4.0),
-                        top4Rate = o.optDouble("top4Rate", 54.0),
+                        avgPlacement = o.optDouble("avgPlacement", 0.0),
+                        top4Rate = o.optDouble("top4Rate", 0.0),
                         bestHolders = parseStrings(o.optJSONArray("bestHolders")).map { formatChampionDisplayName(it) }
                     )
                 }
@@ -678,8 +687,8 @@ class OfflineMetaCacheStore(context: Context) {
                         augmentTier = augTier,
                         environment = TftEnvironment.LIVE,
                         category = o.optString("category"),
-                        avgPlacement = o.optDouble("avgPlacement", 4.0),
-                        top4Rate = o.optDouble("top4Rate", 54.0),
+                        avgPlacement = o.optDouble("avgPlacement", 0.0),
+                        top4Rate = o.optDouble("top4Rate", 0.0),
                         description = sanitizeTftDescription(o.optString("description")),
                         synergyComps = emptyList()
                     )
@@ -781,21 +790,13 @@ class OfflineMetaCacheStore(context: Context) {
         val cleanNotes = decodeHtmlEntities(comp.notes)
         val cleanLevelingGuide = decodeHtmlEntities(comp.levelingGuide)
         val cleanPatchTag = if (comp.environment == TftEnvironment.LIVE && comp.patchTag.contains("PBE", ignoreCase = true)) {
-            comp.patchTag.replace(Regex("""[\s(\-/]*PBE\)?""", RegexOption.IGNORE_CASE), "").trim().ifBlank { "19.1" }
+            comp.patchTag.replace(Regex("""[\s(\-/]*PBE\)?""", RegexOption.IGNORE_CASE), "").trim()
         } else {
             comp.patchTag
         }
-        val validAvg = if (comp.avgPlacement in 2.0..7.5) {
-            comp.avgPlacement
-        } else {
-            when (comp.tier) {
-                TierRank.S -> 3.85
-                TierRank.A -> 4.18
-                TierRank.B -> 4.48
-                TierRank.C -> 4.78
-                else -> 4.15
-            }
-        }
+        // No invented average: an out-of-range value means "no data"
+        // (0.0), never a per-tier constant dressed up as a stat.
+        val validAvg = if (comp.avgPlacement in 2.0..7.5) comp.avgPlacement else 0.0
         return if (cleanCore == comp.coreUnits &&
             cleanPlacements == comp.hexPlacements &&
             cleanAugments == comp.augmentPriorities &&
@@ -892,7 +893,6 @@ class OfflineMetaCacheStore(context: Context) {
                 val cost = (champCosts[rawName] ?: champCosts[cleanName] ?: 3).coerceIn(1, 7)
                 val traits = (champTraits[rawName] ?: champTraits[cleanName]).orEmpty().map { formatRiotAssetLabel(it) }
                 val detail = detailsObj?.optJSONObject(rawName) ?: detailsObj?.optJSONObject(cleanName)
-                val tierNum = detail?.optInt("tier", 3) ?: 3
                 val bestItems = extractStringValues(detail?.opt("items"))
                     .map { formatRiotAssetLabel(it) }
                     .filter { it.isNotBlank() }
@@ -903,25 +903,18 @@ class OfflineMetaCacheStore(context: Context) {
                 if (abilityName.isNotBlank() || abilityDesc.isNotBlank()) {
                     pbeChampAbilities[cleanName] = abilityName to abilityDesc
                 }
-                val tier = when {
-                    tierNum <= 1 -> TierRank.S
-                    tierNum == 2 || cost >= 5 -> TierRank.A
-                    cost == 4 -> TierRank.B
-                    else -> TierRank.C
-                }
-                val avg = when {
-                    cost >= 7 -> 3.72
-                    cost >= 5 -> 3.95
-                    cost == 4 -> 4.18
-                    else -> 4.42
-                }
-                val top4 = kotlin.math.round((100.0 - (avg - 1.5) * 18.0).coerceIn(44.0, 74.0) * 10.0) / 10.0
+                // Unrated seed: the catalog carries no champion rating
+                // (its "tier" field is 1 for every champion). A real tier
+                // is derived later from comp tiers (see
+                // MetaRepository.getChampions); avg/top4 stay 0.0 = no
+                // data until real stats sync. Never synthesise them
+                // from cost.
                 val slug = cleanName.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_')
                 ChampionTierEntry(
                     id = "pbe_champ_$slug",
                     name = cleanName,
                     cost = cost,
-                    tier = tier,
+                    tier = TierRank.X,
                     environment = TftEnvironment.PBE,
                     traits = traits,
                     role = when {
@@ -930,17 +923,15 @@ class OfflineMetaCacheStore(context: Context) {
                         traits.isNotEmpty() -> "${traits.first()} Unit"
                         else -> "Synergy Unit"
                     },
-                    avgPlacement = avg,
-                    top4Rate = top4,
+                    avgPlacement = 0.0,
+                    top4Rate = 0.0,
                     bestItems = bestItems,
                     synergyComps = emptyList(),
                     abilityName = abilityName,
                     abilityDescription = abilityDesc
                 )
             }.sortedWith(
-                compareBy<ChampionTierEntry> { it.tier.sortOrder }
-                    .thenBy { it.avgPlacement }
-                    .thenByDescending { it.cost }
+                compareByDescending<ChampionTierEntry> { it.cost }
                     .thenBy { it.name }
             )
 
@@ -975,7 +966,7 @@ class OfflineMetaCacheStore(context: Context) {
                             val st = statsArr.optJSONObject(sIdx) ?: return@mapNotNull null
                             val rawStatName = st.optString("name").trim().uppercase(Locale.US)
                             val sName = when (rawStatName) {
-                                "AR" -> "Armor"
+                                "AR" -> "Armour"
                                 "MR" -> "Magic Resist"
                                 "HP" -> "Health"
                                 "AS" -> "Attack Speed"
@@ -999,34 +990,23 @@ class OfflineMetaCacheStore(context: Context) {
                     }
                     pbeItemDescriptions[name] = statsSummary
                     if (combine.isNotEmpty()) pbeItemComponents[name] = combine
-                    val tierNum = obj.optInt("tier", 3)
-                    val tier = when {
-                        tierNum <= 1 -> TierRank.S
-                        tierNum == 2 -> TierRank.A
-                        tierNum == 3 -> TierRank.B
-                        else -> TierRank.C
-                    }
-                    val avg = when (tier) {
-                        TierRank.S -> 3.52
-                        TierRank.A -> 3.84
-                        TierRank.B -> 4.18
-                        TierRank.C -> 4.46
-                        TierRank.X -> 4.30
-                    }
-                    val top4 = kotlin.math.round((100.0 - (avg - 1.5) * 18.0) * 10.0) / 10.0
+                    // Unrated seed: the catalog "tier" field is the
+                    // item's component tier, not a quality rating, so
+                    // it must not become an S/A/B/C grade or an
+                    // invented average. 0.0 = no data.
                     val slug = name.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_')
                     val cat = MetaCatalogSyncHelper.classifyItemCategory(name, statsSummary)
                     itemEntries.add(
                         ItemTierEntry(
                             id = "pbe_item_$slug",
                             name = name,
-                            tier = tier,
+                            tier = TierRank.X,
                             environment = TftEnvironment.PBE,
                             category = cat,
                             components = combine,
                             statsSummary = statsSummary,
-                            avgPlacement = avg,
-                            top4Rate = top4,
+                            avgPlacement = 0.0,
+                            top4Rate = 0.0,
                             bestHolders = emptyList()
                         )
                     )
@@ -1068,21 +1048,10 @@ class OfflineMetaCacheStore(context: Context) {
                     if (!seenAugNames.add(name.lowercase(Locale.US))) continue
                     val augTier = AugmentTier.fromRaw(obj.optString("tier"))
                     pbeAugDescriptions[name] = desc
-                    val tierListNum = obj.optInt("tierlist", 3)
-                    val tier = when {
-                        tierListNum <= 1 -> TierRank.S
-                        tierListNum == 2 -> TierRank.A
-                        tierListNum == 3 -> TierRank.B
-                        else -> TierRank.C
-                    }
-                    val avg = when (tier) {
-                        TierRank.S -> 3.48
-                        TierRank.A -> 3.84
-                        TierRank.B -> 4.18
-                        TierRank.C -> 4.48
-                        TierRank.X -> 4.32
-                    }
-                    val top4 = kotlin.math.round((100.0 - (avg - 1.5) * 18.0) * 10.0) / 10.0
+                    // Unrated seed: no augment quality rating exists
+                    // in the catalog (only Silver/Gold/Prismatic), so
+                    // no S/A/B/C grade or average is invented here.
+                    // 0.0 = no data.
                     val cat = when {
                         name.contains("Crown", true) || name.contains("Crest", true) || name.contains("Emblem", true) ||
                             desc.contains("Emblem", true) -> "Trait / Emblem"
@@ -1097,12 +1066,12 @@ class OfflineMetaCacheStore(context: Context) {
                         AugmentTierEntry(
                             id = "pbe_aug_$slug",
                             name = name,
-                            tier = tier,
+                            tier = TierRank.X,
                             augmentTier = augTier,
                             environment = TftEnvironment.PBE,
                             category = cat,
-                            avgPlacement = avg,
-                            top4Rate = top4,
+                            avgPlacement = 0.0,
+                            top4Rate = 0.0,
                             description = desc,
                             synergyComps = emptyList()
                         )
@@ -1126,8 +1095,8 @@ class OfflineMetaCacheStore(context: Context) {
             PreloadedSet19PbeCatalogData(
                 detectedPbeSet = setLabel,
                 champions = champEntries,
-                items = itemEntries.sortedWith(compareBy<ItemTierEntry> { it.tier.sortOrder }.thenBy { it.avgPlacement }.thenBy { it.name }),
-                augments = augEntries.sortedWith(compareBy<AugmentTierEntry> { it.tier.sortOrder }.thenBy { it.avgPlacement }.thenBy { it.name }),
+                items = itemEntries.sortedBy { it.name },
+                augments = augEntries.sortedBy { it.name },
                 championIcons = champIcons,
                 traitIcons = traitIcons,
                 itemIcons = itemIcons,

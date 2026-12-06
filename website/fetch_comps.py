@@ -37,12 +37,20 @@ METATFT_PBE_STATS = "https://api-hc.metatft.com/tft-comps-api/comps_stats?queue=
 MIN_SUPPORTED_SET = 19
 
 TIER_ORDER = {"S": 0, "A": 1, "B": 2, "C": 3, "X": 4}
-# Tier-derived placeholder stats — the same fallbacks the app uses for
-# TFT Academy guides when no MetaTFT cluster matches (avg/top4/win by tier).
-TIER_STATS = {
-    "S": (3.45, 65.0, 18.5), "A": (3.82, 58.0, 14.5), "B": (4.18, 51.5, 11.5),
-    "C": (4.55, 45.0, 8.5), "X": (4.35, 48.0, 10.5),
-}
+# Guide-only comps (no matching stat cluster) carry NO stats: avg/top4/win/
+# pick are null and statsForming is true. Tier-derived placeholder numbers
+# must never be written — the site renders an honest "stats forming" state.
+# Scheduled live go-live dates (Europe/London). Patch notes often publish
+# the day before go-live; publishing early must not flip the LIVE label.
+PATCH_GO_LIVE = {"19.2": "2026-12-15"}
+
+
+def patch_is_live(patch, today=None):
+    go = PATCH_GO_LIVE.get(str(patch or ""))
+    if not go:
+        return True
+    from datetime import date
+    return (today or date.today()).isoformat() >= go
 
 SPECIAL_CHAMPS = {
     "kaisa": "Kai'Sa", "khazix": "Kha'Zix", "velkoz": "Vel'Koz",
@@ -330,9 +338,6 @@ def build_guide_comp(cat, guide):
     tier = str(guide.get("tier") or "C").upper()[:1]
     if tier not in TIER_ORDER:
         tier = "C"
-    avg, top4, win = TIER_STATS[tier]
-    avg += min(int(guide.get("displayIndex") or 0), 500) * 0.002
-    avg = round(avg, 2)
     augments = []
     for a in guide.get("augments") or []:
         if a.get("disabled"):
@@ -383,7 +388,8 @@ def build_guide_comp(cat, guide):
         "metaTitle": guide.get("metaTitle") or "",
         "tier": tier,
         "playstyle": guide.get("style") or "Fast 8",
-        "avgPlacement": avg, "top4Rate": top4, "winRate": win, "pickRate": 7.0,
+        "avgPlacement": None, "top4Rate": None, "winRate": None,
+        "pickRate": None, "statsForming": True,
         "carryName": carry,
         "traits": derive_traits(cat, [u["unit"] for u in final]),
         "coreUnits": list(dict.fromkeys(u["unit"] for u in final)),
@@ -584,6 +590,7 @@ def cluster_comp(cat, cid, obj, stats, env):
         "title": title, "metaTitle": "",
         "tier": tier, "playstyle": playstyle,
         "avgPlacement": avg, "top4Rate": top4, "winRate": win, "pickRate": pick,
+        "statsForming": False,
         "games": count,  # real ranked games behind this cluster's stats (from the places histogram)
         "carryName": carry,
         "traits": cluster_traits(cat, obj, units),
@@ -673,6 +680,7 @@ def merge_live(guides, clusters):
             merged["top4Rate"] = best["top4Rate"]
             merged["winRate"] = best["winRate"]
             merged["pickRate"] = best["pickRate"]
+            merged["statsForming"] = False
             if best.get("games"):
                 merged["games"] = best["games"]
             so = (TIER_ORDER[g["tier"]] + TIER_ORDER[best["tier"]]) / 2.0
@@ -699,8 +707,9 @@ def merge_live(guides, clusters):
     for c in clusters:
         if c["id"] not in used_cluster_ids:
             out.append(c)
-    out.sort(key=lambda c: (TIER_ORDER[c["tier"]], c["avgPlacement"],
-                           -c["top4Rate"], c["title"].lower()))
+    out.sort(key=lambda c: (TIER_ORDER[c["tier"]],
+                           c["avgPlacement"] if c["avgPlacement"] is not None else 99,
+                           -(c["top4Rate"] or 0), c["title"].lower()))
     return out
 
 
@@ -917,8 +926,10 @@ def resolve_set_name(d19, set_num):
 
 
 def read_patch_tags(site_dir, live_set):
-    live_patch = "%d.1" % live_set
-    pbe_patch = "%d.2-PBE" % live_set
+    # No hardcoded patch fallback: unknown stays empty so the site can say
+    # "patch unknown" instead of mislabelling data after a fetch failure.
+    live_patch = ""
+    pbe_patch = ""
     p = os.path.join(site_dir, "data", "patch_notes.json")
     if os.path.isfile(p):
         try:
@@ -927,10 +938,20 @@ def read_patch_tags(site_dir, live_set):
             if pn.get("set") in (None, live_set):
                 lp = str(pn.get("livePatch") or "").strip()
                 pp = str(pn.get("pbePatch") or "").strip()
+                np_ = str(pn.get("nextPatch") or "").strip()
                 if lp.startswith("%d." % live_set):
-                    live_patch = lp
+                    if patch_is_live(lp):
+                        live_patch = lp
+                    else:
+                        # Notes published before go-live: keep the previous
+                        # minor as LIVE until the scheduled date.
+                        m = re.match(r"^(\d+)\.(\d+)", lp)
+                        if m and int(m.group(2)) > 1:
+                            live_patch = "%s.%d" % (m.group(1), int(m.group(2)) - 1)
                 if pp.startswith("%d." % live_set):
                     pbe_patch = pp
+                elif np_.startswith("%d." % live_set):
+                    pbe_patch = np_ + "-PBE"
         except Exception:
             pass
     return live_patch, pbe_patch
@@ -1045,8 +1066,9 @@ def main():
 
     live = merge_live(guides, clusters_live)
     pbe = sorted(clusters_pbe,
-                 key=lambda c: (TIER_ORDER[c["tier"]], c["avgPlacement"],
-                                -c["top4Rate"], c["title"].lower()))
+                 key=lambda c: (TIER_ORDER[c["tier"]],
+                                c["avgPlacement"] if c["avgPlacement"] is not None else 99,
+                                -(c["top4Rate"] or 0), c["title"].lower()))
 
     prev_by_id = {}
     try:
@@ -1059,7 +1081,9 @@ def main():
         prev_by_id = {}
     for _c in live + pbe:
         _p = prev_by_id.get(_c.get("id"))
-        if _p and isinstance(_p.get("avgPlacement"), (int, float)):
+        if (_p and isinstance(_p.get("avgPlacement"), (int, float))
+                and isinstance(_c.get("avgPlacement"), (int, float))
+                and _p.get("games")):
             _c["trend"] = round(_c["avgPlacement"] - _p["avgPlacement"], 2)
         else:
             _c["trend"] = None

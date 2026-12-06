@@ -50,7 +50,7 @@ cp "$COMPS_FILE" "$TMP_COMPS" 2>/dev/null || { log "ERROR: no current comps file
 
 # 1. Check for a new live TFT set (fast no-op when same set)
 python3 "$SRC_DIR/fetch_catalog.py" "$SRC_DIR" >>"$LOG" 2>&1 \
-  || log "catalog check failed — keeping current catalog"
+  || log "ALARM: catalog check failed — keeping current catalog (stale)"
 
 CATALOG_CHANGED=0
 if [ -f "$CATALOG_FILE" ] && ! cmp -s "$TMP_CATALOG" "$CATALOG_FILE"; then
@@ -66,7 +66,7 @@ if [ "$CATALOG_CHANGED" -eq 1 ] || [ $((NOW_EPOCH - LAST_NOTES)) -ge 1800 ]; the
   if python3 "$SRC_DIR/fetch_patch_notes.py" "$SRC_DIR" >>"$LOG" 2>&1; then
     echo "$NOW_EPOCH" > "$NOTES_STAMP"
   else
-    log "patch notes fetch failed — keeping current patch notes"
+    log "ALARM: patch notes fetch failed — keeping current patch notes (stale)"
   fi
   if [ -f "$NOTES_FILE" ] && ! cmp -s "$TMP_NOTES" "$NOTES_FILE"; then
     NOTES_CHANGED=1
@@ -76,7 +76,7 @@ fi
 
 # 3. Fetch latest LIVE + PBE comps (every 5 minutes)
 if ! python3 "$SRC_DIR/fetch_comps.py" "$SRC_DIR" >>"$LOG" 2>&1; then
-  log "comps fetch failed — keeping current comps"
+  log "ALARM: comps fetch failed — keeping current comps (stale; site banner shows data age)"
   if [ "$CATALOG_CHANGED" -eq 0 ] && [ "$NOTES_CHANGED" -eq 0 ]; then
     exit 0
   fi

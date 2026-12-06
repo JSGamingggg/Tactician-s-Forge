@@ -533,6 +533,24 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun `wide splash champion art never leads square icon candidates`() {
+        val splash = "https://raw.communitydragon.org/latest/game/assets/characters/tft19_ahri/hud/tft19_ahri_splash_centered_0.png"
+        TftAssetIconResolver.updateLiveSetCatalog(
+            championIcons = mapOf("Ahri" to splash),
+            championCosts = mapOf("Ahri" to 4),
+            championTraits = mapOf("Ahri" to listOf("K/DA", "Choreographer")),
+            traitIcons = emptyMap()
+        )
+        assertTrue(TftAssetIconResolver.isWideSplashIconUrl(splash))
+        val square = TftAssetIconResolver.resolveSquareChampionPortraitUrl("Ahri", TftEnvironment.LIVE)
+        assertFalse(TftAssetIconResolver.isWideSplashIconUrl(square))
+        val fallbacks = TftAssetIconResolver.resolveChampionIconFallbackUrls("Ahri", TftEnvironment.LIVE)
+        assertTrue(fallbacks.isNotEmpty())
+        assertFalse(TftAssetIconResolver.isWideSplashIconUrl(fallbacks.first()))
+        assertEquals(splash, fallbacks.last())
+    }
+
+    @Test
     fun `live patch hotfixes automatically overwrite stale item augment champion and trait descriptions and icons`() {
         val staleChamps = listOf(
             ChampionTierEntry(

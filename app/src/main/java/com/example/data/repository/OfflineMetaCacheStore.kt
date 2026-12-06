@@ -116,7 +116,11 @@ data class OfflineMetaBundle(
         // in maxOrNull() and regressed from 19 -> 18 when CommunityDragon still
         // served Set 18, letting Set 18 champions (Elder Dragon, Ivern, Lux variants)
         // overwrite Set 19 in v34 caches. Bumping to 35 purges all poisoned caches.
-        const val CURRENT_CACHE_VERSION = 35
+        // Bumped 35 -> 36 on 6 Dec 2026: champion icons preferred squareIcon
+        // (wide splash art) over tileIcon (clear square face portrait), so
+        // roster/hex icons were dark splash crops. Bumping purges caches
+        // holding splash icon URLs; the fetcher now prefers tileIcon.
+        const val CURRENT_CACHE_VERSION = 36
     }
 }
 

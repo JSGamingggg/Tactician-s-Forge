@@ -130,6 +130,10 @@ object TftAssetIconResolver {
         return true
     }
 
+    /** Wide splash art (e.g. *_splash_centered_*) — never use as a small square icon. */
+    fun isWideSplashIconUrl(url: String?): Boolean =
+        !url.isNullOrBlank() && url.lowercase().contains("splash")
+
     fun isPlaceholderIconUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return true
         val lower = url.lowercase()
@@ -1245,7 +1249,7 @@ object TftAssetIconResolver {
             val pbeUrl = pbeChampionImages[norm]
                 ?: pbeChampionImages[cleanNorm]
                 ?: pbeChampionImages[baseCleanNorm]
-            if (!pbeUrl.isNullOrBlank()) {
+            if (!pbeUrl.isNullOrBlank() && !isWideSplashIconUrl(pbeUrl)) {
                 return pbeUrl
             }
         }
@@ -1253,7 +1257,7 @@ object TftAssetIconResolver {
         val liveSetUrl = liveSetChampionImages[norm]
             ?: liveSetChampionImages[cleanNorm]
             ?: liveSetChampionImages[baseCleanNorm]
-        if (!liveSetUrl.isNullOrBlank()) {
+        if (!liveSetUrl.isNullOrBlank() && !isWideSplashIconUrl(liveSetUrl)) {
             return liveSetUrl
         }
 
@@ -1264,7 +1268,19 @@ object TftAssetIconResolver {
             return "https://sunderarmor.com/characters/Skin/18/$set18Key.png"
         }
 
-        return resolveChampionIconUrl(nameOrId, environment)
+        val fallback = resolveChampionIconUrl(nameOrId, environment)
+        if (!isWideSplashIconUrl(fallback)) return fallback
+        // Only wide splash art is catalogued: prefer the clear Data Dragon
+        // square face portrait over a dark splash crop in small tiles.
+        if (!NON_LOL_CHAMPION_KEYS.contains(cleanNorm) && !NON_LOL_CHAMPION_KEYS.contains(norm)) {
+            val key = SPECIAL_CHAMPION_KEYS[cleanNorm]
+                ?: SPECIAL_CHAMPION_KEYS[norm]
+                ?: toChampionKey(cleanName)
+            if (key.isNotBlank()) {
+                return "https://ddragon.leagueoflegends.com/cdn/$ddragonVersion/img/champion/$key.png"
+            }
+        }
+        return fallback
     }
 
     /**
@@ -1284,9 +1300,12 @@ object TftAssetIconResolver {
         }
 
         val urls = LinkedHashSet<String>(6)
+        val splashUrls = LinkedHashSet<String>(2)
         fun addUrl(url: String?) {
             if (!url.isNullOrBlank() && url.startsWith("https://", ignoreCase = true) && !isPlaceholderIconUrl(url)) {
-                urls.add(url)
+                // Wide splash art only as a last resort: in a small square tile it
+                // crops to a dark sliver where the champion is barely recognisable.
+                if (isWideSplashIconUrl(url)) splashUrls.add(url) else urls.add(url)
             }
         }
 
@@ -1320,7 +1339,7 @@ object TftAssetIconResolver {
             addUrl(pbeChampionImages[norm])
             addUrl(pbeChampionImages[cleanNorm])
         }
-        return urls.toList()
+        return urls.toList() + splashUrls.filter { it !in urls }
     }
 
     fun resolveItemIconUrl(nameOrId: String, environment: TftEnvironment? = null): String? =

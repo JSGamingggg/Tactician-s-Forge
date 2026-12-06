@@ -199,8 +199,10 @@ class CommunityDragonTftCatalogFetcher(
                     val norm = normKey(displayName)
                     if (norm.isBlank() || !seenChamps.add(norm)) continue
 
-                    val iconPath = obj.optString("squareIcon")
-                        .ifBlank { obj.optString("tileIcon") }
+                    // tileIcon is the clear square face portrait; squareIcon is wide
+                    // splash art that crops to a dark, muddy sliver in roster tiles.
+                    val iconPath = obj.optString("tileIcon")
+                        .ifBlank { obj.optString("squareIcon") }
                         .ifBlank { obj.optString("icon") }
                     val iconUrl = toCDragonAssetUrl(iconPath, branch)
 

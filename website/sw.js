@@ -10,6 +10,7 @@ const CORE = [
   "apple-touch-icon.png", "favicon.ico",
   "data/set19_pbe_catalog_preload.json", "data/set19_comps.json",
   "data/set19_guides.json", "data/set19_trait_details.json",
+  "data/teamplanner_codes.json",
   "data/patch_notes.json", "robots.txt", "sitemap.xml"
 ];
 self.addEventListener("install", e => {

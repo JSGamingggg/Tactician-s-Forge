@@ -114,6 +114,17 @@ else
   fail "no comps json in local copy (fetch failed and no committed copy)"
 fi
 
+# --- team planner code table: fetch_comps.py writes it next to the comps
+#     (fresh lookup, or the committed fallback). The team builder's code
+#     import/export reads it; check_website.py fails the build if it is
+#     missing or a catalog champion has no code. ---
+if [ -s "$SRC_DIR/data/teamplanner_codes.json" ]; then
+  cp "$SRC_DIR/data/teamplanner_codes.json" "$STAGE/data/"
+  log "team planner codes staged"
+else
+  fail "no teamplanner_codes.json (builder code import/export needs it)"
+fi
+
 # --- catalog version: the shared-catalog ping (see publish_catalog_ping.py).
 #     Hash the served data files; if anything changed, bump the version in
 #     data/catalog_version.json BEFORE staging, so the staged copy is the

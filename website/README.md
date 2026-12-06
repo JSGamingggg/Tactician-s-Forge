@@ -677,6 +677,47 @@ works on app and website.
 - **SEO:** canonical/Open Graph/Twitter meta in `index.html`, plus
   `robots.txt` and `sitemap.xml` (hash routes listed).
 
+## Features bundle (6 Dec 2026) — team builder, comp finder, calculators
+
+- **Team builder (`#/builder`):** pick champions (search + cost/trait
+  filters), place them on the 4×7 hex board (tap a unit to select, tap an
+  empty hex to move; a champion already on the board is selected, never
+  duplicated), set 1–3 stars, attach up to 3 catalogue items per unit.
+  Live trait counts with breakpoints from `data/set19_trait_details.json`
+  (K/DA counts total star levels; emblem holders count towards the
+  emblem's trait per the item text; Collab shows the best-matching
+  possible preset group, never as guaranteed; Prismatic tiers are not
+  marked active from count alone). Board cost + copies cost (3 copies
+  per star-up, labelled). Named teams save to localStorage, the draft
+  board persists locally, and share links encode the whole board in the
+  URL hash (`#/builder/<payload>`). Team Planner code import/export uses
+  the existing `02` + 10×3-hex + `TFTSet19` format and the
+  `data/teamplanner_codes.json` table `fetch_comps.py` writes (same
+  match/alias rules; champions missing from the table or beyond the
+  10-slot code are named as left out). `build.sh` now stages that file
+  and `check_website.py` fails if it is missing, malformed, or any
+  catalogue champion has no code. Comp pages link in via
+  `#/builder/comp/<id>` (and `/early` for the early board).
+- **Comp finder (`#/finder`):** tick owned units/items/augments/traits;
+  the current environment's comps rank by plain overlap (units, then
+  board items, augments, listed traits) with match reasons and
+  still-needed units. No hidden score. PBE augment absence is stated
+  when the data has no augment lists.
+- **Calculators (`#/tools`):** DPS and tank effective-health from
+  visitor-entered base stats (the catalogue carries no per-champion
+  combat stats, so starting values are labelled examples) plus item
+  stat lines summed from the catalogue; augment odds are exact
+  hypergeometric per offer from catalogue pool sizes by tier, with
+  slots/refreshes/already-out inputs and assumptions labelled.
+- **Comp variants:** comp detail gains "Variants & alternatives" —
+  catalogue suggested items where they differ from the board, builder
+  links for the board/early board, and an honest note that the data
+  carries one hex board per comp (early/transition lists and pivot
+  comps by shared core units were already shown). Nothing invented.
+- **Links:** home tool cards, Browse nav links, comps-page links and
+  Guides hub cards point at builder/finder/calculators; sitemap lists
+  `#/builder` and `#/finder`.
+
 ## Public URL
 
 The site is public by design: the Caddy routes have no auth, and every

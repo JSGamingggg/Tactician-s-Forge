@@ -28,6 +28,7 @@ let COMPS = null; /* { set, setName, livePatch, pbePatch, live: [...], pbe: [...
 let PATCH_NOTES = null; /* { set, livePatch, nextPatch, pbePatch, patches: {...} } */
 let GUIDES = null;
 let TRAIT_DETAILS = null;
+let TEAM_CODES = null; /* data/teamplanner_codes.json: { live: {normKey: "3hex"}, pbe: {...} } */
 let REFRESH_STATUS = null; /* data/refresh_status.json from build.sh */ /* { set, patch, traits: { catalogName: { description, tiers/groups, note } } } */
 let loaded = false, loadError = null;
 
@@ -173,7 +174,8 @@ function isFav(kind, id) { return (favs[kind] || []).includes(id); }
 /* Clear everything this site stored on this device (favourites,
    environment choice, saved player searches). Used by the account
    clear-data / delete-account flows in auth.js. */
-const LOCAL_DATA_KEYS = [FAV_KEY, "tfh-env-v1", "tfh-player-searches-v1"];
+const LOCAL_DATA_KEYS = [FAV_KEY, "tfh-env-v1", "tfh-player-searches-v1",
+  "tfh-builder-teams-v1", "tfh-builder-draft-v1", "tfh-finder-v1"];
 function clearLocalData() {
   favs = { champs: [], comps: [], items: [], augments: [] };
   LOCAL_DATA_KEYS.forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
@@ -301,6 +303,12 @@ async function loadData() {
   try {
     TRAIT_DETAILS = await fetch("data/set19_trait_details.json").then(r => { if (!r.ok) throw new Error("traits " + r.status); return r.json(); });
   } catch (e) { TRAIT_DETAILS = null; }
+  /* Team Planner code table (champion -> 3-hex slot), written by
+     fetch_comps.py alongside the comps. The builder's code import/export
+     reads it; if it is missing the builder says so instead of guessing. */
+  try {
+    TEAM_CODES = await fetch("data/teamplanner_codes.json").then(r => { if (!r.ok) throw new Error("codes " + r.status); return r.json(); });
+  } catch (e) { TEAM_CODES = null; }
   try {
     REFRESH_STATUS = await fetch("data/refresh_status.json").then(r => r.ok ? r.json() : null);
   } catch (e) { REFRESH_STATUS = null; }
@@ -350,11 +358,15 @@ function goMobileBack() {
 }
 
 /* ---------- router ---------- */
-const NAVPAGE = { home: "home", browse: "browse", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", comp: "comps", patches: "patches", contact: "contact" };
+const NAVPAGE = { home: "home", browse: "browse", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", comp: "comps", builder: "comps", finder: "comps", patches: "patches", contact: "contact" };
 function route() {
   const h = (location.hash || "#/").replace(/^#/, "");
   const parts = h.split("/").filter(Boolean);
   let page = parts[0] || "home";
+  /* Leaving the builder forgets which share/comp link was applied, so
+     opening the same link again reloads that board instead of keeping
+     whatever edits (or clear) happened since. */
+  if (page !== "builder") builderUI.applied = "";
   /* The Meta page was removed 5 Dec 2026 — the split-screen homepage is
      the home route now. Old #/meta links land on the homepage. */
   if (page === "meta") { history.replaceState(null, "", "#/"); page = "home"; }
@@ -400,6 +412,8 @@ function route() {
   if (page === "leveling") return renderLeveling();
   if (page === "econ") return renderEcon();
   if (page === "tools") return renderTools();
+  if (page === "builder") return renderBuilder(parts.slice(1));
+  if (page === "finder") return renderFinder();
   if (page === "player") return renderPlayer();
   if (page === "profile") return renderProfile();
   renderHome();
@@ -691,6 +705,11 @@ function renderHome() {
         <span class="home-half-text"><b>COMPOSITIONS</b><i>${liveN} live comps · ${pbeN} PBE comps</i><em>Find your next comp →</em></span>
       </a>
     </div>
+    <div class="home-tools">
+      <a class="home-tool" href="#/builder"><b>🧩 Team builder</b><span>Build a board, see traits live, copy a Team Planner code</span></a>
+      <a class="home-tool" href="#/finder"><b>🎯 Comp finder</b><span>Tick what you own — comps ranked by overlap</span></a>
+      <a class="home-tool" href="#/tools"><b>🧮 Calculators</b><span>Roll odds, DPS, tankiness and augment odds</span></a>
+    </div>
     <p class="home-foot">Unofficial companion — not endorsed by Riot Games. No ads · fast · works offline once installed.</p>
   </section>`;
 }
@@ -710,7 +729,7 @@ function browseCats() {
     { id: "items", label: "Items", desc: "Combined items, components and artifacts", count: (D19.items || []).length + " items", banner: "assets/home/browse-items.jpg", strip: true },
     { id: "augments", label: "Augments", desc: "Every augment in the set, by tier", count: (D19.augments || []).length + " augments", banner: "assets/home/browse-augments.jpg", strip: true },
     { id: "comps", label: "Compositions", desc: "Meta comps with tiers, hex boards and level guides", count: liveN + " live · " + pbeN + " PBE", banner: "assets/home/Yone_0.jpg", href: "#/comps" },
-    { id: "guides", label: "Guides", desc: `Set ${LIVE_SET_NUM} gameplay guides — beginner, econ, levelling, positioning`, count: "9 guides", banner: "assets/home/browse-guides.jpg", strip: true }
+    { id: "guides", label: "Guides", desc: `Set ${LIVE_SET_NUM} gameplay guides — beginner, econ, levelling, positioning`, count: GUIDE_HUB_CARDS.length + " guides & tools", banner: "assets/home/browse-guides.jpg", strip: true }
   ];
 }
 function renderBrowse(cat) {
@@ -740,6 +759,7 @@ function renderBrowse(cat) {
         <span class="browse-cat-foot"><span class="browse-cat-body"><b>${esc(c.label)}</b><i>${esc(c.desc)}</i></span>
         <span class="browse-cat-count">${esc(c.count)}</span></span></a>`).join("")}
       <p class="browse-nav-note">Tap a category — it slides to the side and the list opens beside it. Both sides stay scrollable.</p>
+      <p class="browse-nav-links"><a href="#/builder">🧩 Team builder</a> · <a href="#/finder">🎯 Comp finder</a> · <a href="#/tools">🧮 Calculators</a></p>
     </div>
     <div class="browse-content" id="browseContent" tabindex="-1"></div>
   </section>`;
@@ -1319,6 +1339,7 @@ function renderComps(root) {
     <h1>Meta comps — ${env === "pbe" ? "PBE" : "LIVE"}</h1>
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · ${list.length} comps${compsUpdatedLine() ? " · " + esc(compsUpdatedLine()) : ""}</p>
     ${envToggleHtml()}
+    <p class="muted small" style="margin-bottom:10px">Got units or items already? <a href="#/finder">🎯 Comp finder</a> ranks these comps by overlap with what you own. Building your own board? <a href="#/builder">🧩 Team builder</a>.</p>
     ${env === "pbe" ? `<p class="muted small" style="margin-bottom:10px">PBE comps carry PBE stats — the boards are the same as LIVE.</p>` : ""}
     <p class="muted small" style="margin-bottom:10px">Avg Place, Win %, Top 4 % and Pick Rate are ranked-game stats where shown; Games is the number of games behind that comp. Guide-only comps show "stats forming" until ranked games back them. Trend is avg-place change vs the last update. No rank split (Diamond+/Platinum+) or day window (3/7/14 days) filter is shown.</p>
     <div class="comp-controls">
@@ -1422,6 +1443,38 @@ function unitRowHtml(h) {
     <div class="uitems">${(h.items || []).map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}" title="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>
   </div>`;
 }
+/* Variants & alternatives, only where the data already carries them:
+   the comp's own early board and level-guide stages (shown above), the
+   catalogue's suggested items where they differ from this board's items,
+   and pivot comps derived by shared core units (pivotOptions). The comp
+   data carries one hex board per comp — no alternative positioning is
+   listed, so none is invented here. */
+function compVariantsHtml(c) {
+  const altRows = (c.hex || []).map(h => {
+    const d = champDetails19(h.unit);
+    const suggested = knownItems19((d && d.items) || []);
+    const board = knownItems19(h.items || []);
+    if (!suggested.length) return "";
+    if (suggested.slice().sort().join("|") === board.slice().sort().join("|")) return "";
+    if (!board.length && !h.carry) return "";
+    return `<div class="urow">
+      <button type="button" class="face-btn" data-pop="champ:${esc(h.unit)}" aria-label="${esc(h.unit)}">${ufaceHtml(champIcon19(h.unit), h.unit, COST[(d && d.cost) || h.cost || 3] || "c1", h.items)}</button>
+      <div class="ubody"><b>${esc(h.unit)}${h.carry ? ` <span class="pill gold">Carry</span>` : ""}</b>
+      <span>On this board: ${board.length ? esc(board.join(" · ")) : "no items"}</span>
+      <span>Catalogue suggested: ${esc(suggested.join(" · "))}</span></div>
+    </div>`;
+  }).filter(Boolean).join("");
+  const body = `
+    <p class="muted small" style="margin-bottom:8px">The early board and level-guide stages above are this comp's listed transitions. The comp data carries one hex board per comp, so no alternative positioning is shown — open the board in the builder to move units yourself.</p>
+    <div class="btn-row" style="margin-top:0">
+      <a class="btn teal-o" href="#/builder/comp/${encodeURIComponent(c.id)}">🧩 Open board in builder</a>
+      ${(c.early || []).length ? `<a class="btn ghost" href="#/builder/comp/${encodeURIComponent(c.id)}/early">Open early board</a>` : ""}
+    </div>
+    ${altRows ? `<h3 style="margin:12px 0 8px">Item alternatives from the champion catalogue</h3>
+    <p class="muted small" style="margin-bottom:8px">Where the catalogue's suggested items for a unit differ from the items on this board. These are catalogue suggestions, not ranked stats for this comp.</p>
+    ${altRows}` : `<p class="muted small">No catalogue item alternatives differ from this board.</p>`}`;
+  return collapsibleHtml("Variants & alternatives", "from the comp data", body);
+}
 function renderCompDetail(id) {
   const c = compById(id);
   if (!c) { renderComps(); return; }
@@ -1466,6 +1519,7 @@ function renderCompDetail(id) {
         ${(c.carousel || []).length ? collapsibleHtml("Carousel priority", c.carousel.length + " items", `<div class="tag-row">${c.carousel.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>`) : ""}
         ${(c.tips || []).length ? collapsibleHtml("Tips", c.tips.length + " tips", `<ul class="tips">${c.tips.map(t => `<li><b>${esc(t.stage)}:</b> ${esc(t.tip)}</li>`).join("")}</ul>`) : ""}
         ${pivotOptions(c)}
+        ${compVariantsHtml(c)}
         <div class="card share-card">
           <h3 style="margin-bottom:6px">Share this comp</h3>
           <p class="meta" style="margin-bottom:10px">Copy the Team Planner code to paste in TFT, or copy the link to this comp page.</p>
@@ -1718,7 +1772,9 @@ const GUIDE_HUB_CARDS = [
   { id: "unlocks", icon: "🔓", title: "Unlocks guide", desc: "Every unlockable champion — the exact unlock condition and level requirement for each.", pane: true, route: "#/unlocks" },
   { id: "quests", icon: "✦", title: "Prismatic Quests", desc: "The five traits whose Prismatic breakpoint only opens through a Prismatic quest augment.", pane: true, route: "#/quests" },
   { id: "collab", icon: "🎵", title: "Collab explainer", desc: "The trait that lands on a different set of champions every game — what it does and how it ties to Sona.", pane: true, route: "#/collab" },
-  { id: "tools", icon: "🎲", title: "Roll calculator & item builder", desc: "Your odds of hitting a unit for the gold you have, what two components build, and what to build with what you have.", pane: true, route: "#/tools" },
+  { id: "builder", icon: "🧩", title: "Team builder", desc: "Place champions on the hex board, set stars and items, watch trait breakpoints update live, then save, share or copy a Team Planner code.", pane: false, href: "#/builder" },
+  { id: "finder", icon: "🎯", title: "Comp finder", desc: "Tick the units, items, augments and traits you already have — meta comps ranked by plain overlap, with the match reasons shown.", pane: false, href: "#/finder" },
+  { id: "tools", icon: "🎲", title: "Calculators & item builder", desc: "Roll odds for the gold you have, DPS and tankiness from your own numbers, augment odds, what two components build, and what to build with what you have.", pane: true, route: "#/tools" },
   { id: "patches", icon: "🩹", title: "Patch diffs & movers", desc: "What changed in the latest patch with before → after numbers, which comps rose and fell, and LIVE vs PBE.", pane: false, href: "#/patches" },
   { id: "player", icon: "🔍", title: "Player lookup", desc: "Search a Riot ID for rank, recent placements and comps played.", pane: false, href: "#/player" }
 ];
@@ -1915,6 +1971,125 @@ function binomAtLeast(n, p, k) {
   }
   return Math.min(1, Math.max(0, 1 - sum));
 }
+/* --- DPS / tank / augment-odds calculators (tools page) ---
+   The catalogue carries no per-champion combat stats, so base stats are
+   visitor inputs with example starting values, labelled as such. What
+   the catalogue does carry is item stat lines and the augment list, so
+   item bonuses and augment pool sizes are summed/counted from data. */
+function calcItemOptionsHtml() {
+  const counts = itemCatCounts();
+  const groups = ITEM_CATS.filter(([k]) => k !== "all" && (counts[k] || 0) > 0)
+    .map(([k, label]) => {
+      const items = (D19.items || []).filter(it => itemCategory19(it) === k)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      return `<optgroup label="${esc(label)}">${items.map(it => `<option value="${esc(it.name)}">${esc(it.name)}</option>`).join("")}</optgroup>`;
+    }).join("");
+  return `<option value="">No item</option>` + groups;
+}
+/* Sum catalogue item stat lines. Percent stats (ad/as/cr/da/dr/sv) only
+   count values the data writes with a % sign — a flat "ad 40" line is
+   not a percentage and is left out rather than guessed at. */
+function itemStatSums(names) {
+  const s = { ad: 0, as: 0, cr: 0, da: 0, ap: 0, hp: 0, ar: 0, mr: 0, dr: 0 };
+  (names || []).forEach(n => {
+    const it = (D19.items || []).find(x => x.name === n);
+    ((it && it.stats) || []).forEach(st => {
+      if (s[st.name] == null) return;
+      const raw = String(st.value);
+      if (["ad", "as", "cr", "da", "dr"].includes(st.name) && !raw.includes("%")) return;
+      const v = parseFloat(raw);
+      if (isFinite(v)) s[st.name] += v;
+    });
+  });
+  return s;
+}
+function augPoolSize(tier) {
+  return (D19.augments || []).filter(a => a.tier === tier).length;
+}
+function augPoolSummaryHtml() {
+  const total = (D19.augments || []).length;
+  return `${total} augments (${["Silver", "Gold", "Prismatic"].map(t => augPoolSize(t) + " " + t).join(", ")})`;
+}
+/* P(at least one target in one offer): slots drawn without replacement
+   from a pool of N containing K targets — 1 - C(N-K, slots)/C(N, slots),
+   computed as a stable product. */
+function hyperAtLeastOne(N, K, slots) {
+  if (K <= 0 || slots <= 0 || N <= 0) return 0;
+  if (K >= N) return 1;
+  let miss = 1;
+  for (let i = 0; i < slots; i++) {
+    if (N - K - i <= 0) return 1;
+    miss *= (N - K - i) / (N - i);
+  }
+  return Math.min(1, Math.max(0, 1 - miss));
+}
+function calcNum(id, fallback) {
+  const el = document.getElementById(id);
+  const v = el ? parseFloat(el.value) : NaN;
+  return isFinite(v) ? v : fallback;
+}
+function wireCalculators() {
+  const dpsCalc = () => {
+    const items = ["dpsItem1", "dpsItem2", "dpsItem3"].map(id => document.getElementById(id).value).filter(Boolean);
+    const s = itemStatSums(items);
+    const baseAd = Math.max(0, calcNum("dpsAd", 0));
+    const adPct = calcNum("dpsAdPct", 0) + s.ad;
+    const baseAs = Math.max(0, calcNum("dpsAs", 0));
+    const asPct = calcNum("dpsAsPct", 0) + s.as;
+    const critRaw = Math.max(0, calcNum("dpsCrit", 0)) + s.cr;
+    const crit = Math.min(100, critRaw);
+    const critDmg = Math.max(0, calcNum("dpsCritDmg", 100));
+    const amp = calcNum("dpsAmp", 0) + s.da;
+    const totalAd = baseAd * (1 + adPct / 100);
+    const totalAs = baseAs * (1 + asPct / 100);
+    const critMult = 1 + (crit / 100) * (critDmg / 100 - 1);
+    const dps = totalAd * totalAs * critMult * (1 + amp / 100);
+    $("#dpsResult").innerHTML = `
+      ${statStrip([["DPS", dps.toFixed(1), "gold"], ["TOTAL AD", totalAd.toFixed(1), ""], ["ATTACKS / SEC", totalAs.toFixed(2), ""], ["CRIT", crit.toFixed(0) + "%", ""]])}
+      <p class="muted small">Item stat lines counted: +${s.ad}% AD, +${s.as}% attack speed, +${s.cr}% crit chance, +${s.da}% damage amp${items.length ? " (" + esc(items.join(", ")) + ")" : " (no items picked)"}.${critRaw > 100 ? " Crit chance over 100% is capped at 100% here." : ""} Auto-attack DPS only — abilities and item passives are not included.</p>`;
+  };
+  const tankCalc = () => {
+    const items = ["tankItem1", "tankItem2", "tankItem3"].map(id => document.getElementById(id).value).filter(Boolean);
+    const s = itemStatSums(items);
+    const hp = Math.max(0, calcNum("tankHp", 0)) + s.hp;
+    const ar = calcNum("tankAr", 0) + s.ar;
+    const mr = calcNum("tankMr", 0) + s.mr;
+    const dur = Math.min(99, Math.max(0, calcNum("tankDur", 0) + s.dr));
+    const div = Math.max(1, calcNum("tankDiv", 100));
+    const durMult = 1 / (1 - dur / 100);
+    const ehpPhys = hp * (1 + ar / div) * durMult;
+    const ehpMagic = hp * (1 + mr / div) * durMult;
+    const mit = r => (r / (r + div) * 100).toFixed(1) + "%";
+    $("#tankResult").innerHTML = `
+      ${statStrip([["EHP vs PHYSICAL", fmtNum(Math.round(ehpPhys)), "gold"], ["EHP vs MAGIC", fmtNum(Math.round(ehpMagic)), ""], ["HEALTH", fmtNum(Math.round(hp)), ""], ["ARMOUR / MR", Math.round(ar) + " / " + Math.round(mr), ""]])}
+      <p class="muted small">Mitigation at divisor ${div}: ${mit(ar)} physical, ${mit(mr)} magic.${dur ? " Durability " + dur.toFixed(0) + "% applied on top." : ""} Item stat lines counted: +${s.hp} health, +${s.ar} armour, +${s.mr} magic resist${s.dr ? ", +" + s.dr + "% durability" : ""}${items.length ? " (" + esc(items.join(", ")) + ")" : " (no items picked)"}.</p>`;
+  };
+  const augCalc = () => {
+    const tier = document.getElementById("augOddsTier").value;
+    const pool = augPoolSize(tier);
+    const out = Math.max(0, Math.floor(calcNum("augOddsOut", 0)));
+    const N = Math.max(0, pool - out);
+    const K = Math.max(0, Math.min(N, Math.floor(calcNum("augOddsTargets", 0))));
+    const slots = Math.max(1, Math.floor(calcNum("augOddsSlots", 3)));
+    const refreshes = Math.max(0, Math.floor(calcNum("augOddsRefresh", 0)));
+    const offers = 1 + refreshes;
+    const pOne = hyperAtLeastOne(N, K, slots);
+    const pAll = 1 - Math.pow(1 - pOne, offers);
+    $("#augOddsResult").innerHTML = N <= 0 || K <= 0
+      ? `<p class="kv">Set at least one target augment in a pool that still has augments left.</p>`
+      : `${statStrip([["ONE OFFER", (pOne * 100).toFixed(1) + "%", ""], ["WITH " + refreshes + " REFRESH" + (refreshes === 1 ? "" : "ES"), (pAll * 100).toFixed(1) + "%", "gold"], ["POOL", K + " of " + N, ""], ["OFFERS", String(offers), ""]])}
+      <p class="muted small">Chance at least one of your ${K} ${esc(tier)} target${K === 1 ? "" : "s"} appears in a ${slots}-choice offer from a pool of ${N}: ${(pOne * 100).toFixed(1)}%. Across ${offers} offer${offers === 1 ? "" : "s"} (the first plus ${refreshes} refresh${refreshes === 1 ? "" : "es"}): ${(pAll * 100).toFixed(1)}%.${pOne > 0 ? " On average you would need about " + (1 / pOne).toFixed(1) + " offers to see one." : ""}</p>`;
+  };
+  ["dpsAd", "dpsAdPct", "dpsAs", "dpsAsPct", "dpsCrit", "dpsCritDmg", "dpsAmp", "dpsItem1", "dpsItem2", "dpsItem3"]
+    .forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener("input", dpsCalc); });
+  ["tankHp", "tankAr", "tankMr", "tankDur", "tankDiv", "tankItem1", "tankItem2", "tankItem3"]
+    .forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener("input", tankCalc); });
+  ["augOddsTier", "augOddsTargets", "augOddsSlots", "augOddsRefresh", "augOddsOut"]
+    .forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener("input", augCalc); });
+  dpsCalc();
+  tankCalc();
+  augCalc();
+}
 function renderTools(root) {
   const inPane = !!root;
   const view = root || $("#view");
@@ -1925,7 +2100,7 @@ function renderTools(root) {
   view.innerHTML = `
   <section>
     ${guideBackHtml(inPane)}
-    <h1>Tools — roll calculator &amp; item builder</h1>
+    <h1>Tools — calculators &amp; item builder</h1>
     <p class="sub">Set 19 · ${esc(g.setName)} · Only Set 19 items are ever shown here — recipes come from the current set's catalog.</p>
     <div class="card">
       <h3>🎲 Roll calculator</h3>
@@ -1971,6 +2146,99 @@ function renderTools(root) {
       <p class="meta">Tap the components on your bench — completed items you can make right now, and the ones one component away.</p>
       <div class="tag-row" id="haveChips">${comps.map(n => `<button type="button" class="item-chip ${toolsUI.have.includes(n) ? "have-on" : ""}" data-have="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>
       <div id="haveResult" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <h3>⚔️ DPS calculator — your numbers, item stats from the catalogue</h3>
+      <p class="meta">The catalogue carries no champion combat stats (no attack damage, attack speed, health, armour or magic resist per champion), so every base number below is yours to set — the starting values are examples only, not a champion's stats. Item stat lines are summed from the catalogue; item passives and actives are not included.</p>
+      <div class="tool-grid">
+        <label>Base attack damage
+          <input class="search" id="dpsAd" type="number" min="0" step="any" value="60" style="margin-bottom:0">
+        </label>
+        <label>Bonus attack damage %
+          <input class="search" id="dpsAdPct" type="number" step="any" value="0" style="margin-bottom:0">
+        </label>
+        <label>Base attack speed (attacks per second)
+          <input class="search" id="dpsAs" type="number" min="0" step="any" value="0.8" style="margin-bottom:0">
+        </label>
+        <label>Bonus attack speed %
+          <input class="search" id="dpsAsPct" type="number" step="any" value="0" style="margin-bottom:0">
+        </label>
+        <label>Critical strike chance %
+          <input class="search" id="dpsCrit" type="number" min="0" step="any" value="25" style="margin-bottom:0">
+        </label>
+        <label>Critical strike damage % (a crit deals this % of a normal hit)
+          <input class="search" id="dpsCritDmg" type="number" min="0" step="any" value="140" style="margin-bottom:0">
+        </label>
+        <label>Damage amp %
+          <input class="search" id="dpsAmp" type="number" step="any" value="0" style="margin-bottom:0">
+        </label>
+        <label>Item 1
+          <select class="sel" id="dpsItem1">${calcItemOptionsHtml()}</select>
+        </label>
+        <label>Item 2
+          <select class="sel" id="dpsItem2">${calcItemOptionsHtml()}</select>
+        </label>
+        <label>Item 3
+          <select class="sel" id="dpsItem3">${calcItemOptionsHtml()}</select>
+        </label>
+      </div>
+      <div id="dpsResult" style="margin-top:12px"></div>
+      <p class="muted small" style="margin-top:8px">Assumptions, all adjustable above: total AD = base AD × (1 + bonus AD%); total attack speed = base × (1 + bonus AS%); crits average out to 1 + crit chance × (crit damage − 100%); damage amp multiplies the result. Ability damage, on-hit effects and item passives are not included. Only % attack-damage stat lines from items are counted.</p>
+    </div>
+    <div class="card">
+      <h3>🛡️ Tank calculator — effective health</h3>
+      <p class="meta">How much raw physical or magic damage a unit soaks before dying, from your health, armour and magic resist numbers. Item health, armour and magic resist are summed from the catalogue stat lines; shields, healing and item passives are not included.</p>
+      <div class="tool-grid">
+        <label>Health
+          <input class="search" id="tankHp" type="number" min="0" step="any" value="1000" style="margin-bottom:0">
+        </label>
+        <label>Armour
+          <input class="search" id="tankAr" type="number" step="any" value="50" style="margin-bottom:0">
+        </label>
+        <label>Magic resist
+          <input class="search" id="tankMr" type="number" step="any" value="50" style="margin-bottom:0">
+        </label>
+        <label>Durability % (damage reduced by this %)
+          <input class="search" id="tankDur" type="number" step="any" value="0" style="margin-bottom:0">
+        </label>
+        <label>Mitigation divisor (assumption: reduction = resist ÷ (resist + divisor))
+          <input class="search" id="tankDiv" type="number" min="1" step="any" value="100" style="margin-bottom:0">
+        </label>
+        <label>Item 1
+          <select class="sel" id="tankItem1">${calcItemOptionsHtml()}</select>
+        </label>
+        <label>Item 2
+          <select class="sel" id="tankItem2">${calcItemOptionsHtml()}</select>
+        </label>
+        <label>Item 3
+          <select class="sel" id="tankItem3">${calcItemOptionsHtml()}</select>
+        </label>
+      </div>
+      <div id="tankResult" style="margin-top:12px"></div>
+      <p class="muted small" style="margin-top:8px">Effective health = health × (1 + resist ÷ divisor), then divided by (1 − durability%) when durability is set. The divisor is an assumption you can change; true damage ignores armour and magic resist, so effective health against it is just health (before durability).</p>
+    </div>
+    <div class="card">
+      <h3>🎰 Augment odds — hitting an augment you want</h3>
+      <p class="meta">Pool sizes come from the catalogue: ${augPoolSummaryHtml()}. Pick a tier, say how many different augments in that tier you would happily take, and get the exact chance at least one of them is offered.</p>
+      <div class="tool-grid">
+        <label>Augment tier
+          <select class="sel" id="augOddsTier">${["Silver", "Gold", "Prismatic"].map(t => `<option value="${t}"${t === "Gold" ? " selected" : ""}>${t} · ${augPoolSize(t)} in the catalogue</option>`).join("")}</select>
+        </label>
+        <label>Augments you would take (targets in that tier)
+          <input class="search" id="augOddsTargets" type="number" min="1" step="1" value="5" style="margin-bottom:0">
+        </label>
+        <label>Choices per offer (slots)
+          <input class="search" id="augOddsSlots" type="number" min="1" step="1" value="3" style="margin-bottom:0">
+        </label>
+        <label>Refreshes (rerolls of the offer)
+          <input class="search" id="augOddsRefresh" type="number" min="0" step="1" value="1" style="margin-bottom:0">
+        </label>
+        <label>Other augments of this tier already out of the pool
+          <input class="search" id="augOddsOut" type="number" min="0" step="1" value="0" style="margin-bottom:0">
+        </label>
+      </div>
+      <div id="augOddsResult" style="margin-top:12px"></div>
+      <p class="muted small" style="margin-top:8px">Assumptions, all adjustable above: each offer draws its slots without replacement from that tier's pool (hypergeometric), and each refresh is a fresh independent draw from the same pool — augments you have already seen can come back. If the game removes seen augments from your pool, add them to "already out of the pool" instead. Augments locked behind conditions are counted in the catalogue pool; reduce the targets or raise "already out" if some cannot be offered to you.</p>
     </div>
     <h2>Shop odds by level</h2>
     ${shopOddsTableHtml()}
@@ -2055,7 +2323,718 @@ function renderTools(root) {
   }));
   haveCalc();
   calc();
+  wireCalculators();
 }
+
+/* ---------- TEAM BUILDER (#/builder) + COMP FINDER (#/finder) ----------
+   Builder: champions, costs, traits and items come from the Set 19
+   catalog; trait breakpoints from data/set19_trait_details.json; Team
+   Planner codes from data/teamplanner_codes.json (the same table and
+   "02" + 10 x 3-hex + "TFTSet19" format fetch_comps.py encodes comp
+   codes with). Saved teams and the draft board live in localStorage
+   only. Share links encode the board in the URL hash.
+   Finder: ranks the current environment's comps by plain overlap with
+   what the visitor ticks — units, then items, augments, traits. No
+   hidden score is invented; every count shown is the overlap itself. */
+const BUILDER_TEAMS_KEY = "tfh-builder-teams-v1";
+const BUILDER_DRAFT_KEY = "tfh-builder-draft-v1";
+const FINDER_KEY = "tfh-finder-v1";
+const builderUI = { q: "", cost: "all", trait: "all", sel: null, applied: "", clearArm: false, delArm: "", itemQ: "" };
+let builderBoard = {}; /* cell index (row * 7 + col) -> { name, stars, items: [] } */
+let builderName = "";
+try {
+  const d = JSON.parse(localStorage.getItem(BUILDER_DRAFT_KEY) || "null");
+  if (d && d.board) { builderBoard = d.board; builderName = d.name || ""; }
+} catch (e) {}
+function builderUnits() {
+  return Object.keys(builderBoard).map(Number).sort((a, b) => a - b)
+    .map(cell => ({ cell, name: builderBoard[cell].name, stars: builderBoard[cell].stars, items: builderBoard[cell].items || [] }));
+}
+function builderSaveDraft() {
+  try { localStorage.setItem(BUILDER_DRAFT_KEY, JSON.stringify({ board: builderBoard, name: builderName })); } catch (e) {}
+}
+/* Any board from outside (share link, saved team, draft) is rebuilt
+   against the catalog: unknown champions/items drop out, duplicates
+   keep their first cell, stars clamp to 1-3, items cap at 3. */
+function builderSanitizeBoard(raw) {
+  const out = {}, seen = new Set();
+  if (!raw || typeof raw !== "object") return out;
+  Object.keys(raw).forEach(k => {
+    const cell = parseInt(k, 10), u = raw[k] || {};
+    const d = champDetails19(u.name);
+    if (!(cell >= 0 && cell < 28) || !d || seen.has(d.name)) return;
+    seen.add(d.name);
+    out[cell] = {
+      name: d.name,
+      stars: Math.min(3, Math.max(1, parseInt(u.stars, 10) || 1)),
+      items: knownItems19(u.items || []).slice(0, 3)
+    };
+  });
+  return out;
+}
+function builderFaceHtml(name, items) {
+  const url = safeUrl(champIcon19(name));
+  const itemIcons = (items || []).slice(0, 3).map(n => {
+    const iu = safeUrl(itemIcon19(n));
+    return iu ? `<img src="${esc(iu)}" alt="" loading="lazy" onerror="this.remove()">` : "";
+  }).join("");
+  return `<span class="face"><span class="init">${esc(initials(name))}</span>${url ? `<img src="${esc(url)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}</span>${itemIcons ? `<span class="cell-items">${itemIcons}</span>` : ""}`;
+}
+/* --- Team Planner code table (same match rules as fetch_comps.py) --- */
+const TEAM_CODE_ALIASES = {
+  akalikda: ["akalikda", "akali"], akalitruedamage: ["akalitruedamage", "akalitd"],
+  renataglasc: ["renataglasc", "renata"], renata: ["renata", "renataglasc"],
+  drmundo: ["drmundo", "mundo"], nunu: ["nunu", "nunuwillump"],
+  nunuwillump: ["nunu", "nunuwillump"], wukong: ["monkeyking", "wukong"],
+  monkeyking: ["wukong", "monkeyking"]
+};
+function teamCodeLookup() { return (TEAM_CODES && TEAM_CODES[env]) || null; }
+function teamCodeFor(name) {
+  const lookup = teamCodeLookup();
+  if (!lookup) return "";
+  const n = normKey(name);
+  if (lookup[n]) return lookup[n];
+  const aliases = TEAM_CODE_ALIASES[n] || [];
+  for (const a of aliases) {
+    if (lookup[a]) return lookup[a];
+    if (lookup["tft" + LIVE_SET_NUM + a]) return lookup["tft" + LIVE_SET_NUM + a];
+  }
+  return lookup["tft" + LIVE_SET_NUM + n] || "";
+}
+function builderTeamCode() {
+  const slots = [], skipped = [];
+  builderUnits().forEach(u => {
+    const hx = teamCodeFor(u.name);
+    if (hx && slots.length < 10) slots.push(hx);
+    else skipped.push(u.name);
+  });
+  return {
+    code: "02" + slots.join("") + "000".repeat(10 - slots.length) + "TFTSet" + LIVE_SET_NUM,
+    included: slots.length, skipped
+  };
+}
+function builderImportTeamCode(text) {
+  const m = new RegExp("02([0-9a-f]{30})TFTSet" + LIVE_SET_NUM, "i").exec(String(text || "").trim());
+  if (!m) return { error: "That does not look like a Set " + LIVE_SET_NUM + " Team Planner code (02 + 10 champion slots + TFTSet" + LIVE_SET_NUM + ")." };
+  const rev = {};
+  d19Champs().forEach(c => { const hx = teamCodeFor(c.name); if (hx) rev[hx] = c.name; });
+  const names = [];
+  let unknown = 0;
+  (m[1].toLowerCase().match(/.{3}/g) || []).forEach(slot => {
+    if (slot === "000") return;
+    const n = rev[slot];
+    if (n && !names.includes(n)) names.push(n);
+    else unknown++;
+  });
+  if (!names.length) return { error: "No champions in that code match the Set " + LIVE_SET_NUM + " catalogue." };
+  const board = {};
+  names.forEach((n, i) => { board[i] = { name: n, stars: 1, items: [] }; });
+  return { board, names, unknown };
+}
+/* --- share link: the whole board in the URL hash --- */
+function builderSharePayload() {
+  const data = { v: 1, n: builderName || "", u: builderUnits().map(u => [u.cell, u.name, u.stars, u.items]) };
+  const bytes = new TextEncoder().encode(JSON.stringify(data));
+  let bin = "";
+  bytes.forEach(b => { bin += String.fromCharCode(b); });
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function builderLoadShare(payload) {
+  try {
+    const b64 = String(payload || "").replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0));
+    const data = JSON.parse(new TextDecoder().decode(bytes));
+    if (!data || !Array.isArray(data.u)) return false;
+    const raw = {};
+    data.u.forEach(row => {
+      if (Array.isArray(row)) raw[row[0]] = { name: row[1], stars: row[2], items: row[3] };
+    });
+    builderBoard = builderSanitizeBoard(raw);
+    builderName = typeof data.n === "string" ? data.n.slice(0, 60) : "";
+    return true;
+  } catch (e) { return false; }
+}
+function builderLoadComp(compId, early) {
+  const c = compById(compId);
+  if (!c) return false;
+  const raw = {};
+  if (early) {
+    (c.early || []).forEach((u, i) => {
+      const cell = (3 - Math.floor(i / 7)) * 7 + (i % 7);
+      raw[cell] = { name: u.unit, stars: u.stars || 1, items: u.items || [] };
+    });
+    builderName = c.title + " — early board";
+  } else {
+    (c.hex || []).forEach(h => {
+      if (h.row != null && h.col != null) raw[h.row * 7 + h.col] = { name: h.unit, stars: h.stars || 1, items: h.items || [] };
+    });
+    builderName = c.title;
+  }
+  builderBoard = builderSanitizeBoard(raw);
+  return true;
+}
+/* --- live trait counts with breakpoints from the trait data --- */
+function builderTraitCounts() {
+  const counts = {};
+  const allTraits = d19Traits();
+  builderUnits().forEach(u => {
+    const d = champDetails19(u.name);
+    if (!d) return;
+    const traits = new Set(d.traits || []);
+    /* Emblems grant their trait — the item text in the catalogue says so. */
+    (u.items || []).forEach(it => {
+      if (it.endsWith(" Emblem")) {
+        const t = resolveTraitName(it.slice(0, -" Emblem".length));
+        if (allTraits.includes(t)) traits.add(t);
+      }
+    });
+    traits.forEach(t => {
+      if (!counts[t]) counts[t] = { count: 0, units: [] };
+      /* K/DA breakpoints count total star levels (trait data "unit"). */
+      counts[t].count += t === "KDA" ? u.stars : 1;
+      counts[t].units.push(u.name);
+    });
+  });
+  return counts;
+}
+function builderTraitRowHtml(name, info) {
+  const detail = traitDetail19(name);
+  const tiers = detail ? (detail.tiers || (detail.groups || []).flatMap(g => g.tiers || [])) : [];
+  const plain = tiers.filter(t => !t.prismatic).slice().sort((a, b) => a.at - b.at);
+  const active = plain.filter(t => info.count >= t.at).pop() || null;
+  const next = plain.find(t => info.count < t.at) || null;
+  const summary = traitBreakpointSummary(name);
+  const state = active
+    ? `active ${traitTierLabel(active)}${next ? ` · next at ${next.at}` : ""}`
+    : next ? `next at ${next.at}` : "";
+  return `<div class="trait-count-row${active ? " active" : ""}">
+    ${thumbHtml(traitIcon19(name), traitDisplayName(name))}
+    <span class="body"><b>${esc(info.count)}${name === "KDA" ? "★" : ""} ${esc(traitDisplayName(name))}</b>
+    <span>${summary ? "Tiers " + esc(summary) + " · " : ""}${esc(state)} · ${esc(info.units.join(", "))}</span></span>
+  </div>`;
+}
+function builderTraitsHtml() {
+  const counts = builderTraitCounts();
+  const names = Object.keys(counts);
+  if (!names.length) return `<p class="muted small">No units yet — trait counts and breakpoints appear here as you add champions.</p>`;
+  const rank = n => {
+    const detail = traitDetail19(n);
+    const tiers = detail ? (detail.tiers || (detail.groups || []).flatMap(g => g.tiers || [])) : [];
+    const first = tiers.filter(t => !t.prismatic).sort((a, b) => a.at - b.at)[0];
+    return first && counts[n].count >= first.at ? 0 : 1;
+  };
+  names.sort((a, b) => (rank(a) - rank(b)) || (counts[b].count - counts[a].count) || a.localeCompare(b));
+  let html = names.map(n => builderTraitRowHtml(n, counts[n])).join("");
+  /* Collab: one preset group per game gains the trait, so a board can
+     only ever be a possible match — never shown as guaranteed. */
+  const collab = traitDetail19("Collab");
+  const groups = (collab && collab.combinations) || [];
+  if (groups.length) {
+    const onBoard = new Set(builderUnits().map(u => normKey(u.name)));
+    let best = null;
+    groups.forEach(g => {
+      const hit = g.filter(n => onBoard.has(normKey(n)));
+      if (!best || hit.length > best.hit.length) best = { group: g, hit };
+    });
+    if (best && best.hit.length >= 3) {
+      html += `<p class="muted small" style="margin-top:8px">Possible Collab group: ${best.hit.length} of ${best.group.length} fielded (${esc(best.hit.join(", "))}). One of the ${groups.length} preset groups is picked each game, so Collab tiers 3 and 5 are never guaranteed by this board${counts.Collab ? "; Sona always has Collab once unlocked" : ""}.</p>`;
+    } else if (counts.Collab) {
+      html += `<p class="muted small" style="margin-top:8px">Collab comes from that game's preset group of 5–6 champions; Sona always has it once unlocked. Tiers are 3 and 5.</p>`;
+    }
+  }
+  if (builderUnits().some(u => (u.items || []).some(i => i.endsWith(" Emblem")))) {
+    html += `<p class="muted small" style="margin-top:8px">Emblem holders count towards the emblem's trait, as the item text states.</p>`;
+  }
+  return html;
+}
+function builderCostHtml() {
+  const units = builderUnits();
+  if (!units.length) return "";
+  const boardCost = units.reduce((s, u) => s + ((champDetails19(u.name) || {}).cost || 0), 0);
+  const copiesCost = units.reduce((s, u) => s + ((champDetails19(u.name) || {}).cost || 0) * [0, 1, 3, 9][u.stars], 0);
+  return statStrip([
+    ["UNITS", String(units.length), ""],
+    ["BOARD COST", boardCost + "g", "gold"],
+    ["COPIES COST", copiesCost + "g", ""]
+  ]) + `<p class="muted small">Board cost sums each unit's shop cost once. Copies cost counts every copy behind the star levels, assuming 3 copies per star-up (2★ = 3 copies, 3★ = 9).</p>`;
+}
+function builderBoardHtml() {
+  const cells = Array.from({ length: 28 }, (_, i) => builderBoard[i] || null);
+  return `<div class="board builder-board">${cells.map((u, i) => {
+    const row = Math.floor(i / 7) + 1, col = (i % 7) + 1;
+    if (!u) return `<button type="button" class="cell builder-cell" data-cell="${i}" aria-label="Empty hex, row ${row} column ${col}"></button>`;
+    const d = champDetails19(u.name) || {};
+    return `<button type="button" class="cell builder-cell filled${builderUI.sel === i ? " sel" : ""}" data-cell="${i}" title="${esc(u.name)} · ${d.cost || "?"} cost · ${u.stars}★" aria-label="${esc(u.name)}, ${u.stars} star, row ${row} column ${col}">${builderFaceHtml(u.name, u.items)}${u.stars > 1 ? `<span class="hex-stars">${"★".repeat(u.stars)}</span>` : ""}</button>`;
+  }).join("")}</div>
+  <p class="muted small">Frontline top, backline bottom. Tap a unit to edit it; tap an empty hex to move the selected unit there.</p>`;
+}
+function builderItemListHtml(u) {
+  const d = champDetails19(u.name) || {};
+  const q = builderUI.itemQ.trim().toLowerCase();
+  let list, label;
+  if (!q) {
+    list = knownItems19(d.items || []);
+    label = list.length ? "Catalogue suggested items — search to add any other Set " + LIVE_SET_NUM + " item:" : "Search to add an item:";
+  } else {
+    list = (D19.items || []).filter(it => it.name.toLowerCase().includes(q)).map(it => it.name).sort().slice(0, 30);
+    label = list.length ? "" : "No items match that search.";
+  }
+  return `${label ? `<p class="muted small" style="margin:8px 0 6px">${esc(label)}</p>` : ""}
+    <div class="tag-row">${list.map(n => `<button type="button" class="item-chip" data-additem="${esc(n)}" title="Add ${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>`;
+}
+function builderSelHtml() {
+  const u = builderUI.sel != null ? builderBoard[builderUI.sel] : null;
+  if (!u) return `<p class="muted small">No unit selected. Add champions from the picker, then tap one on the board to set its star level and items.</p>`;
+  const d = champDetails19(u.name) || {};
+  return `<div class="builder-sel-head">
+      ${ufaceHtml(champIcon19(u.name), u.name, COST[d.cost] || "c1", u.items)}
+      <div><b>${esc(u.name)}</b> ${costPill(d.cost || 0)}
+      <div class="tag-row" style="margin:4px 0 0">${(d.traits || []).map(t => `<button type="button" class="item-chip" data-pop="trait:${esc(t)}">${thumbHtml(traitIcon19(t), traitDisplayName(t))}${esc(traitDisplayName(t))}</button>`).join("")}</div></div>
+    </div>
+    <div class="builder-sel-row"><span class="muted small">Star level</span>
+      ${[1, 2, 3].map(s => `<button type="button" class="chip${u.stars === s ? " on" : ""}" data-star="${s}">${s}★</button>`).join("")}
+      <button type="button" class="btn ghost builder-remove" data-removeunit>Remove unit</button>
+    </div>
+    <div class="builder-sel-row"><span class="muted small">Items (${(u.items || []).length}/3)</span>
+      ${(u.items || []).map((n, i) => `<span class="item-chip">${thumbHtml(itemIcon19(n), n)}${esc(n)}<button type="button" class="chip-x" data-rmitem="${i}" aria-label="Remove ${esc(n)}">✕</button></span>`).join("") || `<span class="muted small">none</span>`}
+    </div>
+    ${(u.items || []).length < 3 ? `<input class="search" id="builderItemQ" type="search" placeholder="Search items to add…" value="${esc(builderUI.itemQ)}" autocomplete="off" style="margin-top:8px">
+    <div id="builderItemList">${builderItemListHtml(u)}</div>` : `<p class="muted small" style="margin-top:8px">Three items held — remove one to add another.</p>`}`;
+}
+function builderPickerListHtml() {
+  const q = builderUI.q.trim().toLowerCase();
+  const onBoard = new Map(builderUnits().map(u => [u.name, u.cell]));
+  let list = d19Champs().slice().sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
+  if (builderUI.cost !== "all") list = list.filter(c => String(c.cost) === builderUI.cost);
+  if (builderUI.trait !== "all") list = list.filter(c => (c.traits || []).includes(builderUI.trait));
+  if (q) list = list.filter(c => c.name.toLowerCase().includes(q) || (c.traits || []).some(t => t.toLowerCase().includes(q) || traitDisplayName(t).toLowerCase().includes(q)));
+  if (!list.length) return `<div class="empty">No champions match that filter.</div>`;
+  return `<div class="grid builder-grid">${list.map(c => {
+    const cell = onBoard.get(c.name);
+    const url = safeUrl(champIcon19(c.name));
+    return `<button type="button" class="unit builder-pick ${COST[c.cost] || "c1"}${cell != null ? " on-board" : ""}${builderUI.sel === cell && cell != null ? " sel" : ""}" data-pick="${esc(c.name)}" title="${esc(c.name)} · ${c.cost} cost${cell != null ? " · on board" : ""}">
+      <span class="face"><span class="init">${esc(initials(c.name))}</span>${url ? `<img src="${esc(url)}" alt="${esc(c.name)}" loading="lazy" onerror="this.remove()">` : ""}</span>
+      ${cell != null ? `<span class="pick-badge">On board</span>` : ""}
+      <span class="nm">${esc(c.name)}</span>
+      <span class="sub2">${c.cost} cost · ${esc((c.traits || []).map(traitDisplayName).join(" · "))}</span>
+    </button>`;
+  }).join("")}</div>`;
+}
+function builderSavedTeams() {
+  try {
+    const t = JSON.parse(localStorage.getItem(BUILDER_TEAMS_KEY) || "[]");
+    return Array.isArray(t) ? t : [];
+  } catch (e) { return []; }
+}
+function builderSavedHtml() {
+  const teams = builderSavedTeams();
+  if (!teams.length) return `<p class="muted small">No saved teams yet. Name this board and tap Save team — saved teams stay on this device.</p>`;
+  return teams.map(t => `<div class="row" style="cursor:default">
+    <span class="body"><b>${esc(t.name)}</b><span>${Object.keys(t.board || {}).length} units${t.savedAt ? " · saved " + esc(new Date(t.savedAt).toLocaleDateString("en-GB")) : ""}</span></span>
+    <button type="button" class="btn ghost builder-row-btn" data-loadteam="${esc(t.name)}">Load</button>
+    <button type="button" class="btn ghost builder-row-btn" data-delteam="${esc(t.name)}">${builderUI.delArm === t.name ? "Tap again to delete" : "Delete"}</button>
+  </div>`).join("");
+}
+function builderCodeNoteHtml() {
+  if (!teamCodeLookup()) return `<p class="muted small" style="margin-top:6px">The Team Planner code table has not loaded, so code export and import are unavailable right now. Saving and share links still work.</p>`;
+  const { included, skipped } = builderTeamCode();
+  const units = builderUnits().length;
+  if (!units) return `<p class="muted small" style="margin-top:6px">Add units and the Team Planner code appears here, in board order. A code holds up to 10 champions.</p>`;
+  return `<p class="muted small" style="margin-top:6px">${included} of ${units} units in the code, in board order${skipped.length ? ` — left out: ${esc(skipped.join(", "))} (a code holds 10 champions, and any champion missing from the code table is skipped)` : ""}. Codes carry champions only, not positions, stars or items.</p>`;
+}
+function builderPaint() {
+  const board = $("#builderBoard"); if (board) board.innerHTML = builderBoardHtml();
+  const sel = $("#builderSel"); if (sel) sel.innerHTML = builderSelHtml();
+  const traits = $("#builderTraits"); if (traits) traits.innerHTML = builderTraitsHtml();
+  const cost = $("#builderCost"); if (cost) cost.innerHTML = builderCostHtml();
+  const picker = $("#builderPickerList"); if (picker) picker.innerHTML = builderPickerListHtml();
+  const codeOut = $("#builderCodeOut");
+  if (codeOut) codeOut.value = teamCodeLookup() && builderUnits().length ? builderTeamCode().code : "";
+  const note = $("#builderCodeNote"); if (note) note.innerHTML = builderCodeNoteHtml();
+  const saved = $("#builderSaved"); if (saved) saved.innerHTML = builderSavedHtml();
+  builderSaveDraft();
+}
+function renderBuilder(parts) {
+  parts = parts || [];
+  const key = parts.join("/");
+  if (!key) builderUI.applied = "";
+  else if (key !== builderUI.applied) {
+    builderUI.applied = key;
+    builderUI.sel = null;
+    if (parts[0] === "comp" && parts[1]) {
+      if (!builderLoadComp(decodeURIComponent(parts[1]), parts[2] === "early")) toast("That comp could not be found — your current board is unchanged.");
+    } else if (!builderLoadShare(parts[0])) {
+      toast("That share link could not be read — your current board is unchanged.");
+    }
+    builderBoard = builderSanitizeBoard(builderBoard);
+    builderSaveDraft();
+  }
+  const costs = ["all", "1", "2", "3", "4", "5", "7"].filter(c => c === "all" || d19Champs().some(x => String(x.cost) === c));
+  $("#view").innerHTML = `
+  <section class="builder-view">
+    <p><a href="#/">← Home</a> · <a href="#/comps">Comps</a> · <a href="#/finder">Comp finder</a></p>
+    <h1>Team builder — Set ${LIVE_SET_NUM}</h1>
+    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · Build a board, watch traits and breakpoints update live, then save it, share it, or copy a Team Planner code.</p>
+    ${envToggleHtml()}
+    <div class="builder-layout">
+      <div>
+        <div class="card">
+          <h3>Hex board</h3>
+          <div id="builderBoard">${builderBoardHtml()}</div>
+          <div id="builderCost">${builderCostHtml()}</div>
+        </div>
+        <div class="card">
+          <h3>Selected unit</h3>
+          <div id="builderSel">${builderSelHtml()}</div>
+        </div>
+        <div class="card">
+          <h3>Traits</h3>
+          <div id="builderTraits">${builderTraitsHtml()}</div>
+        </div>
+      </div>
+      <div>
+        <div class="card">
+          <h3>Add champions</h3>
+          <p class="meta">Tap a champion to place it in the first empty hex. A champion already on the board is selected instead of duplicated.</p>
+          <input class="search" id="builderQ" type="search" placeholder="Search champions or traits…" value="${esc(builderUI.q)}" autocomplete="off" style="margin-top:10px">
+          <div class="dd-row">
+            <select class="dd-select" id="builderCostSel" aria-label="Filter by cost">
+              ${costs.map(c => `<option value="${c}"${builderUI.cost === c ? " selected" : ""}>${c === "all" ? "All costs" : c + "-cost"}</option>`).join("")}
+            </select>
+            <select class="dd-select" id="builderTraitSel" aria-label="Filter by trait">
+              <option value="all"${builderUI.trait === "all" ? " selected" : ""}>All traits</option>
+              ${d19Traits().map(t => `<option value="${esc(t)}"${builderUI.trait === t ? " selected" : ""}>${esc(traitDisplayName(t))}</option>`).join("")}
+            </select>
+          </div>
+          <div id="builderPickerList">${builderPickerListHtml()}</div>
+        </div>
+        <div class="card">
+          <h3>Save, share &amp; Team Planner code</h3>
+          <div class="tool-grid">
+            <label>Team name
+              <input class="search" id="builderTeamName" type="text" maxlength="60" placeholder="e.g. My K/DA board" value="${esc(builderName)}" autocomplete="off" style="margin-bottom:0">
+            </label>
+            <label>Team Planner code
+              <input class="search" id="builderCodeOut" type="text" readonly value="${teamCodeLookup() && builderUnits().length ? esc(builderTeamCode().code) : ""}" style="margin-bottom:0">
+            </label>
+          </div>
+          <div id="builderCodeNote">${builderCodeNoteHtml()}</div>
+          <div class="btn-row">
+            <button type="button" class="btn gold" id="builderSaveBtn">Save team</button>
+            <button type="button" class="btn teal-o" id="builderShareBtn">🔗 Copy share link</button>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn teal-o" id="builderCopyCodeBtn">⧉ Copy code</button>
+            <button type="button" class="btn ghost" id="builderClearBtn">${builderUI.clearArm ? "Tap again to clear" : "Clear board"}</button>
+          </div>
+          <p class="muted small" id="builderShareUrl" style="overflow-wrap:anywhere"></p>
+          <div class="tool-grid">
+            <label>Import a Team Planner code
+              <input class="search" id="builderCodeIn" type="text" placeholder="02…TFTSet${LIVE_SET_NUM}" autocomplete="off" style="margin-bottom:0">
+            </label>
+            <label>&nbsp;
+              <button type="button" class="btn ghost block" id="builderImportBtn">Import code</button>
+            </label>
+          </div>
+          <p class="muted small" style="margin-top:6px">Importing replaces the board. A code carries champions only, so imported units arrive at 1★ with no items, placed in board order.</p>
+          <h3 style="margin-top:14px">Saved teams</h3>
+          <div id="builderSaved">${builderSavedHtml()}</div>
+        </div>
+      </div>
+    </div>
+  </section>`;
+  const view = $("#view");
+  view.querySelector("#builderQ").addEventListener("input", e => {
+    builderUI.q = e.target.value;
+    const picker = $("#builderPickerList"); if (picker) picker.innerHTML = builderPickerListHtml();
+  });
+  view.querySelector("#builderCostSel").addEventListener("change", e => { builderUI.cost = e.target.value; builderPaint(); });
+  view.querySelector("#builderTraitSel").addEventListener("change", e => { builderUI.trait = e.target.value; builderPaint(); });
+  view.querySelector("#builderTeamName").addEventListener("input", e => { builderName = e.target.value; builderSaveDraft(); });
+  view.querySelector("#builderSaveBtn").addEventListener("click", () => {
+    if (!builderUnits().length) { toast("Add at least one champion before saving."); return; }
+    const name = (builderName || "").trim() || "Unnamed team";
+    builderName = name;
+    const teams = builderSavedTeams().filter(t => t.name !== name);
+    teams.unshift({ name, board: builderBoard, savedAt: Date.now() });
+    try { localStorage.setItem(BUILDER_TEAMS_KEY, JSON.stringify(teams.slice(0, 50))); } catch (e) {}
+    builderPaint();
+    toast("Saved “" + name + "” on this device.");
+  });
+  view.querySelector("#builderShareBtn").addEventListener("click", () => {
+    if (!builderUnits().length) { toast("Add at least one champion before sharing."); return; }
+    const payload = builderSharePayload();
+    builderUI.applied = payload;
+    history.replaceState(null, "", "#/builder/" + payload);
+    const url = "https://js-tft.co.uk/#/builder/" + payload;
+    const urlEl = $("#builderShareUrl"); if (urlEl) urlEl.textContent = url;
+    const done = () => toast("Share link copied — it carries this exact board.");
+    const fail = () => toast("Copy failed — the link is shown below the buttons.");
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, () => fallbackCopy(url, done, fail));
+    else fallbackCopy(url, done, fail);
+  });
+  view.querySelector("#builderCopyCodeBtn").addEventListener("click", () => {
+    if (!teamCodeLookup()) { toast("The Team Planner code table has not loaded yet."); return; }
+    if (!builderUnits().length) { toast("Add at least one champion first."); return; }
+    const { code, included, skipped } = builderTeamCode();
+    const done = () => toast(`Copied ${env === "pbe" ? "PBE" : "LIVE"} (TFTSet${LIVE_SET_NUM}) code • ${included} units${skipped.length ? " • Left out: " + skipped.join(", ") : ""} • Paste in TFT`);
+    const fail = () => toast("Copy failed — your browser blocked it.");
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, () => fallbackCopy(code, done, fail));
+    else fallbackCopy(code, done, fail);
+  });
+  view.querySelector("#builderClearBtn").addEventListener("click", e => {
+    if (!builderUnits().length) { toast("The board is already empty."); return; }
+    if (!builderUI.clearArm) {
+      builderUI.clearArm = true;
+      e.currentTarget.textContent = "Tap again to clear";
+      setTimeout(() => { builderUI.clearArm = false; const b = $("#builderClearBtn"); if (b) b.textContent = "Clear board"; }, 3000);
+      return;
+    }
+    builderUI.clearArm = false;
+    builderBoard = {};
+    builderUI.sel = null;
+    builderPaint();
+    const b = $("#builderClearBtn"); if (b) b.textContent = "Clear board";
+    toast("Board cleared.");
+  });
+  view.querySelector("#builderImportBtn").addEventListener("click", () => {
+    if (!teamCodeLookup()) { toast("The Team Planner code table has not loaded yet."); return; }
+    const res = builderImportTeamCode(view.querySelector("#builderCodeIn").value);
+    if (res.error) { toast(res.error); return; }
+    builderBoard = builderSanitizeBoard(res.board);
+    builderUI.sel = null;
+    builderPaint();
+    toast("Imported " + res.names.length + " champions" + (res.unknown ? " (" + res.unknown + " slot" + (res.unknown === 1 ? "" : "s") + " not in the catalogue, skipped)" : "") + ".");
+  });
+}
+/* Builder taps are delegated once: the board, picker and selected-unit
+   panel re-render in place, so their buttons carry data attributes
+   instead of per-render listeners. Builder faces deliberately carry no
+   data-champ, so the champion hover pop-up never hijacks a board tap. */
+document.addEventListener("click", e => {
+  if (!e.target.closest) return;
+  const pick = e.target.closest("[data-pick]");
+  if (pick) {
+    const name = pick.dataset.pick;
+    const existing = builderUnits().find(u => u.name === name);
+    if (existing) { builderUI.sel = existing.cell; builderPaint(); return; }
+    const empty = Array.from({ length: 28 }, (_, i) => i).find(i => !builderBoard[i]);
+    if (empty == null) { toast("The board is full — remove a unit first."); return; }
+    builderBoard[empty] = { name, stars: 1, items: [] };
+    builderUI.sel = empty;
+    builderPaint();
+    return;
+  }
+  const cellBtn = e.target.closest("[data-cell]");
+  if (cellBtn && cellBtn.closest(".builder-board")) {
+    const cell = parseInt(cellBtn.dataset.cell, 10);
+    if (builderBoard[cell]) { builderUI.sel = cell; builderPaint(); return; }
+    if (builderUI.sel != null && builderBoard[builderUI.sel]) {
+      builderBoard[cell] = builderBoard[builderUI.sel];
+      delete builderBoard[builderUI.sel];
+      builderUI.sel = cell;
+      builderPaint();
+    } else toast("Tap a champion in the picker to add it, or tap a unit on the board first.");
+    return;
+  }
+  const star = e.target.closest("[data-star]");
+  if (star && builderUI.sel != null && builderBoard[builderUI.sel]) {
+    builderBoard[builderUI.sel].stars = parseInt(star.dataset.star, 10) || 1;
+    builderPaint();
+    return;
+  }
+  if (e.target.closest("[data-removeunit]") && builderUI.sel != null) {
+    delete builderBoard[builderUI.sel];
+    builderUI.sel = null;
+    builderPaint();
+    return;
+  }
+  const rmItem = e.target.closest("[data-rmitem]");
+  if (rmItem && builderUI.sel != null && builderBoard[builderUI.sel]) {
+    builderBoard[builderUI.sel].items.splice(parseInt(rmItem.dataset.rmitem, 10), 1);
+    builderPaint();
+    return;
+  }
+  const addItem = e.target.closest("[data-additem]");
+  if (addItem && builderUI.sel != null && builderBoard[builderUI.sel]) {
+    const u = builderBoard[builderUI.sel];
+    if ((u.items || []).length >= 3) { toast("That unit already holds three items."); return; }
+    u.items = (u.items || []).concat(addItem.dataset.additem);
+    builderPaint();
+    return;
+  }
+  const loadTeam = e.target.closest("[data-loadteam]");
+  if (loadTeam) {
+    const t = builderSavedTeams().find(x => x.name === loadTeam.dataset.loadteam);
+    if (t) {
+      builderBoard = builderSanitizeBoard(t.board);
+      builderName = t.name;
+      builderUI.sel = null;
+      const nameInput = $("#builderTeamName"); if (nameInput) nameInput.value = builderName;
+      builderPaint();
+      toast("Loaded “" + t.name + "”.");
+    }
+    return;
+  }
+  const delTeam = e.target.closest("[data-delteam]");
+  if (delTeam) {
+    const name = delTeam.dataset.delteam;
+    if (builderUI.delArm !== name) { builderUI.delArm = name; builderPaint(); return; }
+    builderUI.delArm = "";
+    try { localStorage.setItem(BUILDER_TEAMS_KEY, JSON.stringify(builderSavedTeams().filter(t => t.name !== name))); } catch (e2) {}
+    builderPaint();
+    toast("Deleted “" + name + "”.");
+  }
+});
+document.addEventListener("input", e => {
+  if (e.target && e.target.id === "builderItemQ") {
+    builderUI.itemQ = e.target.value;
+    const u = builderUI.sel != null ? builderBoard[builderUI.sel] : null;
+    const list = $("#builderItemList");
+    if (u && list) list.innerHTML = builderItemListHtml(u);
+  }
+});
+
+/* ---------- COMP FINDER ---------- */
+let finderUI = { units: [], items: [], augs: [], traits: [], q: { units: "", items: "", augs: "", traits: "" } };
+try {
+  const f = JSON.parse(localStorage.getItem(FINDER_KEY) || "null");
+  if (f) ["units", "items", "augs", "traits"].forEach(k => { if (Array.isArray(f[k])) finderUI[k] = f[k]; });
+} catch (e) {}
+function finderSave() {
+  try {
+    localStorage.setItem(FINDER_KEY, JSON.stringify({ units: finderUI.units, items: finderUI.items, augs: finderUI.augs, traits: finderUI.traits }));
+  } catch (e) {}
+}
+function finderOptions(kind) {
+  if (kind === "units") return d19Champs().slice().sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name))
+    .map(c => ({ name: c.name, sub: c.cost + "-cost", icon: champIcon19(c.name) }));
+  if (kind === "items") return (D19.items || []).slice().sort((a, b) => a.name.localeCompare(b.name))
+    .map(it => ({ name: it.name, sub: ITEM_CAT_LABEL[itemCategory19(it)] || "", icon: itemIcon19(it.name) }));
+  if (kind === "augs") return (D19.augments || []).slice().sort((a, b) => a.name.localeCompare(b.name))
+    .map(a => ({ name: a.name, sub: a.tier || "", icon: augIcon19(a.name), aug: true }));
+  return d19Traits().map(t => ({ name: t, label: traitDisplayName(t), sub: traitBreakpointSummary(t), icon: traitIcon19(t) }));
+}
+function finderListHtml(kind) {
+  const q = (finderUI.q[kind] || "").trim().toLowerCase();
+  const selected = new Set(finderUI[kind]);
+  let list = finderOptions(kind);
+  if (q) list = list.filter(o => o.name.toLowerCase().includes(q) || (o.label || "").toLowerCase().includes(q));
+  list.sort((a, b) => (selected.has(b.name) - selected.has(a.name)) || a.name.localeCompare(b.name));
+  const shown = list.slice(0, 60);
+  if (!shown.length) return `<p class="muted small">Nothing matches that search.</p>`;
+  return `<div class="tag-row finder-chips">${shown.map(o => `<button type="button" class="item-chip${selected.has(o.name) ? " have-on" : ""}" data-fkind="${kind}" data-fname="${esc(o.name)}" aria-pressed="${selected.has(o.name)}" title="${esc(o.name)}${o.sub ? " · " + esc(o.sub) : ""}">${o.aug ? augThumbHtml(o.name) : thumbHtml(o.icon, o.name)}${esc(o.label || o.name)}</button>`).join("")}</div>
+    ${list.length > shown.length ? `<p class="muted small">Showing ${shown.length} of ${list.length} — search to narrow the list. Selected ones always come first.</p>` : ""}`;
+}
+function finderSelectorHtml(kind, title, desc, placeholder) {
+  return `<div class="card">
+    <h3>${esc(title)} <span class="pill" id="finderCount-${kind}">${finderUI[kind].length} selected</span></h3>
+    <p class="meta">${esc(desc)}</p>
+    <input class="search" type="search" data-fq="${kind}" placeholder="${esc(placeholder)}" value="${esc(finderUI.q[kind])}" autocomplete="off" style="margin-top:10px">
+    <div id="finderList-${kind}">${finderListHtml(kind)}</div>
+  </div>`;
+}
+function finderResultsHtml() {
+  const owned = {
+    units: new Set(finderUI.units), items: new Set(finderUI.items),
+    augs: new Set(finderUI.augs), traits: new Set(finderUI.traits)
+  };
+  const total = owned.units.size + owned.items.size + owned.augs.size + owned.traits.size;
+  if (!total) return `<div class="empty">Tick anything you already have — units, items, augments or traits — and the ${env === "pbe" ? "PBE" : "LIVE"} comps will be ranked by overlap.</div>`;
+  const scored = compsForEnv().map(c => {
+    const boardUnits = (c.hex || []).map(h => h.unit);
+    const boardItems = Array.from(new Set((c.hex || []).flatMap(h => h.items || [])));
+    const compTraits = (c.traits || []).map(t => resolveTraitName(t.replace(/^\d+\s+/, "")));
+    const mUnits = boardUnits.filter(u => owned.units.has(u) || owned.units.has((champDetails19(u) || {}).name));
+    const mItems = boardItems.filter(i => owned.items.has(i));
+    const mCarousel = (c.carousel || []).filter(i => owned.items.has(i));
+    const mAugs = (c.augments || []).filter(a => owned.augs.has(a));
+    const mTraits = compTraits.filter(t => owned.traits.has(t));
+    const need = (c.coreUnits || boardUnits).filter(u => !owned.units.has(u) && !owned.units.has((champDetails19(u) || {}).name));
+    return { c, boardUnits, boardItems, mUnits, mItems, mCarousel, mAugs, mTraits, need };
+  }).filter(x => x.mUnits.length + x.mItems.length + x.mAugs.length + x.mTraits.length > 0)
+    .sort((a, b) =>
+      (b.mUnits.length - a.mUnits.length) ||
+      (b.mItems.length - a.mItems.length) ||
+      (b.mAugs.length - a.mAugs.length) ||
+      (b.mTraits.length - a.mTraits.length) ||
+      ((a.c.avgPlacement ?? 99) - (b.c.avgPlacement ?? 99)) ||
+      a.c.title.localeCompare(b.c.title));
+  if (!scored.length) return `<div class="empty">No ${env === "pbe" ? "PBE" : "LIVE"} comp overlaps with that selection yet.</div>`;
+  const shown = scored.slice(0, 20);
+  const augDataMissing = !compsForEnv().some(c => (c.augments || []).length);
+  return `<p class="muted small" style="margin-bottom:10px">Ranked by units matched, then board items, augments and listed traits — plain overlap counts, no hidden score. Showing ${shown.length} of ${scored.length} comps with at least one match (${env === "pbe" ? "PBE" : "LIVE"}).${augDataMissing ? " Augment lists are not in this environment's comp data, so augment matches cannot show here." : ""}</p>
+  <div class="comp-grid">${shown.map(({ c, boardUnits, boardItems, mUnits, mItems, mCarousel, mAugs, mTraits, need }) => `
+    <div class="comp-card">
+      <div class="comp-top"><b><a href="#/comp/${encodeURIComponent(c.id)}" style="color:var(--text)">${esc(c.title)}</a></b>${tierPill(c.tier)}</div>
+      <div class="comp-meta">${esc(c.playstyle || "")} · ${hasRealStats(c) ? `avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}% · ${fmtNum(c.games)} games` : "stats forming"}</div>
+      <div class="comp-meta"><b style="color:var(--gold)">${mUnits.length} of ${boardUnits.length} units</b> · ${mItems.length} of ${boardItems.length} board items · ${mAugs.length} augment${mAugs.length === 1 ? "" : "s"} · ${mTraits.length} listed trait${mTraits.length === 1 ? "" : "s"}</div>
+      ${mUnits.length ? `<div class="comp-meta">Units you have: ${esc(mUnits.join(", "))}</div>` : ""}
+      ${mItems.length ? `<div class="comp-meta">Board items you have: ${esc(mItems.join(", "))}</div>` : ""}
+      ${mCarousel.length ? `<div class="comp-meta">Carousel priority you have: ${esc(mCarousel.join(", "))}</div>` : ""}
+      ${mAugs.length ? `<div class="comp-meta">Augments you have: ${esc(mAugs.join(", "))}</div>` : ""}
+      ${mTraits.length ? `<div class="comp-meta">Listed traits you picked: ${esc(mTraits.map(traitDisplayName).join(", "))}</div>` : ""}
+      ${need.length ? `<div class="comp-meta">Still need: ${esc(need.join(", "))}</div>` : `<div class="comp-meta">You have every core unit.</div>`}
+      <div class="roster">${(c.hex || []).slice(0, 9).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[(D19.championCosts && D19.championCosts[h.unit]) || h.cost] || "c1", h.items)).join("")}</div>
+      <div class="btn-row" style="margin-bottom:0">
+        <a class="btn teal-o" href="#/comp/${encodeURIComponent(c.id)}">Open comp</a>
+        <a class="btn ghost" href="#/builder/comp/${encodeURIComponent(c.id)}">🧩 Builder</a>
+      </div>
+    </div>`).join("")}</div>`;
+}
+function finderPaint() {
+  ["units", "items", "augs", "traits"].forEach(kind => {
+    const list = $("#finderList-" + kind);
+    if (list) list.innerHTML = finderListHtml(kind);
+    const count = $("#finderCount-" + kind);
+    if (count) count.textContent = finderUI[kind].length + " selected";
+  });
+  const results = $("#finderResults");
+  if (results) results.innerHTML = finderResultsHtml();
+  finderSave();
+}
+function renderFinder() {
+  $("#view").innerHTML = `
+  <section class="finder-view">
+    <p><a href="#/">← Home</a> · <a href="#/comps">Comps</a> · <a href="#/builder">Team builder</a></p>
+    <h1>Comp finder — Set ${LIVE_SET_NUM}</h1>
+    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · Tick what you already have and the meta comps are ranked by plain overlap — units first, then items, augments and traits.</p>
+    ${envToggleHtml()}
+    <p><button type="button" class="fav-toggle" id="finderClear">✕ Clear selection</button></p>
+    <div class="builder-layout">
+      <div>
+        ${finderSelectorHtml("units", "Units you own", "Champions on your board or bench.", "Search champions…")}
+        ${finderSelectorHtml("traits", "Traits you are aiming for", "Matched against the traits each comp lists.", "Search traits…")}
+      </div>
+      <div>
+        ${finderSelectorHtml("items", "Items you own", "Completed items and components both count; board items and carousel priority are reported separately.", "Search items…")}
+        ${finderSelectorHtml("augs", "Augments you have", "Matched against each comp's listed augments.", "Search augments…")}
+      </div>
+    </div>
+    <h2>Best matches</h2>
+    <div id="finderResults">${finderResultsHtml()}</div>
+  </section>`;
+  $$("[data-fq]").forEach(input => input.addEventListener("input", e => {
+    const kind = e.target.dataset.fq;
+    finderUI.q[kind] = e.target.value;
+    const list = $("#finderList-" + kind);
+    if (list) list.innerHTML = finderListHtml(kind);
+  }));
+  $("#finderClear").addEventListener("click", () => {
+    finderUI.units = []; finderUI.items = []; finderUI.augs = []; finderUI.traits = [];
+    finderPaint();
+  });
+}
+document.addEventListener("click", e => {
+  const chip = e.target && e.target.closest ? e.target.closest("[data-fkind]") : null;
+  if (!chip) return;
+  const kind = chip.dataset.fkind, name = chip.dataset.fname;
+  const arr = finderUI[kind];
+  if (!arr) return;
+  const i = arr.indexOf(name);
+  if (i >= 0) arr.splice(i, 1); else arr.push(name);
+  finderPaint();
+});
 
 /* ---------- PLAYER LOOKUP (Riot ID) ----------
    Live lookups go through our own server backend (server/player_api.py),

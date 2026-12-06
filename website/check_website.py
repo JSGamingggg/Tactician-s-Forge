@@ -72,7 +72,7 @@ def main(argv):
     data = {rel: load_json("data/" + rel) for rel in
             ("set19_comps.json", "set19_guides.json", "patch_notes.json",
              "set19_trait_details.json", "catalog_version.json",
-             "set19_pbe_catalog_preload.json")}
+             "set19_pbe_catalog_preload.json", "teamplanner_codes.json")}
 
     # --- forbidden source/feed names + email in served code/data --------
     for rel, txt in served.items():
@@ -85,7 +85,8 @@ def main(argv):
         if "mailto:" in low or "gmail" in low:
             errors.append("assembled email / mailto in served file %s" % rel)
     for rel in ("set19_comps.json", "set19_guides.json",
-                "set19_trait_details.json", "patch_notes.json"):
+                "set19_trait_details.json", "patch_notes.json",
+                "teamplanner_codes.json"):
         if data.get(rel) is None:
             continue
         blob = json.dumps(data[rel]).lower()
@@ -162,6 +163,60 @@ def main(argv):
         errors.append("robots.txt missing Sitemap line")
     if "https://js-tft.co.uk/#/comps" not in served["sitemap.xml"]:
         errors.append("sitemap.xml missing hash routes")
+    for route in ("builder", "finder"):
+        if "https://js-tft.co.uk/#/" + route not in served["sitemap.xml"]:
+            errors.append("sitemap.xml missing #/%s route" % route)
+        if 'page === "%s"' % route not in served["app.js"]:
+            errors.append("app.js missing #/%s route" % route)
+    if "data/teamplanner_codes.json" not in served["sw.js"]:
+        errors.append("sw.js CORE missing teamplanner_codes.json")
+    build_sh_path = os.path.join(site, "build.sh")
+    if os.path.isfile(build_sh_path):
+        with open(build_sh_path, encoding="utf-8", errors="replace") as fh:
+            if "teamplanner_codes.json" not in fh.read():
+                errors.append("build.sh does not stage teamplanner_codes.json")
+
+    # --- team planner codes: every catalog champion must encode -------
+    codes = data.get("teamplanner_codes.json") or {}
+    catalog = data.get("set19_pbe_catalog_preload.json") or {}
+    champ_names = list((catalog.get("championDetails") or {}).keys())
+    aliases = {
+        "akalikda": ["akalikda", "akali"],
+        "akalitruedamage": ["akalitruedamage", "akalitd"],
+        "renataglasc": ["renataglasc", "renata"],
+        "renata": ["renata", "renataglasc"],
+        "drmundo": ["drmundo", "mundo"],
+        "nunu": ["nunu", "nunuwillump"],
+        "nunuwillump": ["nunu", "nunuwillump"],
+        "wukong": ["monkeyking", "wukong"],
+        "monkeyking": ["wukong", "monkeyking"],
+    }
+
+    def norm(s):
+        return re.sub(r"[^a-z0-9]", "", str(s).lower())
+
+    for env_name in ("live", "pbe"):
+        table = codes.get(env_name)
+        if not isinstance(table, dict) or not table:
+            errors.append("teamplanner_codes.json %s table missing/empty"
+                          % env_name)
+            continue
+        for key, val in table.items():
+            if not re.fullmatch(r"[0-9a-f]{3}", str(val)):
+                errors.append("teamplanner code %s/%s is not 3 lowercase hex"
+                              % (env_name, key))
+                break
+        for name in champ_names:
+            n = norm(name)
+            found = table.get(n) or table.get("tft19" + n)
+            if not found:
+                for alias in aliases.get(n, []):
+                    found = table.get(alias) or table.get("tft19" + alias)
+                    if found:
+                        break
+            if not found:
+                errors.append("no %s team planner code for champion %s"
+                              % (env_name, name))
 
     # --- catalog version hashes match the data --------------------------
     ver = data.get("catalog_version.json")

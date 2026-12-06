@@ -120,7 +120,12 @@ data class OfflineMetaBundle(
         // (wide splash art) over tileIcon (clear square face portrait), so
         // roster/hex icons were dark splash crops. Bumping purges caches
         // holding splash icon URLs; the fetcher now prefers tileIcon.
-        const val CURRENT_CACHE_VERSION = 36
+        // Bumped 36 -> 37 on 6 Dec 2026: Data Dragon tft-champion parsing
+        // used image.full (wide splash) instead of image.icon (square face),
+        // and website-relative preload icon paths blocked real fallbacks, so
+        // some icons (Kobuko, Teemo) still fitted tiles badly. Bumping purges
+        // caches holding splash/relative icon URLs.
+        const val CURRENT_CACHE_VERSION = 37
     }
 }
 

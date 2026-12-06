@@ -103,10 +103,12 @@ section{margin-bottom:6px}
 .chip.teal-on.on{background:var(--teal); color:#04211d; border-color:var(--teal)}
 select.sel{padding:9px 10px; border-radius:12px; border:1px solid var(--line); background:var(--card); max-width:100%}
 
-/* Champion grid — portrait art cards (image on top, name + cost below) */
+/* Champion grid — square face cards (image on top, name + cost below).
+   Champion icons are 120x120 square faces: the tile must be square too,
+   or object-fit:cover crops the top/bottom of every face. */
 .grid{display:grid; grid-template-columns:repeat(4,1fr); gap:10px}
 .unit{background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; cursor:pointer; display:block; min-width:0}
-.unit .face{width:100%; aspect-ratio:4/5; border-bottom:3px solid var(--cost1); border-radius:0}
+.unit .face{width:100%; aspect-ratio:1/1; border-bottom:3px solid var(--cost1); border-radius:0}
 .unit .face .init{font-size:20px}
 .unit.c1 .face{border-bottom-color:var(--cost1)} .unit.c2 .face{border-bottom-color:var(--cost2)}
 .unit.c3 .face{border-bottom-color:var(--cost3)} .unit.c4 .face{border-bottom-color:var(--cost4)}

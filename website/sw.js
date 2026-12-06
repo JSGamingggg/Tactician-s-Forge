@@ -15,8 +15,9 @@
    moves the other. tfh-v10 (6 Dec 2026): trait descriptions and every
    breakpoint tier in trait pop-ups and the Traits list. tfh-v11
    (6 Dec 2026): Collab pop-up explains the 40 rotating groups behind
-   tiers 3 and 5 and lists every group. */
-const CACHE = "tfh-v11";
+   tiers 3 and 5 and lists every group. tfh-v12 (6 Dec 2026): champion
+   grid tiles square (1/1) so 120x120 face icons fit without cropping. */
+const CACHE = "tfh-v12";
 const CORE = [
   "./", "index.html", "style.css", "app.js", "auth.js",
   "manifest.webmanifest", "icon-192.png", "icon-512.png",

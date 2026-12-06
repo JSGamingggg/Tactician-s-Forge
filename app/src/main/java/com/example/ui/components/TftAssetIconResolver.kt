@@ -134,6 +134,16 @@ object TftAssetIconResolver {
     fun isWideSplashIconUrl(url: String?): Boolean =
         !url.isNullOrBlank() && url.lowercase().contains("splash")
 
+    /**
+     * Catalog icon values must be loadable HTTPS URLs. The bundled Set 19
+     * preload catalog carries website-relative paths (assets/champions/*.png)
+     * which the app cannot load; treating them as valid blocked every real
+     * fallback (Data Dragon square icon, older-set portrait) behind them.
+     */
+    fun isUsableCatalogIconUrl(url: String?): Boolean =
+        !url.isNullOrBlank() && url.startsWith("https://", ignoreCase = true) &&
+            !isPlaceholderIconUrl(url)
+
     fun isPlaceholderIconUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return true
         val lower = url.lowercase()
@@ -1179,14 +1189,14 @@ object TftAssetIconResolver {
         // 0. For PBE comps/champions, prefer verified active PBE portraits first
         if (environment == TftEnvironment.PBE) {
             val pbeUrl = pbeChampionImages[norm] ?: pbeChampionImages[cleanNorm]
-            if (!pbeUrl.isNullOrBlank()) {
+            if (isUsableCatalogIconUrl(pbeUrl)) {
                 return pbeUrl
             }
         }
 
         // 1. Active LIVE Set catalog portraits (Set 19+ / live CommunityDragon)
         val liveSetUrl = liveSetChampionImages[norm] ?: liveSetChampionImages[cleanNorm]
-        if (!liveSetUrl.isNullOrBlank()) {
+        if (isUsableCatalogIconUrl(liveSetUrl)) {
             return liveSetUrl
         }
 
@@ -1198,7 +1208,7 @@ object TftAssetIconResolver {
 
         // 3. Check legacy preloaded DDragon/TFTAcademy champion icon catalog
         val preloaded = preloadedChampionImages[norm] ?: preloadedChampionImages[cleanNorm]
-        if (!preloaded.isNullOrBlank()) {
+        if (isUsableCatalogIconUrl(preloaded)) {
             return preloaded
         }
 
@@ -1209,7 +1219,7 @@ object TftAssetIconResolver {
                 ?: if (environment != TftEnvironment.LIVE) {
                     pbeChampionImages[norm] ?: pbeChampionImages[cleanNorm]
                 } else null
-            if (!fallbackSpecialUrl.isNullOrBlank()) return fallbackSpecialUrl
+            if (isUsableCatalogIconUrl(fallbackSpecialUrl)) return fallbackSpecialUrl
             return null
         }
 
@@ -1249,7 +1259,7 @@ object TftAssetIconResolver {
             val pbeUrl = pbeChampionImages[norm]
                 ?: pbeChampionImages[cleanNorm]
                 ?: pbeChampionImages[baseCleanNorm]
-            if (!pbeUrl.isNullOrBlank() && !isWideSplashIconUrl(pbeUrl)) {
+            if (isUsableCatalogIconUrl(pbeUrl) && !isWideSplashIconUrl(pbeUrl)) {
                 return pbeUrl
             }
         }
@@ -1257,8 +1267,19 @@ object TftAssetIconResolver {
         val liveSetUrl = liveSetChampionImages[norm]
             ?: liveSetChampionImages[cleanNorm]
             ?: liveSetChampionImages[baseCleanNorm]
-        if (!liveSetUrl.isNullOrBlank() && !isWideSplashIconUrl(liveSetUrl)) {
+        if (isUsableCatalogIconUrl(liveSetUrl) && !isWideSplashIconUrl(liveSetUrl)) {
             return liveSetUrl
+        }
+
+        // Current-set Data Dragon square face icon (DA_<Name>19.png, 128x128
+        // for every Set 19 champion incl. TFT-exclusives like Kobuko) beats
+        // the older-set portrait below, whose tight crops fit tiles badly.
+        val dynamicPath = dynamicChampionImages[norm]
+            ?: dynamicChampionImages[cleanNorm]
+            ?: dynamicChampionImages[baseCleanNorm]
+        if (!dynamicPath.isNullOrBlank()) {
+            val dynamicUrl = toDdragonImgUrl(dynamicPath)
+            if (!isWideSplashIconUrl(dynamicUrl)) return dynamicUrl
         }
 
         val set18Key = SET18_SQUARE_PORTRAIT_KEYS[cleanNorm]
@@ -1585,7 +1606,15 @@ object TftAssetIconResolver {
                     }
                 }
                 val imageObj = obj.optJSONObject("image")
-                val fullImg = imageObj?.optString("full").orEmpty()
+                // tft-champion entries carry image.full = wide splash art
+                // (DA_<Name>19_Splash.png, 256x152) and image.icon = the clear
+                // square face icon (DA_<Name>19.png, 128x128). Prefer the
+                // square icon; using full made every champion icon a splash.
+                val iconImg = imageObj?.optString("icon").orEmpty()
+                val fullRaw = imageObj?.optString("full").orEmpty()
+                val fullImg = if (iconImg.isNotBlank() &&
+                    (defaultGroup == "tft-champion" || fullRaw.lowercase().contains("splash"))
+                ) iconImg else fullRaw
                 if (fullImg.isNotBlank()) {
                     if (skipMissingPlaceholderImages && fullImg.startsWith("Missing-", ignoreCase = true)) {
                         continue

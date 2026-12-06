@@ -551,6 +551,57 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun `Kobuko and Teemo resolve to square Data Dragon face icons not splash or relative paths`() {
+        // Bundled preload catalog carries website-relative icon paths the app
+        // cannot load; they must not block the real square-icon fallback.
+        TftAssetIconResolver.updateLiveSetCatalog(
+            championIcons = mapOf(
+                "Kobuko" to "assets/champions/Kobuko.png",
+                "Teemo" to "assets/champions/Teemo.png"
+            ),
+            championCosts = mapOf("Kobuko" to 1, "Teemo" to 5),
+            championTraits = mapOf(
+                "Kobuko" to listOf("Hyperpop", "Frontman"),
+                "Teemo" to listOf("Hyperpop", "Hype Man")
+            ),
+            traitIcons = emptyMap()
+        )
+        // Data Dragon tft-champion.json: image.full is wide splash art,
+        // image.icon is the clear 128x128 square face icon.
+        TftAssetIconResolver.updateDdragonCatalog(
+            version = TftAssetIconResolver.DEFAULT_DDRAGON_VERSION,
+            championJson = """
+                {"data":{
+                  "DA_Kobuko19":{"id":"DA_Kobuko19","name":"Kobuko","image":{"full":"DA_Kobuko19_Splash.png","icon":"DA_Kobuko19.png","group":"tft-champion"}},
+                  "DA_Teemo19":{"id":"DA_Teemo19","name":"Teemo","image":{"full":"DA_Teemo19_Splash.png","icon":"DA_Teemo19.png","group":"tft-champion"}}
+                }}
+            """.trimIndent()
+        )
+        val kobukoSquare = "https://ddragon.leagueoflegends.com/cdn/" +
+            "${TftAssetIconResolver.DEFAULT_DDRAGON_VERSION}/img/tft-champion/DA_Kobuko19.png"
+        val teemoSquare = "https://ddragon.leagueoflegends.com/cdn/" +
+            "${TftAssetIconResolver.DEFAULT_DDRAGON_VERSION}/img/tft-champion/DA_Teemo19.png"
+        assertEquals(
+            kobukoSquare,
+            TftAssetIconResolver.resolveSquareChampionPortraitUrl("Kobuko", TftEnvironment.LIVE)
+        )
+        assertEquals(
+            teemoSquare,
+            TftAssetIconResolver.resolveSquareChampionPortraitUrl("Teemo", TftEnvironment.LIVE)
+        )
+        listOf("Kobuko" to kobukoSquare, "Teemo" to teemoSquare).forEach { (name, square) ->
+            val fallbacks = TftAssetIconResolver.resolveChampionIconFallbackUrls(name, TftEnvironment.LIVE)
+            assertTrue(fallbacks.isNotEmpty())
+            assertEquals(square, fallbacks.first())
+            assertFalse(TftAssetIconResolver.isWideSplashIconUrl(fallbacks.first()))
+            assertTrue(fallbacks.none { it.startsWith("assets/") })
+            assertTrue(fallbacks.all { it.startsWith("https://") })
+        }
+        assertFalse(TftAssetIconResolver.isUsableCatalogIconUrl("assets/champions/Kobuko.png"))
+        assertTrue(TftAssetIconResolver.isUsableCatalogIconUrl(kobukoSquare))
+    }
+
+    @Test
     fun `live patch hotfixes automatically overwrite stale item augment champion and trait descriptions and icons`() {
         val staleChamps = listOf(
             ChampionTierEntry(

@@ -12,14 +12,16 @@
    pass — desktop comp actions in a row, landscape home 4px trim. tfh-v9
    (5 Dec 2026): comp detail split — each column scrolls on its own
    (capped column height + overflow-y), so scrolling one side never
-   moves the other. */
-const CACHE = "tfh-v9";
+   moves the other. tfh-v10 (6 Dec 2026): trait descriptions and every
+   breakpoint tier in trait pop-ups and the Traits list. */
+const CACHE = "tfh-v10";
 const CORE = [
   "./", "index.html", "style.css", "app.js", "auth.js",
   "manifest.webmanifest", "icon-192.png", "icon-512.png",
   "apple-touch-icon.png", "favicon.ico",
   "data/set19_pbe_catalog_preload.json", "data/set19_comps.json",
-  "data/set19_guides.json", "data/patch_notes.json"
+  "data/set19_guides.json", "data/set19_trait_details.json",
+  "data/patch_notes.json"
 ];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));

@@ -1,0 +1,709 @@
+{
+  "patch": "19.1",
+  "set": 19,
+  "traits": {
+    "8-Bit": {
+      "note": "High scores: 50,000 · 80,000 · 125,000 · 175,000 · 275,000 · 500,000 · 700,000 · 1,000,000.",
+      "tiers": [
+        {
+          "at": 1,
+          "text": "Keep score of your team's damage dealt, with Miss Fortune's damage contributing triple. When you beat a high score, get a prize."
+        }
+      ]
+    },
+    "Arcanist": {
+      "description": "Your team gains Ability Power. Arcanists gain more.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "12% Ability Power; 25% for Arcanists."
+        },
+        {
+          "at": 4,
+          "text": "18% Ability Power; 50% for Arcanists."
+        },
+        {
+          "at": 6,
+          "text": "30% Ability Power; 75% for Arcanists."
+        }
+      ]
+    },
+    "Beach Pop": {
+      "description": "Gain placeable instruments that empower adjacent allies. Empowered allies regenerate 2% Health every 3 seconds. Empowered Beach Pop champions gain Attack Speed and also regenerate Mana every 3 seconds.",
+      "tiers": [
+        {
+          "at": 3,
+          "text": "1 Instrument; 25% Attack Speed, 5 Mana."
+        },
+        {
+          "at": 5,
+          "text": "2 Instruments; 45% Attack Speed, 9 Mana."
+        },
+        {
+          "at": 7,
+          "text": "Every 10 seconds, an ocean breeze heals Beach Pop champions for 20% Health and grants them 30 Mana."
+        }
+      ]
+    },
+    "Beat Master": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "At 50% Health, Rell mounts up and fully heals over 1.5 seconds. While mounted, her max Mana is reduced by 45 and every 3rd attack deals 70%/105%/500% of her total Armor and Magic Resist as magic damage in a line."
+        }
+      ]
+    },
+    "Bodyguard": {
+      "description": "While at least one Bodyguard is alive, your team gains 15 Armor and Magic Resist. Bodyguards gain more.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "22 Armor and Magic Resist."
+        },
+        {
+          "at": 4,
+          "text": "55 Armor and Magic Resist."
+        },
+        {
+          "at": 6,
+          "text": "105 Armor and Magic Resist."
+        }
+      ]
+    },
+    "Boy Band": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "Rakan is accompanied by 2/2/9/9 placeable clones that have 50% of his max Health, deal 30% damage, and copy his completed, Radiant, and Emblem items."
+        }
+      ]
+    },
+    "Choreographer": {
+      "description": "Allies who start in the front 2 rows gain Shield. All other allies gain Damage Amp. Choreographers gain double.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "150 Shield; 6% Damage Amp."
+        },
+        {
+          "at": 3,
+          "text": "225 Shield; 10% Damage Amp."
+        },
+        {
+          "at": 4,
+          "text": "375 Shield; 15% Damage Amp."
+        },
+        {
+          "at": 5,
+          "text": "550 Shield; 20% Damage Amp."
+        }
+      ]
+    },
+    "Classical": {
+      "description": "Classical champions Captivate enemies in unique ways. They gain Damage Amp, increased by 1% every 6 seconds an enemy is Captivated.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "8% Damage Amp; the Captivated deal 10% reduced damage."
+        },
+        {
+          "at": 4,
+          "text": "20% Damage Amp; the Captivated throw roses on death, healing a Classical champion for 10% Health."
+        },
+        {
+          "at": 6,
+          "text": "35% Damage Amp; the Captivated have a 15% chance to join your bench on death."
+        }
+      ]
+    },
+    "Collab": {
+      "description": "Collab champions become inspired after taking or dealing damage 8 times, gaining Attack Damage and Ability Power. Every 7 inspirations during player combat, gain copies of Collab champions.",
+      "note": "Each game, a different set of champions gains the Collab trait.",
+      "tiers": [
+        {
+          "at": 3,
+          "text": "12% Attack Damage and Ability Power."
+        },
+        {
+          "at": 5,
+          "text": "22% Attack Damage and Ability Power."
+        }
+      ]
+    },
+    "Composer": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "Mystical Instruments can appear in your Shop. There is one of each rarity. For each one you have, your team gains 3% Ability Power. Malzahar gains double. If he has dealt 60,000 damage and you have all 5 instruments, Malzahar writes his masterpiece, unlocking Baron Nashor."
+        }
+      ]
+    },
+    "Country": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "Combat start: If your strongest Alistar has over 450 bonus Health, he gains 15% Durability."
+        }
+      ]
+    },
+    "Disco": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "Your team heals for 0.8% max Health per second. Enter Disco Fever after casting 6 times, granting your team 125% Attack Speed."
+        }
+      ]
+    },
+    "EDM": {
+      "tiers": [
+        {
+          "at": 2,
+          "text": "EDM Abilities become harder, better, faster, and stronger."
+        }
+      ]
+    },
+    "Emo": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "Amumu gains 25/40/55 Armor and Magic Resist if he starts combat with no adjacent allies."
+        }
+      ]
+    },
+    "Encore": {
+      "description": "When Encore champions fire projectiles with their Abilities, they fire an extra one with reduced effectiveness.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "25% effectiveness."
+        },
+        {
+          "at": 4,
+          "text": "50% effectiveness."
+        }
+      ]
+    },
+    "Freestyle": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "Akali gains a different passive on each side of the True Damage record. A-Side prints gold. B-Side restores player health."
+        }
+      ]
+    },
+    "Frontman": {
+      "description": "Your team gains 100 Health. Frontmen gain more, which increases after the first time they cast.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "15% Health, increased to 25% Health."
+        },
+        {
+          "at": 4,
+          "text": "22% Health, increased to 40% Health."
+        },
+        {
+          "at": 6,
+          "text": "35% Health, increased to 60% Health."
+        }
+      ]
+    },
+    "Goth": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "The first time your strongest Zeri damages an enemy each combat, vampiric bats steal 8% Attack Damage from them, bringing it back to her."
+        }
+      ]
+    },
+    "Gu Feng": {
+      "description": "Gu Feng champions gain stats, scaling with your player level.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "2% Attack Damage and Ability Power and 2 Armor and Magic Resist per level."
+        },
+        {
+          "at": 3,
+          "text": "Also gain 2% Health per level."
+        },
+        {
+          "at": 4,
+          "text": "Choose between two Scrolls that can be equipped by Gu Feng champions. One of the Scrolls opens a dangerous path to Level 11."
+        }
+      ]
+    },
+    "Heartsteel": {
+      "note": "Member bonuses: Sett 75 Health · Kayn 7% Attack Damage · Ezreal 10% Critical Strike Chance · K'Sante 8 Armor and Magic Resist · Alune 7% Ability Power · Yone 5% Omnivamp · Aphelios 6% Attack Speed · Emblem 3% Durability · Sona 5% increased Healing and Shielding.",
+      "tiers": [
+        {
+          "at": 1,
+          "text": "Heartsteel members grant your team bonuses."
+        },
+        {
+          "at": 3,
+          "text": "Choose a Bias, empowering their Ability."
+        },
+        {
+          "at": 5,
+          "text": "Choose a 2nd Bias."
+        },
+        {
+          "at": 7,
+          "text": "Heartsteel champions gain an additional 120% of active Heartsteel bonuses."
+        },
+        {
+          "at": 7,
+          "label": "Prismatic 7",
+          "prismatic": true,
+          "text": "Heartsteel champions gain an additional 120% of active Heartsteel bonuses. Prismatic: Buckle up—HEARTSTEEL IS BACK!"
+        }
+      ]
+    },
+    "Hitmaker": {
+      "description": "Hitmakers gain 12% Attack Damage. The Hitmakers with the most items become Big Shots, gaining even more Attack Damage.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "1 Big Shot, 20% Attack Damage."
+        },
+        {
+          "at": 4,
+          "text": "2 Big Shots, 40% Attack Damage."
+        }
+      ]
+    },
+    "Hype Man": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "Whenever a Hyperpop champion deals 2,500 damage or takes 2,500 damage, store an extra Hyperpop Hype."
+        }
+      ]
+    },
+    "Hyperpop": {
+      "description": "Hyperpop champions gain Health and Attack Speed. After player combat, they generate 3/6/12/40 Hype based on their star level + 1 Hype per takedown. Each time you hit a new Hype Level, gain special rewards. At higher trait tiers, gain more Hype.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "100 Health, 10% Attack Speed."
+        },
+        {
+          "at": 3,
+          "text": "150 Health, 15% Attack Speed, 1.5x Hype."
+        },
+        {
+          "at": 4,
+          "text": "200 Health, 20% Attack Speed, 2.5x Hype."
+        },
+        {
+          "at": 5,
+          "text": "350 Health, 33% Attack Speed, 3x Hype."
+        }
+      ]
+    },
+    "Illbeats": {
+      "description": "Open the Illbeats Mixer to allocate Decibels. Illbeats champions receive different stats based on your mix. Your team gains 50% of the mix.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "10 Decibels."
+        },
+        {
+          "at": 3,
+          "text": "15 Decibels."
+        },
+        {
+          "at": 4,
+          "text": "18 Decibels. The mix is 65% stronger."
+        }
+      ]
+    },
+    "Indie": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "After combat, Seraphine attracts new followers, granting you a random champion. When you 3-star a champion, she becomes a Rising Star, upgrading her Ability and granting you a special subscriber reward. After 3-starring 4 champions, she becomes a Superstar."
+        }
+      ]
+    },
+    "Ionic Spark": {
+      "description": "Fans cheer on Ionic Spark members with gifts every 4 seconds. Ionic Spark members gain Health.",
+      "tiers": [
+        {
+          "at": 3,
+          "text": "100 Health; letters restore 2% Health and grant 7% Attack Speed."
+        },
+        {
+          "at": 5,
+          "text": "225 Health; personalised gifts grant 22% Attack Damage or 22% Ability Power."
+        },
+        {
+          "at": 7,
+          "text": "400 Health; every 2 player combats, gain gold and a consumable."
+        },
+        {
+          "at": 10,
+          "label": "Prismatic 10",
+          "prismatic": true,
+          "text": "Fans rush the stage."
+        }
+      ]
+    },
+    "Jazz": {
+      "description": "For each active trait (except uniques), your team gains bonus Health and Damage Amp.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "1.5% Health, 1% Damage Amp."
+        },
+        {
+          "at": 3,
+          "text": "2.5% Health, 1.5% Damage Amp."
+        },
+        {
+          "at": 4,
+          "text": "3% Health, 2% Damage Amp."
+        }
+      ]
+    },
+    "Juggernaut": {
+      "description": "Juggernauts gain Durability, increasing based on their missing Health.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "18% to 25% Durability."
+        },
+        {
+          "at": 4,
+          "text": "28% to 35% Durability."
+        },
+        {
+          "at": 6,
+          "text": "35% to 48% Durability."
+        }
+      ]
+    },
+    "KDA": {
+      "description": "K/DA champions release new songs based on their total star level. At combat start and after 8 seconds, they gain power for each of their songs.",
+      "displayName": "K/DA",
+      "tiers": [
+        {
+          "at": 3,
+          "label": "3★",
+          "text": "POP/STARS: Abilities cost 10% less Mana."
+        },
+        {
+          "at": 5,
+          "label": "5★",
+          "text": "DRUM GO DUM: 12% Health Shield for 8 seconds."
+        },
+        {
+          "at": 7,
+          "label": "7★",
+          "text": "VILLAIN: 45% Attack Speed that decays over 8 seconds."
+        },
+        {
+          "at": 10,
+          "label": "10★",
+          "text": "I'LL SHOW YOU: Boost all previous effects by 25%."
+        },
+        {
+          "at": 13,
+          "label": "13★",
+          "text": "WATCH ME: Stun all enemies for 0.8 seconds."
+        },
+        {
+          "at": 15,
+          "label": "15★",
+          "text": "FIRESTARTER: Enemies take 10% max Health magic damage over 8 seconds."
+        },
+        {
+          "at": 21,
+          "label": "Prismatic 21★",
+          "prismatic": true,
+          "text": "GIRLS: K/DA members ascend to 4-star."
+        }
+      ],
+      "unit": "total star levels"
+    },
+    "Manager": {
+      "description": "Gain a spotlight hex. The ally standing in it gains bonuses at combat start and every 5 seconds.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "6% Attack Damage and Ability Power."
+        },
+        {
+          "at": 3,
+          "text": "Also gain 8 Mana."
+        },
+        {
+          "at": 4,
+          "text": "They also drop 1 Gold."
+        }
+      ]
+    },
+    "Mariachi": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "When Nidalee casts her Ability while above 75% Health, she transforms into Cougar Form and casts Pounce Party. Otherwise, she casts Dance of Life. Whenever she drops below 50% Health, she leaps away and transforms back to Human form."
+        }
+      ]
+    },
+    "Melodic Heart": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "For the first 12 seconds of combat, your strongest Gwen is surrounded by Mist and cannot be targeted by attacks. Allies gain 10% Durability while within the Mist."
+        }
+      ]
+    },
+    "One Monster Band": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "Baron Nashor takes up 2 team slots and is unstoppable. After the first time Baron Nashor casts, he envelops the board in song, stealing 5%/30%/30% Attack Damage, Ability Power, Attack Speed, and Critical Strike Chance from all enemies."
+        }
+      ]
+    },
+    "Pentakill": {
+      "description": "Pentakill members gain Attack Damage and Ability Power. The first few enemies to drop below 10% Health are executed and summon an allied ghoul in their place.",
+      "tiers": [
+        {
+          "at": 3,
+          "text": "15% Attack Damage and Ability Power, 2 enemies."
+        },
+        {
+          "at": 5,
+          "text": "30% Attack Damage and Ability Power, 3 enemies."
+        },
+        {
+          "at": 7,
+          "text": "35% Attack Damage and Ability Power, 4 enemies. The first enemy to die summons the Iron Maiden instead."
+        },
+        {
+          "at": 7,
+          "label": "Prismatic 7",
+          "prismatic": true,
+          "text": "35% Attack Damage and Ability Power. MOSH PIT."
+        }
+      ]
+    },
+    "Prodigy": {
+      "description": "Your team gains 1 Mana Regen. Prodigies gain more.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "2 Mana Regen."
+        },
+        {
+          "at": 3,
+          "text": "3 Mana Regen."
+        },
+        {
+          "at": 4,
+          "text": "5 Mana Regen."
+        },
+        {
+          "at": 5,
+          "text": "6 Mana Regen; the lowest Health ally heals for 10% of damage dealt by Prodigies' Abilities."
+        }
+      ]
+    },
+    "Producer": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "When Sona is fielded, choose a band to feature, gaining their trait. Sona converts all bonus Attack Damage and Attack Speed into Ability Power."
+        }
+      ]
+    },
+    "R&B": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "Your team takes 6% less damage from Abilities."
+        },
+        {
+          "at": 2,
+          "text": "Your strongest Mel and Rell are soul-linked. 70% of damage Mel takes is redirected to Rell. Rell heals for 25% of damage dealt by Mel."
+        }
+      ]
+    },
+    "Record Mogul": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "Gain a Record Contract now and every 4 rounds. Contracted champions gain 5% Damage Amp and their kills grant Dr. Mundo 25 permanent Health. The Record Contract is returned when the Recording Artist is sold or benched."
+        }
+      ]
+    },
+    "Renegade": {
+      "description": "Renegades gain Precision, Critical Strike Chance, and Critical Strike Damage.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "15% Critical Strike Chance, 12% Critical Strike Damage."
+        },
+        {
+          "at": 3,
+          "text": "20% Critical Strike Chance, 16% Critical Strike Damage."
+        },
+        {
+          "at": 4,
+          "text": "25% Critical Strike Chance, 20% Critical Strike Damage."
+        },
+        {
+          "at": 5,
+          "text": "35% Critical Strike Chance, 22% Critical Strike Damage. Renegades also gain 10% Durability."
+        }
+      ]
+    },
+    "Rock": {
+      "note": "The Infernal Idol grows stronger based on the star level of your Rock champions.",
+      "tiers": [
+        {
+          "at": 3,
+          "text": "Summon the Infernal Idol."
+        },
+        {
+          "at": 4,
+          "text": "He heals for 10% of damage dealt by Rock champions."
+        },
+        {
+          "at": 5,
+          "text": "On cast, he fires a massive blast through the most enemies."
+        },
+        {
+          "at": 7,
+          "text": "Every 3 seconds he lives, 2 bolts blast nearby enemies, repeating 18% of damage dealt by Rock champions as magic damage."
+        }
+      ]
+    },
+    "Slayer": {
+      "description": "Slayers gain Attack Speed and Omnivamp, which increases up to 100%, based on their missing Health.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "20% Attack Speed, 8% Omnivamp."
+        },
+        {
+          "at": 4,
+          "text": "35% Attack Speed, 10% Omnivamp."
+        },
+        {
+          "at": 6,
+          "text": "55% Attack Speed, 12% Omnivamp."
+        }
+      ]
+    },
+    "Swiftstriker": {
+      "description": "Your team gains 10% Attack Speed. Swiftstrikers gain more every 2 seconds, up to 5 times.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "5% Attack Speed per stack."
+        },
+        {
+          "at": 3,
+          "text": "8% Attack Speed per stack."
+        },
+        {
+          "at": 4,
+          "text": "15% Attack Speed per stack."
+        },
+        {
+          "at": 5,
+          "text": "22% Attack Speed per stack."
+        }
+      ]
+    },
+    "Synthwave": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "At 35% Health, gain Shield for 6 seconds equal to 50% of Healing and Shielding received this combat."
+        }
+      ]
+    },
+    "Tango": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "Twisted Fate marks the nearest ally as his Tango Partner. They ignite with passion, gaining 15% Attack Speed. Their damage Burns for 1% and Wounds for 33% for 3 seconds. Burn deals a percent of the target's max Health as true damage every second. Wound reduces healing received."
+        }
+      ]
+    },
+    "Trickshot": {
+      "description": "Trickshots' attacks and Abilities ricochet. Each ricochet deals a percentage of the previous bounce's damage.",
+      "tiers": [
+        {
+          "at": 2,
+          "text": "1 ricochet; 22% of previous damage."
+        },
+        {
+          "at": 3,
+          "text": "1 ricochet; 33% of previous damage."
+        },
+        {
+          "at": 4,
+          "text": "2 ricochets; 33% of previous damage."
+        }
+      ]
+    },
+    "True Damage": {
+      "description": "While on the A-Side, earn Bling for winning player combat. On the B-Side, earn Bling for losing. Every 4 rounds, choose to convert Bling into rewards or Keep Rising.",
+      "groups": [
+        {
+          "label": "A-Side: Win",
+          "tiers": [
+            {
+              "at": 3,
+              "text": "True Damage members deal 18% bonus true damage. Gain 2 Bling on kill + 15 if you win combat."
+            },
+            {
+              "at": 5,
+              "text": "30% true damage. 4 Bling on kill + 20 if you win combat."
+            },
+            {
+              "at": 5,
+              "label": "Prismatic 5",
+              "prismatic": true,
+              "text": "67% true damage. 10 Bling on kill + 30 if you win combat. Prismatic: KNOW MY NAME blasts from the record player. True Damage members deal 99% bonus true damage and earn double the Bling."
+            }
+          ]
+        },
+        {
+          "label": "B-Side: Lose",
+          "tiers": [
+            {
+              "at": 3,
+              "text": "After losing, gain 20 Bling + 4 per consecutive loss on the B-Side. If you win, lose 20% of your Bling."
+            },
+            {
+              "at": 5,
+              "text": "Each round after combat, heal 2 player Health and gain 2 XP."
+            },
+            {
+              "at": 5,
+              "label": "Prismatic 5",
+              "prismatic": true,
+              "text": "Each round after combat, heal 2 player Health and gain 2 XP. Prismatic: GIANTS blasts from the record player. True Damage members deal 99% bonus true damage and drop gold on kill."
+            }
+          ]
+        }
+      ]
+    },
+    "Windblessed": {
+      "tiers": [
+        {
+          "at": 1,
+          "text": "Combat start: Your strongest Janna releases a tornado that travels forward, knocking up enemies in its path for 1.25/1.75/99 seconds."
+        }
+      ]
+    }
+  },
+  "updatedAt": "2026-12-06"
+}

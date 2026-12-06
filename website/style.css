@@ -590,3 +590,25 @@ select option{background:var(--bg2); color:var(--text)}
    generic .row .body span rule ellipsises to one line, which cut unlock
    conditions mid-sentence. Unlock rows wrap to as many lines as needed. */
 .unlock-row .body span.unlock-cond{white-space:normal; overflow:visible; text-overflow:clip}
+
+/* Trait tiers (6 Dec 2026): every trait pop-up shows its description and
+   each breakpoint as a labelled row (Beach Pop 3 / 5 / 7, K/DA by total
+   star level, Prismatic rows named instead of repeating the number).
+   The Traits list shows the same breakpoint summary under each name and
+   must wrap rather than truncate the long K/DA summary. */
+.row .body span.trait-list-tiers{white-space:normal; overflow:visible; text-overflow:clip; line-height:1.35}
+.trait-description{margin-top:12px}
+.trait-unit{margin:-4px 0 8px}
+.trait-tiers{display:grid; gap:7px; margin:8px 0 12px}
+.trait-tier{display:grid; grid-template-columns:86px minmax(0,1fr); gap:10px; align-items:start; padding:9px 10px; border:1px solid var(--line); border-radius:12px; background:rgba(255,255,255,.025)}
+.trait-tier-at{display:inline-flex; align-items:center; justify-content:center; min-height:28px; padding:3px 7px; border-radius:999px; border:1px solid rgba(45,212,191,.45); background:rgba(45,212,191,.1); color:var(--teal); font-weight:800; font-size:13px; line-height:1.2; text-align:center; overflow-wrap:anywhere}
+.trait-tier.prismatic{border-color:rgba(196,181,253,.55); background:rgba(167,139,250,.09)}
+.trait-tier.prismatic .trait-tier-at{border-color:rgba(196,181,253,.65); background:rgba(167,139,250,.16); color:#c4b5fd}
+.trait-tier-text{min-width:0; color:var(--text); font-size:14px; line-height:1.45; overflow-wrap:anywhere}
+.trait-tier-group h3{margin:12px 0 4px; font-size:15px}
+.trait-note{margin:8px 0 0; line-height:1.45}
+@media (max-width:420px){
+  .trait-tier{grid-template-columns:74px minmax(0,1fr); gap:8px; padding:8px}
+  .trait-tier-at{font-size:12px; padding:3px 5px}
+  .trait-tier-text{font-size:13.5px}
+}

@@ -40,6 +40,7 @@ let D19 = null;
 let COMPS = null; /* { set, setName, livePatch, pbePatch, live: [...], pbe: [...], updatedAt, gamesTotal } */
 let PATCH_NOTES = null; /* { set, livePatch, nextPatch, pbePatch, patches: {...} } */
 let GUIDES = null;
+let TRAIT_DETAILS = null; /* { set, patch, traits: { catalogName: { description, tiers/groups, note } } } */
 let loaded = false, loadError = null;
 
 function syncActiveSetMeta() {
@@ -269,6 +270,12 @@ async function loadData() {
   try {
     GUIDES = await fetch("data/set19_guides.json").then(r => { if (!r.ok) throw new Error("guides " + r.status); return r.json(); });
   } catch (e) { GUIDES = null; }
+  /* Trait descriptions and every breakpoint tier are a static, validated
+     data file. It is only used when its set matches the live set, so a
+     future set never inherits stale Set 19 tiers. */
+  try {
+    TRAIT_DETAILS = await fetch("data/set19_trait_details.json").then(r => { if (!r.ok) throw new Error("traits " + r.status); return r.json(); });
+  } catch (e) { TRAIT_DETAILS = null; }
   syncActiveSetMeta();
 }
 
@@ -437,7 +444,7 @@ function champPopupHtml(name, contextItems, hasContextItems) {
   const itemsLabel = hasContextItems ? "Items on this board" : "Suggested items";
   const iconUrl = champIcon19(displayName);
   const traitsHtml = traits.length
-    ? traits.map(t => `<button type="button" class="item-chip" data-pop="trait:${esc(t)}">${thumbHtml(traitIcon19(t), t)}${esc(t)}</button>`).join("")
+    ? traits.map(t => `<button type="button" class="item-chip" data-pop="trait:${esc(t)}">${thumbHtml(traitIcon19(t), traitDisplayName(t))}${esc(traitDisplayName(t))}</button>`).join("")
     : `<span class="muted small">No traits in the data.</span>`;
   const itemsHtml = items.length
     ? items.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}" title="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")
@@ -547,6 +554,53 @@ function d19Traits() {
   return Array.from(s).sort();
 }
 function d19TraitCount(t) { return d19Champs().filter(c => (c.traits || []).includes(t)).length; }
+function resolveTraitName(name) {
+  const traits = d19Traits();
+  if (traits.includes(name)) return name;
+  return traits.find(t => normKey(t) === normKey(name)) || name;
+}
+function traitDetail19(name) {
+  if (!TRAIT_DETAILS || TRAIT_DETAILS.set !== LIVE_SET_NUM || !TRAIT_DETAILS.traits) return null;
+  return TRAIT_DETAILS.traits[resolveTraitName(name)] || null;
+}
+function traitDisplayName(name) {
+  const detail = traitDetail19(name);
+  return (detail && detail.displayName) || name;
+}
+function traitTierLabel(tier) { return tier.label || String(tier.at); }
+function traitBreakpointSummary(name) {
+  const detail = traitDetail19(name);
+  if (!detail) return "";
+  const tiers = detail.tiers || (detail.groups || []).flatMap(g => g.tiers || []);
+  const labels = [];
+  tiers.forEach(tier => {
+    const label = traitTierLabel(tier);
+    if (!labels.includes(label)) labels.push(label);
+  });
+  return labels.join(" / ");
+}
+function traitTierRowsHtml(tiers) {
+  return `<div class="trait-tiers">${(tiers || []).map(tier => `
+    <div class="trait-tier${tier.prismatic ? " prismatic" : ""}">
+      <span class="trait-tier-at">${esc(traitTierLabel(tier))}</span>
+      <span class="trait-tier-text">${esc(tier.text || "")}</span>
+    </div>`).join("")}</div>`;
+}
+function traitDetailsHtml(name) {
+  const detail = traitDetail19(name);
+  if (!detail) return "";
+  const groupsHtml = (detail.groups || []).map(group => `
+    <div class="trait-tier-group">
+      <h3>${esc(group.label || "")}</h3>
+      ${traitTierRowsHtml(group.tiers)}
+    </div>`).join("");
+  return `
+    ${detail.description ? `<p class="kv trait-description">${esc(detail.description)}</p>` : ""}
+    <h2>Trait tiers</h2>
+    ${detail.unit ? `<p class="muted small trait-unit">Breakpoints count ${esc(detail.unit)}.</p>` : ""}
+    ${detail.tiers ? traitTierRowsHtml(detail.tiers) : groupsHtml}
+    ${detail.note ? `<p class="muted small trait-note">${esc(detail.note)}</p>` : ""}`;
+}
 
 /* ---------- HOME (split screen: BROWSE / COMPOSITIONS) ----------
    The homepage is a logo banner plus two full-height halves. BROWSE opens
@@ -771,7 +825,7 @@ function renderChamps19(root) {
         <option value="name"${champ19UI.sort === "name" ? " selected" : ""}>Name (A–Z)</option>
       </select>
       <select class="dd-select" id="costSel" aria-label="Filter by cost">${costs.map(c => `<option value="${c}"${champ19UI.cost === c ? " selected" : ""}>${c === "all" ? "All costs" : c + "-cost"}</option>`).join("")}</select>
-      <select class="dd-select" id="traitSel" aria-label="Filter by trait"><option value="all">All traits</option>${traits.map(t => `<option ${champ19UI.trait === t ? "selected" : ""} value="${esc(t)}">${esc(t)}</option>`).join("")}</select>
+      <select class="dd-select" id="traitSel" aria-label="Filter by trait"><option value="all">All traits</option>${traits.map(t => `<option ${champ19UI.trait === t ? "selected" : ""} value="${esc(t)}">${esc(traitDisplayName(t))}</option>`).join("")}</select>
     </div>
     <div id="champList"></div>
     <p class="muted small" style="margin-top:10px">A champion's tier is the highest tier of the comps it appears in (core board). Sort by tier, cost or name.</p>
@@ -785,7 +839,7 @@ function renderChamps19(root) {
 function renderChamp19List(scope) {
   const q = champ19UI.q.trim().toLowerCase();
   let list = d19Champs().slice();
-  if (q) list = list.filter(c => c.name.toLowerCase().includes(q) || (c.traits || []).some(t => t.toLowerCase().includes(q)));
+  if (q) list = list.filter(c => c.name.toLowerCase().includes(q) || (c.traits || []).some(t => t.toLowerCase().includes(q) || traitDisplayName(t).toLowerCase().includes(q)));
   if (champ19UI.cost !== "all") list = list.filter(c => String(c.cost) === champ19UI.cost);
   if (champ19UI.trait !== "all") list = list.filter(c => (c.traits || []).includes(champ19UI.trait));
   const el = (scope || document).querySelector("#champList");
@@ -799,7 +853,7 @@ function renderChamp19List(scope) {
       <button type="button" class="unit ${COST[c.cost] || "c1"}" data-pop="champ:${esc(c.name)}">
         ${faceHtml(champIcon19(c.name), c.name)}
         <span class="nm">${esc(c.name)}</span>
-        <span class="sub2">${c.cost} cost${tier ? " · " + tier + "-tier" : ""} · ${esc((c.traits || []).join(" · "))}</span>
+        <span class="sub2">${c.cost} cost${tier ? " · " + tier + "-tier" : ""} · ${esc((c.traits || []).map(traitDisplayName).join(" · "))}</span>
       </button>`;
   };
   const gridHtml = group => `<div class="grid">${group.map(unitHtml).join("")}</div>`;
@@ -842,7 +896,7 @@ function openChamp19Sheet(name, returnTo) {
       <div class="tag-row">${costPill(c.cost)}<span class="pill gold">LIVE · ${LIVE_PATCH}</span></div></div>
     </div>
     <h2>Traits</h2>
-    <div class="tag-row">${(c.traits || []).map(t => `<button type="button" class="item-chip" data-pop="trait:${esc(t)}">${thumbHtml((D19.traitIcons || {})[t], t)}${esc(t)}</button>`).join("") || `<span class="muted">—</span>`}</div>
+    <div class="tag-row">${(c.traits || []).map(t => `<button type="button" class="item-chip" data-pop="trait:${esc(t)}">${thumbHtml((D19.traitIcons || {})[t], traitDisplayName(t))}${esc(traitDisplayName(t))}</button>`).join("") || `<span class="muted">—</span>`}</div>
     <h2>Ability — ${esc(c.abilityName || "")}</h2>
     <p class="kv">${esc(c.abilityDescription || "No ability text in the data.")}</p>${_unlockHtml}
     <h2>Suggested items</h2>
@@ -933,18 +987,26 @@ function openAug19Sheet(name, returnTo) {
     <div style="margin-top:14px">${favStarBtn("augments", a.name, "Save augment")}</div>`, returnTo);
 }
 function openTrait19Sheet(name, returnTo) {
+  name = resolveTraitName(name);
   const holders = d19Champs().filter(c => (c.traits || []).includes(name)).sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
   if (!holders.length && !d19Traits().includes(name)) return;
-  /* The catalog carries no trait description or breakpoint text (no
-     traits/traitDetails in the data — only icons and the champion->trait
-     map), so none is invented: the sheet shows the icon, the name, the
-     champion count and every unit with the trait — tap one for its sheet. */
+  const displayName = traitDisplayName(name);
+  const isCollab = name === "Collab";
+  /* Collab lands on a different set of champions each game. Sona is the
+     fixed holder in the catalog; showing the catalog's rotating snapshot
+     as permanent holders would be wrong. */
+  const rosterHolders = isCollab ? holders.filter(c => c.name === "Sona") : holders;
+  const meta = isCollab
+    ? `Rotating trait · Set ${LIVE_SET_NUM} · LIVE`
+    : `${holders.length} champion${holders.length === 1 ? "" : "s"} · Set ${LIVE_SET_NUM} · LIVE`;
   openSheet(`
-    <div class="detail-head">${thumbHtml((D19.traitIcons || {})[name], name)}
-      <div><h2 style="margin:0">${esc(name)}</h2><p class="meta">${holders.length} champions · Set ${LIVE_SET_NUM} · LIVE</p></div>
+    <div class="detail-head">${thumbHtml((D19.traitIcons || {})[name], displayName)}
+      <div><h2 style="margin:0">${esc(displayName)}</h2><p class="meta">${esc(meta)}</p></div>
     </div>
+    ${traitDetailsHtml(name)}
     <h2>Champions</h2>
-    <div class="roster">${holders.map(c => `<button type="button" class="face-btn roster-face" data-pop="champ:${esc(c.name)}" title="${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name, COST[c.cost] || "c1")}<span class="roster-name">${esc(c.name)}</span></button>`).join("")}</div>
+    <div class="roster">${rosterHolders.map(c => `<button type="button" class="face-btn roster-face" data-pop="champ:${esc(c.name)}" title="${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name, COST[c.cost] || "c1")}<span class="roster-name">${esc(c.name)}</span></button>`).join("")}</div>
+    ${isCollab ? `<p class="muted small trait-note">Sona is the fixed Collab champion; the other Collab champions change each game.</p>` : ""}
     <p class="muted small" style="margin-top:10px">Set ${LIVE_SET_NUM} · patch ${esc(LIVE_PATCH)}.</p>`, returnTo);
 }
 
@@ -1091,8 +1153,13 @@ function renderItem19List(scope) {
     L.innerHTML = `<div class="list-2col">${list.length ? list.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>${esc(a.tier || "")} · ${esc((a.bonus || "").slice(0, 70))}</span></span><span class="chev">›</span></button>`).join("") : `<div class="empty">No augments match.</div>`}</div>`;
   } else {
     let list = d19Traits();
-    if (q) list = list.filter(t => t.toLowerCase().includes(q));
-    L.innerHTML = `<div class="list-2col">${list.length ? list.map(t => `<button type="button" class="row" data-pop="trait:${esc(t)}">${thumbHtml((D19.traitIcons || {})[t], t)}<span class="body"><b>${esc(t)}</b><span>${d19TraitCount(t)} champions</span></span><span class="chev">›</span></button>`).join("") : `<div class="empty">No traits match.</div>`}</div>`;
+    if (q) list = list.filter(t => t.toLowerCase().includes(q) || traitDisplayName(t).toLowerCase().includes(q) || traitBreakpointSummary(t).toLowerCase().includes(q));
+    L.innerHTML = `<div class="list-2col">${list.length ? list.map(t => {
+      const summary = traitBreakpointSummary(t);
+      const count = t === "Collab" ? "rotating champions" : `${d19TraitCount(t)} champion${d19TraitCount(t) === 1 ? "" : "s"}`;
+      const sub = summary ? `Tiers ${summary} · ${count}` : count;
+      return `<button type="button" class="row" data-pop="trait:${esc(t)}">${thumbHtml((D19.traitIcons || {})[t], traitDisplayName(t))}<span class="body"><b>${esc(traitDisplayName(t))}</b><span class="trait-list-tiers">${esc(sub)}</span></span><span class="chev">›</span></button>`;
+    }).join("") : `<div class="empty">No traits match.</div>`}</div>`;
   }
 }
 
@@ -1263,7 +1330,7 @@ function renderCompList(scope) {
         <div class="comp-top"><b>${esc(c.title)}</b>${tierPill(c.tier)}</div>
         <div class="comp-meta">${esc(c.playstyle || "")} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")} · avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}% · win ${esc(String(c.winRate))}% · pick ${esc(String(c.pickRate))}%</div>
         <div class="comp-meta">${esc(gamesHtml(c))} · ${trendHtml(c)}</div>
-        <div class="comp-traits">${(c.traits || []).slice(0, 4).map(t => `<span class="pill">${esc(t)}</span>`).join("")}</div>
+        <div class="comp-traits">${(c.traits || []).slice(0, 4).map(t => { const name = t.replace(/^\d+\s+/, ""); const count = (t.match(/^\d+\s+/) || [""])[0]; return `<span class="pill">${esc(count + traitDisplayName(name))}</span>`; }).join("")}</div>
         <div class="roster">${(c.hex || []).slice(0, 9).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[D19.championCosts && D19.championCosts[h.unit] || h.cost] || "c1", h.items)).join("")}</div>
         <div class="comp-src">${isFav("comps", c.id) ? "★ Saved" : ""}</div>
       </a>`;
@@ -1323,7 +1390,8 @@ function renderCompDetail(id) {
         <h2>Traits</h2>
         <div class="tag-row">${(c.traits || []).map(t => {
           const name = t.replace(/^\d+\s+/, "");
-          return `<button type="button" class="item-chip" data-pop="trait:${esc(name)}">${thumbHtml(traitIcon19(name), name)}${esc(t)}</button>`;
+          const count = (t.match(/^\d+\s+/) || [""])[0];
+          return `<button type="button" class="item-chip" data-pop="trait:${esc(name)}">${thumbHtml(traitIcon19(name), traitDisplayName(name))}${esc(count + traitDisplayName(name))}</button>`;
         }).join("") || `<span class="muted">—</span>`}</div>
         ${carries.length ? `<h2>Carry</h2>${carries.map(unitRowHtml).join("")}` : ""}
         ${collapsibleHtml("Units & items", (c.hex || []).length + " units", (c.hex || []).map(unitRowHtml).join(""))}

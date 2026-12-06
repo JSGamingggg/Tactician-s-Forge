@@ -45,7 +45,7 @@ log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [build] $*" | tee -a "$LOG"; }
 fail() { log "FAIL: $*"; exit 1; }
 
 log "starting (repo=$REPO_DIR live=$LIVE_DIR)"
-for f in index.html style.css app.js auth.js firebase-config.js localize_images.py fetch_catalog.py fetch_comps.py fetch_patch_notes.py publish_catalog_ping.py validate_icons.py icon-192.png icon-512.png apple-touch-icon.png favicon.ico manifest.webmanifest sw.js data/set19_guides.json; do
+for f in index.html style.css app.js auth.js firebase-config.js localize_images.py fetch_catalog.py fetch_comps.py fetch_patch_notes.py publish_catalog_ping.py validate_icons.py icon-192.png icon-512.png apple-touch-icon.png favicon.ico manifest.webmanifest sw.js data/set19_guides.json data/set19_trait_details.json; do
   [ -s "$SRC_DIR/$f" ] || fail "site source missing/empty: $SRC_DIR/$f"
 done
 # Browse banners: regenerate the Items/Augments icon strips from the
@@ -71,6 +71,7 @@ cp "$SRC_DIR/index.html" "$SRC_DIR/style.css" "$SRC_DIR/app.js" "$SRC_DIR/auth.j
    "$SRC_DIR/manifest.webmanifest" "$SRC_DIR/sw.js" \
    "$SRC_DIR/icon-192.png" "$SRC_DIR/icon-512.png" "$SRC_DIR/apple-touch-icon.png" "$SRC_DIR/favicon.ico" "$STAGE/"
 cp "$SRC_DIR/data/set19_guides.json" "$STAGE/data/"
+cp "$SRC_DIR/data/set19_trait_details.json" "$STAGE/data/"
 
 # --- catalog auto-upgrade: detect if a newer TFT set has launched ---
 if python3 "$SRC_DIR/fetch_catalog.py" "$SRC_DIR" >>"$LOG" 2>&1; then
@@ -251,6 +252,68 @@ if os.path.exists(_vp):
     else:
         print("WARNING: catalog_version.json does not match staged comps "
               "(stale version file — next refresh run re-bumps it)")
+# --- trait tiers: every held Set 19 trait must carry its description and
+#     the exact breakpoint sequence shown in its pop-up. This is a hard
+#     gate: a missing trait or wrong tier fails the build instead of
+#     silently shipping an incomplete trait sheet.
+td = os.path.join(stage, "data", "set19_trait_details.json")
+with open(td, encoding="utf-8") as fh:
+    trait_details = json.load(fh)
+if comps.get("set") == 19:
+    assert trait_details.get("set") == 19, "trait details set != 19"
+    _held_traits = sorted({t for c in d19.get("championDetails", {}).values()
+                           for t in c.get("traits", [])})
+    _detail_traits = trait_details.get("traits", {})
+    assert sorted(_detail_traits) == _held_traits, (
+        "trait details do not exactly cover held traits: missing=%s extra=%s" % (
+            sorted(set(_held_traits) - set(_detail_traits)),
+            sorted(set(_detail_traits) - set(_held_traits))))
+    _expected_tiers = {
+        "8-Bit": ["1"], "Arcanist": ["2", "4", "6"],
+        "Beach Pop": ["3", "5", "7"], "Beat Master": ["1"],
+        "Bodyguard": ["2", "4", "6"], "Boy Band": ["1"],
+        "Choreographer": ["2", "3", "4", "5"],
+        "Classical": ["2", "4", "6"], "Collab": ["3", "5"],
+        "Composer": ["1"], "Country": ["1"], "Disco": ["1"],
+        "EDM": ["2"], "Emo": ["1"], "Encore": ["2", "4"],
+        "Freestyle": ["1"], "Frontman": ["2", "4", "6"], "Goth": ["1"],
+        "Gu Feng": ["2", "3", "4"],
+        "Heartsteel": ["1", "3", "5", "7", "Prismatic 7"],
+        "Hitmaker": ["2", "4"], "Hype Man": ["1"],
+        "Hyperpop": ["2", "3", "4", "5"], "Illbeats": ["2", "3", "4"],
+        "Indie": ["1"],
+        "Ionic Spark": ["3", "5", "7", "Prismatic 10"],
+        "Jazz": ["2", "3", "4"], "Juggernaut": ["2", "4", "6"],
+        "KDA": ["3★", "5★", "7★", "10★", "13★", "15★", "Prismatic 21★"],
+        "Manager": ["2", "3", "4"], "Mariachi": ["1"],
+        "Melodic Heart": ["1"], "One Monster Band": ["1"],
+        "Pentakill": ["3", "5", "7", "Prismatic 7"],
+        "Prodigy": ["2", "3", "4", "5"], "Producer": ["1"],
+        "R&B": ["1", "2"], "Record Mogul": ["1"],
+        "Renegade": ["2", "3", "4", "5"],
+        "Rock": ["3", "4", "5", "7"], "Slayer": ["2", "4", "6"],
+        "Swiftstriker": ["2", "3", "4", "5"], "Synthwave": ["1"],
+        "Tango": ["1"], "Trickshot": ["2", "3", "4"],
+        "True Damage": ["3", "5", "Prismatic 5", "3", "5", "Prismatic 5"],
+        "Windblessed": ["1"],
+    }
+    for _name in _held_traits:
+        _detail = _detail_traits[_name]
+        _tiers = _detail.get("tiers") or [
+            tier for group in _detail.get("groups", [])
+            for tier in group.get("tiers", [])]
+        _labels = [str(tier.get("label") or tier.get("at")) for tier in _tiers]
+        assert _labels == _expected_tiers[_name], (
+            "trait tiers wrong for %s: %s != %s" % (
+                _name, _labels, _expected_tiers[_name]))
+        assert all(isinstance(tier.get("at"), int) and tier.get("text")
+                   for tier in _tiers), "trait tier missing at/text: %s" % _name
+    for _bad in ("metatft", "tftacademy", "mobalytics", "blitz.gg",
+                 "lolchess", "tactics.tools", "op.gg", "communitydragon"):
+        assert _bad not in json.dumps(trait_details).lower(), (
+            "third-party site name in trait details: %s" % _bad)
+    print("trait tiers OK: %d traits, exact breakpoint sequences" %
+          len(_held_traits))
 # --- guides: unlocks / quests / shop odds / patch diffs -----------------
 g = os.path.join(stage, "data", "set19_guides.json")
 with open(g, encoding="utf-8") as fh:

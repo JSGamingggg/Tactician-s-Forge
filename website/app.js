@@ -586,6 +586,17 @@ function traitTierRowsHtml(tiers) {
       <span class="trait-tier-text">${esc(tier.text || "")}</span>
     </div>`).join("")}</div>`;
 }
+function collabCombinationsHtml() {
+  const detail = traitDetail19("Collab");
+  const groups = (detail && detail.combinations) || [];
+  if (!groups.length) return "";
+  return `
+    <details class="collab-groups">
+      <summary>All ${groups.length} possible Collab groups</summary>
+      <p class="muted small">One group is picked each game. Sona always has Collab too once unlocked and is not repeated in the groups.</p>
+      <ol class="collab-group-list">${groups.map(group => `<li>${esc(group.join(", "))}</li>`).join("")}</ol>
+    </details>`;
+}
 function traitDetailsHtml(name) {
   const detail = traitDetail19(name);
   if (!detail) return "";
@@ -599,7 +610,8 @@ function traitDetailsHtml(name) {
     <h2>Trait tiers</h2>
     ${detail.unit ? `<p class="muted small trait-unit">Breakpoints count ${esc(detail.unit)}.</p>` : ""}
     ${detail.tiers ? traitTierRowsHtml(detail.tiers) : groupsHtml}
-    ${detail.note ? `<p class="muted small trait-note">${esc(detail.note)}</p>` : ""}`;
+    ${detail.note ? `<p class="muted small trait-note">${esc(detail.note)}</p>` : ""}
+    ${detail.combinations ? collabCombinationsHtml() : ""}`;
 }
 
 /* ---------- HOME (split screen: BROWSE / COMPOSITIONS) ----------
@@ -1004,9 +1016,9 @@ function openTrait19Sheet(name, returnTo) {
       <div><h2 style="margin:0">${esc(displayName)}</h2><p class="meta">${esc(meta)}</p></div>
     </div>
     ${traitDetailsHtml(name)}
-    <h2>Champions</h2>
+    <h2>${isCollab ? "Always Collab" : "Champions"}</h2>
     <div class="roster">${rosterHolders.map(c => `<button type="button" class="face-btn roster-face" data-pop="champ:${esc(c.name)}" title="${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name, COST[c.cost] || "c1")}<span class="roster-name">${esc(c.name)}</span></button>`).join("")}</div>
-    ${isCollab ? `<p class="muted small trait-note">Sona is the fixed Collab champion; the other Collab champions change each game.</p>` : ""}
+    ${isCollab ? `<p class="muted small trait-note">Sona is the only champion who always has Collab. The other 5–6 come from that game's preset group above.</p>` : ""}
     <p class="muted small" style="margin-top:10px">Set ${LIVE_SET_NUM} · patch ${esc(LIVE_PATCH)}.</p>`, returnTo);
 }
 
@@ -1156,7 +1168,7 @@ function renderItem19List(scope) {
     if (q) list = list.filter(t => t.toLowerCase().includes(q) || traitDisplayName(t).toLowerCase().includes(q) || traitBreakpointSummary(t).toLowerCase().includes(q));
     L.innerHTML = `<div class="list-2col">${list.length ? list.map(t => {
       const summary = traitBreakpointSummary(t);
-      const count = t === "Collab" ? "rotating champions" : `${d19TraitCount(t)} champion${d19TraitCount(t) === 1 ? "" : "s"}`;
+      const count = t === "Collab" ? "40 rotating groups" : `${d19TraitCount(t)} champion${d19TraitCount(t) === 1 ? "" : "s"}`;
       const sub = summary ? `Tiers ${summary} · ${count}` : count;
       return `<button type="button" class="row" data-pop="trait:${esc(t)}">${thumbHtml((D19.traitIcons || {})[t], traitDisplayName(t))}<span class="body"><b>${esc(traitDisplayName(t))}</b><span class="trait-list-tiers">${esc(sub)}</span></span><span class="chev">›</span></button>`;
     }).join("") : `<div class="empty">No traits match.</div>`}</div>`;
@@ -1751,6 +1763,9 @@ function renderCollab(root) {
     <p class="kv">${esc(g.collab.text)}</p>
     <p class="kv" style="margin-top:8px">${esc(g.collab.balance191b)}</p>
     <p class="muted small" style="margin-top:10px">${esc(g.collab.checkIngame)}</p>
+    <h2>How tiers 3 and 5 work</h2>
+    <p class="kv">Each game picks one of 40 preset groups of 5–6 champions and gives that group Collab. Field 3 of them for the first tier or 5 for the second. Sona always has Collab too once unlocked.</p>
+    ${collabCombinationsHtml()}
     <h2>Collab and Sona</h2>
     <p class="kv">Sona (7-cost, Producer / Collab) is unlockable: ${esc((g.unlocks.find(u => u.name === "Sona") || {}).condition || "")} ${esc("Level " + ((g.unlocks.find(u => u.name === "Sona") || {}).level || "") + " required.")}</p>
     <div class="roster"><button type="button" class="face-btn" data-pop="champ:Sona">${faceHtml(champIcon19("Sona"), "Sona", "c7")}</button></div>

@@ -13,8 +13,10 @@
    (5 Dec 2026): comp detail split — each column scrolls on its own
    (capped column height + overflow-y), so scrolling one side never
    moves the other. tfh-v10 (6 Dec 2026): trait descriptions and every
-   breakpoint tier in trait pop-ups and the Traits list. */
-const CACHE = "tfh-v10";
+   breakpoint tier in trait pop-ups and the Traits list. tfh-v11
+   (6 Dec 2026): Collab pop-up explains the 40 rotating groups behind
+   tiers 3 and 5 and lists every group. */
+const CACHE = "tfh-v11";
 const CORE = [
   "./", "index.html", "style.css", "app.js", "auth.js",
   "manifest.webmanifest", "icon-192.png", "icon-512.png",

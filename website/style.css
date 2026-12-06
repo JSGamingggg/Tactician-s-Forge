@@ -607,6 +607,10 @@ select option{background:var(--bg2); color:var(--text)}
 .trait-tier-text{min-width:0; color:var(--text); font-size:14px; line-height:1.45; overflow-wrap:anywhere}
 .trait-tier-group h3{margin:12px 0 4px; font-size:15px}
 .trait-note{margin:8px 0 0; line-height:1.45}
+.collab-groups{margin:12px 0 4px; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:rgba(255,255,255,.025)}
+.collab-groups summary{cursor:pointer; color:var(--gold); font-weight:800}
+.collab-group-list{margin:8px 0 0; padding-left:22px; color:var(--text); font-size:13.5px; line-height:1.5}
+.collab-group-list li{margin:4px 0; overflow-wrap:anywhere}
 @media (max-width:420px){
   .trait-tier{grid-template-columns:74px minmax(0,1fr); gap:8px; padding:8px}
   .trait-tier-at{font-size:12px; padding:3px 5px}

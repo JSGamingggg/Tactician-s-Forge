@@ -312,8 +312,19 @@ if comps.get("set") == 19:
                  "lolchess", "tactics.tools", "op.gg", "communitydragon"):
         assert _bad not in json.dumps(trait_details).lower(), (
             "third-party site name in trait details: %s" % _bad)
-    print("trait tiers OK: %d traits, exact breakpoint sequences" %
-          len(_held_traits))
+    _collab_groups = _detail_traits["Collab"].get("combinations") or []
+    assert len(_collab_groups) == 40, "Collab groups != 40"
+    assert all(5 <= len(_group) <= 6 for _group in _collab_groups), (
+        "Collab group size outside 5-6")
+    def _norm_champ(_n):
+        return "".join(ch for ch in _n.lower().replace("& willump", "")
+                       if ch.isalnum())
+    _catalog_names = {_norm_champ(_n) for _n in d19.get("championDetails", {})}
+    assert all(_norm_champ(_n) in _catalog_names
+               for _group in _collab_groups for _n in _group), (
+        "Collab group champion not in catalog")
+    print("trait tiers OK: %d traits, exact breakpoint sequences, "
+          "40 Collab groups" % len(_held_traits))
 # --- guides: unlocks / quests / shop odds / patch diffs -----------------
 g = os.path.join(stage, "data", "set19_guides.json")
 with open(g, encoding="utf-8") as fh:

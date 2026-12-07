@@ -16,28 +16,44 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MilitaryTech
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MilitaryTech
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -98,17 +114,19 @@ enum class AppTab(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
+    HOME("home", R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home),
+    TIERS("tiers", R.string.nav_tiers, Icons.Filled.Apps, Icons.Outlined.Apps),
     META("meta", R.string.nav_meta, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
-    TIERS("tiers", R.string.nav_tiers, Icons.Filled.MilitaryTech, Icons.Outlined.MilitaryTech),
     PATCHES("patches", R.string.nav_patches, Icons.AutoMirrored.Filled.Article, Icons.AutoMirrored.Outlined.Article),
     ABOUT("about", R.string.nav_about, Icons.Filled.Info, Icons.Outlined.Info);
 
     companion object {
         fun fromKey(key: String?): AppTab = when (key?.lowercase()) {
-            "tiers" -> TIERS
+            "tiers", "browse" -> TIERS
+            "meta", "comps" -> META
             "patches" -> PATCHES
             "about", "alerts" -> ABOUT
-            else -> META
+            else -> HOME
         }
     }
 }
@@ -291,6 +309,7 @@ private fun MainWorkspace(
     // on each visit: bumping this counter gives non-Meta tabs a fresh
     // saveable-state key, so their scroll state resets.
     var tabVisitCount by remember { mutableStateOf(0) }
+    var favouritesSignal by remember { mutableStateOf(0) }
     LaunchedEffect(currentTab) { tabVisitCount++ }
 
     LaunchedEffect(currentTab) {
@@ -383,6 +402,17 @@ private fun MainWorkspace(
                 bottomBar = {
                     if (!useNavRail) {
                         Column(modifier = Modifier.fillMaxWidth()) {
+                            BottomActionBar(
+                                isOverlayRunning = isOverlayRunning,
+                                onSearch = { currentTab = AppTab.META },
+                                onDiscord = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://discord.gg/umsXNkMbSe")))
+                                    }
+                                },
+                                onFavourites = { favouritesSignal++; currentTab = AppTab.META },
+                                onToggleOverlay = toggleOverlayAction
+                            )
                             HorizontalDivider(
                                 thickness = 1.dp,
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
@@ -519,6 +549,16 @@ private fun MainWorkspace(
                         ) { tab ->
                             tabStateHolder.SaveableStateProvider(if (tab == AppTab.META) tab.key else tab.key + "-" + tabVisitCount) {
                                 when (tab) {
+                                     AppTab.HOME -> HomeScreen(
+                                        compCount = metaComps.size,
+                                        championCount = championTiers.size,
+                                        itemCount = itemTiers.size,
+                                        augmentCount = augmentTiers.size,
+                                        onBrowse = { currentTab = AppTab.TIERS },
+                                        onComps = { currentTab = AppTab.META },
+                                        onPatches = { currentTab = AppTab.PATCHES },
+                                        modifier = contentModifier
+                                    )
                                      AppTab.META -> MetaSnapshotsScreen(
                                         environment = environment,
                                         onSelectEnvironment = mainViewModel::setEnvironment,
@@ -544,6 +584,7 @@ private fun MainWorkspace(
                                         copiedCompId = copiedCompId,
                                         onCopyCompCode = mainViewModel::copyCompTeamCode,
                                         patches = patchFeed,
+                                        favouritesSignal = favouritesSignal,
                                         champions = championTiers,
                                         items = itemTiers,
                                         modifier = contentModifier
@@ -635,3 +676,83 @@ private fun MainWorkspace(
          )
      }
  }
+
+
+@Composable
+private fun BottomActionBar(
+    isOverlayRunning: Boolean,
+    onSearch: () -> Unit,
+    onDiscord: () -> Unit,
+    onFavourites: () -> Unit,
+    onToggleOverlay: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        FilledTonalButton(onClick = onSearch, modifier = Modifier.padding(end = 8.dp)) {
+            Icon(Icons.Filled.Search, contentDescription = "Search", modifier = Modifier.height(18.dp))
+            Text(" Search")
+        }
+        FilledTonalButton(onClick = onDiscord, modifier = Modifier.padding(end = 8.dp)) {
+            Icon(Icons.Filled.Forum, contentDescription = "Discord", modifier = Modifier.height(18.dp))
+            Text(" Discord")
+        }
+        FilledTonalButton(onClick = onFavourites, modifier = Modifier.padding(end = 8.dp)) {
+            Icon(Icons.Filled.Star, contentDescription = "Favourites", modifier = Modifier.height(18.dp))
+            Text(" Favourites")
+        }
+        FilledTonalButton(onClick = onToggleOverlay) {
+            Icon(Icons.Filled.Layers, contentDescription = "Overlay", modifier = Modifier.height(18.dp))
+            Text(if (isOverlayRunning) " Overlay on" else " Overlay")
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    compCount: Int,
+    championCount: Int,
+    itemCount: Int,
+    augmentCount: Int,
+    onBrowse: () -> Unit,
+    onComps: () -> Unit,
+    onPatches: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text("Tactician's Forge", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "Unofficial companion for Teamfight Tactics · Set 19: Prismatic Tour",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        HomeCard("BROWSE", "Champions · Items · Augments", "$championCount champions · $itemCount items · $augmentCount augments", Modifier.weight(1f), onBrowse)
+        HomeCard("COMPOSITIONS", "Meta comps with tiers, hex boards and level guides", "$compCount comps", Modifier.weight(1f), onComps)
+        HomeCard("PATCHES", "Patch notes and balance updates", "", Modifier.weight(0.6f), onPatches)
+    }
+}
+
+@Composable
+private fun HomeCard(title: String, subtitle: String, detail: String, modifier: Modifier, onClick: () -> Unit) {
+    Card(
+        modifier = modifier.fillMaxWidth().clickable { onClick() },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(20.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (detail.isNotBlank()) Text(detail, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+        }
+    }
+}

@@ -49,7 +49,9 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.StarOutline
@@ -177,6 +179,7 @@ fun MetaSnapshotsScreen(
     patches: List<PatchUpdateRecord> = emptyList(),
     champions: List<ChampionTierEntry> = emptyList(),
     items: List<ItemTierEntry> = emptyList(),
+    favouritesSignal: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -189,6 +192,7 @@ fun MetaSnapshotsScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf("ALL") }
     var showFavoritesOnly by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(favouritesSignal) { if (favouritesSignal > 0) showFavoritesOnly = true }
     var inspectedComp by remember { mutableStateOf<MetaComp?>(null) }
     var inspectedChampion by remember { mutableStateOf<Pair<String, Int?>?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -285,6 +289,12 @@ fun MetaSnapshotsScreen(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         val hextechTop = LocalHextechColors.current
+                        IconButton(onClick = onRefreshSync, enabled = !isRefreshing, modifier = Modifier.testTag("check_for_comp_updates_button")) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Check for comp updates")
+                        }
+                        IconButton(onClick = onCheckAppUpdates, enabled = !isCheckingAppUpdate, modifier = Modifier.testTag("check_for_app_updates_button")) {
+                            Icon(Icons.Default.SystemUpdate, contentDescription = "Check for app updates")
+                        }
                         FilledTonalButton(
                             onClick = { showCreateDialog = true },
                             shape = RoundedCornerShape(12.dp),
@@ -394,16 +404,6 @@ fun MetaSnapshotsScreen(
                                 }
                             }
                         }
-                    }
-
-                    // Check for Comp & App Updates Actions
-                    item {
-                        SplitCheckForUpdatesRow(
-                            isRefreshingComps = isRefreshing,
-                            isCheckingAppUpdate = isCheckingAppUpdate,
-                            onCheckCompUpdates = onRefreshSync,
-                            onCheckAppUpdates = onCheckAppUpdates
-                        )
                     }
 
                     // LIVE vs PBE Switcher

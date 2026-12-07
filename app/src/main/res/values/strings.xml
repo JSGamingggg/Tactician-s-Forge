@@ -1,8 +1,9 @@
 <resources>
     <string name="app_name">Tactician\'s Forge</string>
     <string name="app_tagline">Unofficial Auto-Battler Meta &amp; Board Companion</string>
-    <string name="nav_meta">Meta</string>
-    <string name="nav_tiers">Tiers</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_meta">Comps</string>
+    <string name="nav_tiers">Browse</string>
     <string name="nav_patches">Patches</string>
     <string name="nav_about">About</string>
     <string name="env_live">LIVE</string>

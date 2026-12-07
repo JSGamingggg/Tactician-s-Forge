@@ -440,11 +440,38 @@ fun resolveCompLevelGuideStages(
             .lowercase(Locale.US)
             .replace(Regex("[^a-z0-9]"), "")
 
+    // Earliest level an unlockable champion may be fielded in a level
+    // guide (mirrors the website): explicit level requirements plus the
+    // earliest stage condition-only unlocks can realistically be met.
+    // Smeech needs level 9, Sona level 10 — never show them earlier.
+    val unlockEarliestLevel = mapOf(
+        "kobuko" to 4, "ashe" to 4, "samira" to 4, "seraphine" to 4,
+        "evelynn" to 4, "lulu" to 5, "tristana" to 5, "tibbers" to 5,
+        "alistar" to 7, "alune" to 7, "jinx" to 7, "kayle" to 7,
+        "vayne" to 7, "yasuo" to 7, "zac" to 7, "pyke" to 7,
+        "thresh" to 7, "taliyah" to 7, "akalikda" to 8,
+        "akalitruedamage" to 8, "aphelios" to 8, "gwen" to 8,
+        "janna" to 8, "leesin" to 8, "mordekaiser" to 8, "teemo" to 8,
+        "wukong" to 8, "vladimir" to 8, "rakan" to 8,
+        "baronnashor" to 9, "smeech" to 9, "sona" to 10
+    )
+    fun unlockLevel(unitName: String): Int =
+        unlockEarliestLevel[normUnitKey(unitName)] ?: 1
+    fun stageMaxLevel(label: String): Int {
+        if (label.contains("+") || label.contains("Late", true) ||
+            label.contains("Cap", true)) return 10
+        val nums = Regex("""Level\s*(\d+)(?:\s*[\u2013-]\s*(\d+))?""")
+            .find(label) ?: return 10
+        return nums.groupValues[2].toIntOrNull()
+            ?: nums.groupValues[1].toIntOrNull() ?: 10
+    }
+
     if (comp.levelGuideStages.isNotEmpty()) {
         val cleaned = comp.levelGuideStages.map { stage ->
             stage.copy(
                 units = stage.units
                     .filterNot { TftAssetIconResolver.isKnownNonChampionAsset(it, comp.environment) }
+                    .filter { unlockLevel(it) <= stageMaxLevel(stage.levelLabel) }
                     .distinctBy { normUnitKey(it) }
             )
         }
@@ -546,7 +573,8 @@ fun resolveCompLevelGuideStages(
         targetSize: Int,
         preferCarryTrait: Boolean,
         preferMidCost: Boolean = false,
-        excludeKeys: Set<String> = emptySet()
+        excludeKeys: Set<String> = emptySet(),
+        maxUnlockLevel: Int = 10
     ): List<String> {
         val result = initial.distinctBy(::normUnitKey).toMutableList()
         if (result.size >= targetSize || catalogPool.isEmpty()) return result
@@ -565,7 +593,8 @@ fun resolveCompLevelGuideStages(
                 .asSequence()
                 .filter { c ->
                     val ck = normUnitKey(c.name)
-                    c.cost in 1..maxCost && ck.isNotEmpty() && ck !in currentKeys && ck !in excludeKeys
+                    c.cost in 1..maxCost && ck.isNotEmpty() && ck !in currentKeys && ck !in excludeKeys &&
+                        unlockLevel(c.name) <= maxUnlockLevel
                 }
                 .maxWithOrNull(
                     compareBy<TftAssetIconResolver.CatalogChampionInfo> { c ->
@@ -605,7 +634,7 @@ fun resolveCompLevelGuideStages(
         if (carryCost <= 2) {
             compLowUnits.firstOrNull { normUnitKey(it) == carryKey }?.let { add(it) }
         }
-        compLowUnits.forEach { u ->
+        compLowUnits.filter { unlockLevel(it) <= 5 }.forEach { u ->
             if (size < earlyCoreCap && none { normUnitKey(it) == normUnitKey(u) }) {
                 add(u)
             }
@@ -618,7 +647,8 @@ fun resolveCompLevelGuideStages(
             targetSize = earlyTarget,
             preferCarryTrait = carryCost >= 3,
             preferMidCost = false,
-            excludeKeys = compHighKeys
+            excludeKeys = compHighKeys,
+            maxUnlockLevel = 5
         )
     } else {
         // Fallback when no set catalog is loaded (e.g. isolated unit test with synthetic names)
@@ -667,27 +697,28 @@ fun resolveCompLevelGuideStages(
 
     // Carry enters in Mid for 1-2g Slow Roll and 3g Reroll; for Fast 8 / Fast 9 keep the item holder until transition
     if (isSlowRollLow || isThreeCostReroll) {
-        sortedByCost.filter { it.cost <= 3 }.forEach { addUniqueToMid(it.unitName) }
+        sortedByCost.filter { it.cost <= 3 && unlockLevel(it.unitName) <= 7 }
+            .forEach { addUniqueToMid(it.unitName) }
     } else if (isFast9) {
         // Keep early item holder + comp 1-3g units + at most 1-2 comp 4-cost stabilizers (never 5-costs!)
         earlyItemHolder?.let { addUniqueToMid(it) }
-        compLowUnits.forEach { addUniqueToMid(it) }
-        compThreeUnits.forEach { addUniqueToMid(it) }
+        compLowUnits.filter { unlockLevel(it) <= 7 }.forEach { addUniqueToMid(it) }
+        compThreeUnits.filter { unlockLevel(it) <= 7 }.forEach { addUniqueToMid(it) }
         // Keep one additional trait-linked early opener if we have few comp low-cost units
         earlyUnits.take(2).forEach { addUniqueToMid(it) }
         compFourUnits
-            .filter { normUnitKey(it) != carryKey }
+            .filter { normUnitKey(it) != carryKey && unlockLevel(it) <= 7 }
             .take(if (midSeed.size <= 4) 2 else 1)
             .forEach { addUniqueToMid(it) }
     } else {
         // Fast 8 / Standard: keep item holder + comp 1-3g core + at most 1 non-carry 4g frontline
         earlyItemHolder?.let { addUniqueToMid(it) }
-        compLowUnits.forEach { addUniqueToMid(it) }
-        compThreeUnits.forEach { addUniqueToMid(it) }
+        compLowUnits.filter { unlockLevel(it) <= 7 }.forEach { addUniqueToMid(it) }
+        compThreeUnits.filter { unlockLevel(it) <= 7 }.forEach { addUniqueToMid(it) }
         earlyUnits.take(2).forEach { addUniqueToMid(it) }
         if (midSeed.size < midTarget) {
             compFourUnits
-                .firstOrNull { normUnitKey(it) != carryKey }
+                .firstOrNull { normUnitKey(it) != carryKey && unlockLevel(it) <= 7 }
                 ?.let { addUniqueToMid(it) }
         }
     }
@@ -702,7 +733,8 @@ fun resolveCompLevelGuideStages(
             targetSize = midTarget,
             preferCarryTrait = carryCost >= 4,
             preferMidCost = true,
-            excludeKeys = compHighKeys
+            excludeKeys = compHighKeys,
+            maxUnlockLevel = 7
         )
     } else {
         // Synthetic fallback without loaded set catalog
@@ -722,7 +754,8 @@ fun resolveCompLevelGuideStages(
     if (midKeys == earlyKeys) {
         val extraFromComp = lateUnits.firstOrNull {
             val k = normUnitKey(it)
-            k !in earlyKeys && (lateUnits.size <= earlyUnits.size + 1 || (earlyKeys + k) != lateKeys)
+            k !in earlyKeys && unlockLevel(it) <= 7 &&
+                (lateUnits.size <= earlyUnits.size + 1 || (earlyKeys + k) != lateKeys)
         }
         val extraFromCatalog = if (extraFromComp == null && catalogPool.isNotEmpty()) {
             pickSynergyBridges(
@@ -731,7 +764,8 @@ fun resolveCompLevelGuideStages(
                 targetSize = midUnits.size + 1,
                 preferCarryTrait = true,
                 preferMidCost = true,
-                excludeKeys = lateKeys
+                excludeKeys = lateKeys,
+                maxUnlockLevel = 7
             ).firstOrNull { normUnitKey(it) !in earlyKeys }
         } else {
             null
@@ -753,16 +787,19 @@ fun resolveCompLevelGuideStages(
             targetSize = withoutCap.size + 1,
             preferCarryTrait = true,
             preferMidCost = true,
-            excludeKeys = lateKeys
+            excludeKeys = lateKeys,
+            maxUnlockLevel = 7
         )
         if (bridge.map(::normUnitKey).toSet() != earlyUnits.map(::normUnitKey).toSet()) {
             midUnits = bridge
         }
     }
 
-    earlyUnits = earlyUnits.distinctBy(::normUnitKey)
+    earlyUnits = earlyUnits.filter { unlockLevel(it) <= 5 }
+        .distinctBy(::normUnitKey)
         .sortedWith(compareBy<String> { costForUnit(it) }.thenBy { it })
-    midUnits = midUnits.distinctBy(::normUnitKey)
+    midUnits = midUnits.filter { unlockLevel(it) <= 7 }
+        .distinctBy(::normUnitKey)
         .sortedWith(compareBy<String> { costForUnit(it) }.thenBy { it })
     val finalUnits = lateUnits.distinctBy(::normUnitKey)
         .sortedWith(compareBy<String> { costForUnit(it) }.thenBy { it })

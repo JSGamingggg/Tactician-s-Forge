@@ -425,6 +425,27 @@ def rewrite_tip(tip):
 
 
 
+# Earliest level an unlockable champion may be fielded in a level guide.
+# Explicit level requirements come from the unlocks data; condition-only
+# unlocks use the earliest stage their condition can realistically be met
+# (stage-1 PvE unlocks early, stacking/long conditions at 8+). Smeech
+# needs level 9 + 9 traits, Sona level 10 — never show them earlier.
+UNLOCK_EARLIEST_LEVEL = {
+    "Kobuko": 4, "Ashe": 4, "Samira": 4, "Seraphine": 4, "Evelynn": 4,
+    "Lulu": 5, "Tristana": 5, "Tibbers": 5,
+    "Alistar": 7, "Alune": 7, "Jinx": 7, "Kayle": 7, "Vayne": 7,
+    "Yasuo": 7, "Zac": 7, "Pyke": 7, "Thresh": 7, "Taliyah": 7,
+    "Akali KDA": 8, "Akali True Damage": 8, "Aphelios": 8, "Gwen": 8,
+    "Janna": 8, "Lee Sin": 8, "Mordekaiser": 8, "Teemo": 8,
+    "Wukong": 8, "Vladimir": 8, "Rakan": 8,
+    "Baron Nashor": 9, "Smeech": 9, "Sona": 10,
+}
+
+
+def unlock_level(name):
+    return UNLOCK_EARLIEST_LEVEL.get(name, 1)
+
+
 GENERIC_STAGE_TIP = re.compile(
     r"follow this comp|cheapest units and play for economy|"
     r"add the mid-cost units|complete the final board and opt", re.I)
@@ -463,9 +484,11 @@ def build_level_guide(playstyle, carry_name, hexes, early, traits,
     secondary = next((h for h in holders if h["unit"] != tank["unit"]), None)
     three = [h for h in hexes if (h.get("stars") or 2) >= 3]
     fives = [h for h in hexes if (h.get("cost") or 0) >= 5]
-    early = [u for u in (early or []) if u.get("unit")]
+    early = [u for u in (early or []) if u.get("unit")
+             and unlock_level(u["unit"]) <= 5]
     opener = names([u["unit"] for u in early]
-                   or [h["unit"] for h in by_cost[:4]])[:5]
+                   or [h["unit"] for h in by_cost
+                       if unlock_level(h["unit"]) <= 5][:4])[:5]
     holder = next((u["unit"] for u in early if u.get("items")), None) \
         or (opener[0] if opener else carry["unit"])
     carry_items = list(carry.get("items") or [])[:3]
@@ -488,16 +511,25 @@ def build_level_guide(playstyle, carry_name, hexes, early, traits,
     elif len(fives) >= 3:
         kind, roll_level = "fast9", 9
     targets = [h["unit"] for h in three] or [carry["unit"], tank["unit"]]
+    mid_max = roll_level if kind == "reroll" else 7
     mid_units = names([h["unit"] for h in by_cost
-                       if (h.get("cost") or 3) <= 3])[:6]
+                       if (h.get("cost") or 3) <= 3
+                       and unlock_level(h["unit"]) <= mid_max])[:6]
     final_names = names([h["unit"] for h in hexes])
     existing = [t.strip() for t in existing_tips
                 if t and t.strip() and not GENERIC_STAGE_TIP.search(t)]
 
     def with_note(text, i):
-        if i < len(existing) and existing[i][:40] not in text:
-            return text + " " + existing[i]
-        return text
+        if i >= len(existing):
+            return text
+        note = existing[i]
+        if note[:40] in text:
+            return text
+        tw = set(re.findall(r"[a-z0-9]+", text.lower()))
+        nw = set(re.findall(r"[a-z0-9]+", note.lower()))
+        if nw and len(tw & nw) / len(nw) > 0.45:
+            return text  # same advice already generated; do not repeat it
+        return text + " " + note
 
     if kind == "reroll":
         early_tip = (
@@ -531,28 +563,47 @@ def build_level_guide(playstyle, carry_name, hexes, early, traits,
             "4-5, cut losses — level for %s instead of rolling into "
             "fourth place." % (
                 join(targets),
-                join([n for n in final_names if n not in targets][:4]),
-                join([h["unit"] for h in fives])
+                join([n for n in final_names if n not in targets and unlock_level(n) <= 8][:4]),
+                join([h["unit"] for h in fives if unlock_level(h["unit"]) <= 8])
                 or "the strongest units you can two-star"))
     else:
+        benchable = names([n for n in (carry["unit"], tank["unit"])
+                           if unlock_level(n) <= 5])
+        locked_late = names([n for n in (carry["unit"], tank["unit"])
+                             if unlock_level(n) > 5])
+        bench_line = (
+            ("bench %s copies as they appear" % join(benchable))
+            if benchable else "hold pairs of your opener")
+        if locked_late:
+            bench_line += ("; %s only unlock%s at level %s, so save gold "
+                           "and components for then" % (
+                               join(locked_late),
+                               "s" if len(locked_late) == 1 else "",
+                               join([str(unlock_level(n))
+                                     for n in locked_late])))
         early_tip = (
             "Level to 4 on 2-1 and field %s%s. Complete %s on %s straight "
-            "away rather than holding components, and bench %s and %s "
-            "copies as they appear. Level to 5 on 2-5 only on a win "
-            "streak or with pairs to play; otherwise keep 50 gold "
-            "building." % (
+            "away rather than holding components, and %s. Level to 5 on "
+            "2-5 only on a win streak or with pairs to play; otherwise "
+            "keep 50 gold building." % (
                 join(opener),
                 (", working towards " + top_traits) if top_traits else "",
                 carry_items[0] if carry_items else "your first carry item",
-                holder, carry["unit"], tank["unit"]))
+                holder, bench_line))
+        tank_line = (
+            "Move items onto %s (%s) as the front line firms up" % (
+                tank["unit"], join(tank_items) or "tank items")
+            if unlock_level(tank["unit"]) <= 7 else
+            "Keep tank items on %s for now — %s only unlocks at level %d, "
+            "so move them across then" % (
+                holder, tank["unit"], unlock_level(tank["unit"])))
         mid_tip = (
             "Level to 6 on 3-2 and 7 on 3-5, adding %s. Roll at 7 only "
             "if your HP is dropping fast or you are one copy from "
             "two-star %s; the goal is reaching level 8 with 30+ gold. "
-            "Move items onto %s (%s) as the front line firms up, and "
-            "keep %s's third item slot open for %s." % (
-                join(mid_units[:5]), carry["unit"], tank["unit"],
-                join(tank_items) or "tank items", carry["unit"],
+            "%s, and keep %s's third item slot open for %s." % (
+                join(mid_units[:5]), carry["unit"], tank_line,
+                carry["unit"],
                 carry_items[2] if len(carry_items) > 2
                 else "the last component piece"))
         if kind == "fast9":
@@ -580,6 +631,15 @@ def build_level_guide(playstyle, carry_name, hexes, early, traits,
                     (" and " + secondary["unit"]) if secondary else "",
                     join(carry_items), carry["unit"], carry["unit"],
                     secondary["unit"] if secondary else tank["unit"]))
+    spike_max = 9 if kind == "fast9" else 8
+    if kind != "reroll" and unlock_level(carry["unit"]) > spike_max:
+        spike_tip = (
+            "Stabilise at level %d with %s and the strongest upgraded "
+            "units you can field. %s only unlocks at level %d, so do not "
+            "roll for %s before then — protect HP and economy until "
+            "that level, then complete the board." % (
+                spike_max, tank["unit"], carry["unit"],
+                unlock_level(carry["unit"]), carry["unit"]))
     late_tip = (
         "Cap the board as shown: %s%s. %s front and centre, %s back row "
         "on the side away from the enemy carry%s. Level to %s only after "
@@ -596,6 +656,12 @@ def build_level_guide(playstyle, carry_name, hexes, early, traits,
                                  if h["unit"] != carry["unit"]]))
             if [h for h in fives if h["unit"] != carry["unit"]] else "",
             secondary["unit"] if secondary else tank["unit"]))
+    late_unlocks = [n for n in final_names if unlock_level(n) >= 9]
+    if late_unlocks:
+        late_tip += " " + " ".join(
+            "%s only joins at level %d once unlocked — do not plan "
+            "around %s before then." % (n, unlock_level(n), n)
+            for n in late_unlocks)
     return [
         {"label": "Level 4–5 • Early", "timing": "Stage 2-1 → 2-6",
          "units": opener, "tip": with_note(early_tip, 0)},
@@ -607,9 +673,10 @@ def build_level_guide(playstyle, carry_name, hexes, early, traits,
          else "Level 8–9 • Roll-down" if kind == "fast9"
          else "Level 8 • Roll-down",
          "timing": "Stage 4-1+" if kind == "reroll" else "Stage 4-1 → 5-1",
-         "units": names([carry["unit"], tank["unit"],
+         "units": names([n for n in [carry["unit"], tank["unit"],
                          secondary["unit"] if secondary else None]
-                        + [h["unit"] for h in fives]),
+                        + [h["unit"] for h in fives]
+                        if unlock_level(n) <= (9 if kind == "fast9" else 8)]),
          "tip": spike_tip},
         {"label": "Late game • Cap", "timing": "Stage 5-1+",
          "units": final_names, "tip": with_note(late_tip, 2)},
@@ -730,7 +797,8 @@ def build_guide_comp(cat, guide):
         "traits": derive_traits(cat, [u["unit"] for u in final]),
         "coreUnits": list(dict.fromkeys(u["unit"] for u in final)),
         "hex": hexes,
-        "early": [{"unit": u["unit"], "items": u["items"], "stars": u["stars"]} for u in early],
+        "early": [{"unit": u["unit"], "items": u["items"], "stars": u["stars"]}
+                  for u in early if unlock_level(u["unit"]) <= 5],
         "levelUps": [cat.champ(u.get("apiName", "")) for u in guide.get("levelUpUnits") or []
                      if cat.champ(u.get("apiName", ""))],
         "tips": [x for x in ({"stage": str(t.get("stage", "")),
@@ -910,7 +978,8 @@ def cluster_comp(cat, cid, obj, stats, env):
             playstyle = "Fast 8"
     # level guide generated from this comp's own board, by playstyle
     by_cost = sorted(hexes, key=lambda h: (h["cost"], -h["stars"], h["unit"]))
-    early_u = [h["unit"] for h in by_cost[:4]]
+    early_u = [h["unit"] for h in by_cost
+               if unlock_level(h["unit"]) <= 5][:4]
     stages = build_level_guide(
         playstyle, carry, hexes,
         [{"unit": u, "items": []} for u in early_u],

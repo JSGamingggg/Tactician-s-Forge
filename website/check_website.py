@@ -182,6 +182,38 @@ def main(argv):
                 errors.append("%s claims all %s unlocks, data has %d"
                               % (rel, m.group(1), len(unlocks)))
 
+
+    # --- level guides: unlockable champions never before their unlock ---
+    UNLOCK_EARLIEST = {
+        "Kobuko": 4, "Ashe": 4, "Samira": 4, "Seraphine": 4, "Evelynn": 4,
+        "Lulu": 5, "Tristana": 5, "Tibbers": 5,
+        "Alistar": 7, "Alune": 7, "Jinx": 7, "Kayle": 7, "Vayne": 7,
+        "Yasuo": 7, "Zac": 7, "Pyke": 7, "Thresh": 7, "Taliyah": 7,
+        "Akali KDA": 8, "Akali True Damage": 8, "Aphelios": 8, "Gwen": 8,
+        "Janna": 8, "Lee Sin": 8, "Mordekaiser": 8, "Teemo": 8,
+        "Wukong": 8, "Vladimir": 8, "Rakan": 8,
+        "Baron Nashor": 9, "Smeech": 9, "Sona": 10,
+    }
+    def stage_max(label):
+        if "+" in label or "Late" in label or "Cap" in label:
+            return 10
+        m = re.search(r"Level\s*(\d+)(?:\s*[\u2013-]\s*(\d+))?", label)
+        return int(m.group(2) or m.group(1)) if m else 10
+    for env in ("live", "pbe"):
+        for c in comps.get(env) or []:
+            for u in c.get("early") or []:
+                if UNLOCK_EARLIEST.get(u.get("unit"), 1) > 5:
+                    errors.append("early board unlock too early: %s %s"
+                                  % (c.get("title"), u.get("unit")))
+            for st in c.get("levelGuide") or []:
+                mx = stage_max(st.get("label") or "")
+                for u in st.get("units") or []:
+                    if UNLOCK_EARLIEST.get(u, 1) > mx:
+                        errors.append(
+                            "level guide unlock too early: %s %s %s (lvl %d)"
+                            % (c.get("title"), st.get("label"), u,
+                               UNLOCK_EARLIEST[u]))
+
     # --- service worker version: derived, never hand-bumped -------------
     sw = served["sw.js"]
     if "__BUILD_HASH__" in sw:

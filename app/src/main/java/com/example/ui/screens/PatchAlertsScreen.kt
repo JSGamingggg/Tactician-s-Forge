@@ -478,6 +478,29 @@ fun AboutScreen(
                 }
             }
 
+            // What Tactician's Forge is + features
+            item {
+                HextechPanelCard {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "An unofficial companion for Teamfight Tactics",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Meta comps with tiers and hex boards, a team builder, a comp finder, and a full champion, item, augment and trait reference — plus patch notes, guides and calculators. No accounts, no ads and no tracking: favourites and settings stay on this device.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
             // Discord community (opens in browser; separate service)
             item {
                 HextechPanelCard(
@@ -647,6 +670,23 @@ fun AboutScreen(
                             Text("Privacy policy online", fontWeight = FontWeight.SemiBold)
                         }
                         OutlinedButton(
+                            onClick = {
+                                val intent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://js-tft.co.uk/#/terms")
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching { context.startActivity(intent) }
+                                    .onFailure { onShowMessage("Unable to open terms in browser.") }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("open_terms_url_button")
+                        ) {
+                            Text("Terms online", fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
                             onClick = { showClearLocalDialog = true },
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
@@ -711,6 +751,12 @@ fun AboutScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         MadeByAttributionBadge()
+                        Text(
+                            text = "© 2026 Tactician's Forge. All rights reserved. The Tactician's Forge name, logo, original text, design and code may not be copied, redistributed or reused without written permission. Teamfight Tactics artwork, names and other Riot material belong to Riot Games, Inc.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
                         Text(
                             text = stringResource(R.string.auto_sync_cadence_summary),
                             style = MaterialTheme.typography.labelSmall,

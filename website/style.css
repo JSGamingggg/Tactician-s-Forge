@@ -688,3 +688,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .home-tool{padding:7px 10px}
   .home-tool span{display:none}
 }
+
+/* About page */
+.about-hero{display:flex; gap:16px; align-items:flex-start}
+.about-logo{width:96px; height:96px; border-radius:22px; flex:none; object-fit:cover; border:1px solid var(--line)}
+.about-hero-text{min-width:0; flex:1}
+.about-hero h1{font-size:24px; margin:0 0 6px}
+.about-tagline{color:var(--muted); font-size:14.5px}
+.about-chips{display:flex; flex-wrap:wrap; gap:6px; margin:12px 0 4px}
+.about-actions{max-width:520px}
+.btn.discord-cta{background:#5865F2; color:#fff}
+.about-grid{display:grid; grid-template-columns:1fr; gap:10px}
+.about-grid .card{margin-bottom:0}
+@media (min-width:700px){.about-grid{grid-template-columns:1fr 1fr}}
+@media (max-width:520px){.about-hero{flex-direction:column; align-items:center; text-align:center}.about-chips{justify-content:center}.about-actions{margin-left:auto; margin-right:auto}}

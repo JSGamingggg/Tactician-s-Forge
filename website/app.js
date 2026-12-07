@@ -1669,27 +1669,48 @@ function renderFavs() {
   });
 }
 function renderAbout() {
+  const feature = (title, text) => `<div class="card about-feature"><h3>${title}</h3><p class="meta">${text}</p></div>`;
   $("#view").innerHTML = `
-  <section>
+  <section class="about-page">
     <p><a href="#/">← Home</a></p>
-    <h1>About</h1>
+    <div class="card about-hero">
+      <img class="about-logo" src="icon-512.png" alt="Tactician's Forge logo" width="96" height="96">
+      <div class="about-hero-text">
+        <h1>About Tactician's Forge</h1>
+        <p class="about-tagline">An unofficial companion for Teamfight Tactics — meta comps, team builder, comp finder and a full champion, item, augment and trait reference, on web and Android.</p>
+        <div class="about-chips">
+          <span class="pill gold">Web v2</span>
+          <span class="pill">Set ${LIVE_SET_NUM} LIVE · patch ${esc(livePatchLabel())}</span>
+          <span class="pill">PBE · patch ${esc(pbePatchLabel())}</span>
+          <span class="pill">No accounts · No ads · No tracking</span>
+        </div>
+        ${DISCORD_INVITE_URL ? `<div class="btn-row about-actions"><a class="btn discord-cta" href="${esc(DISCORD_INVITE_URL)}" target="_blank" rel="noopener noreferrer">Join the Discord</a><a class="btn ghost" href="#/comps">Browse comps</a></div>
+        <p class="meta">Questions, feedback, bug reports and live updates happen on Discord, a separate service handled under Discord's own terms and privacy policy — not by this site.</p>` : ""}
+      </div>
+    </div>
+
+    <h2 class="teal">What you can do here</h2>
+    <div class="about-grid">
+      ${feature("Meta comps", "LIVE and PBE compositions with tiers, hex boards, early and final boards, level guides, augments, carousel picks and tips.")}
+      ${feature("Team builder", "Build a board from the full roster, star units, equip items and watch traits and breakpoints update live. Save, share and use Team Planner codes.")}
+      ${feature("Comp finder", "Enter the units, items, augments and traits you have and get ranked comps that fit, with the reasons shown.")}
+      ${feature("Full reference", "Searchable champions, items, augments and traits with detail sheets, filters and trait tiers — plus guides, calculators and augment odds.")}
+      ${feature("Patch notes", "Current and upcoming patch cards linking to the official notes, updated as new patches and sets arrive.")}
+      ${feature("Favourites, on your device", "Star comps, champions, items and augments. Everything you save stays in your browser or on your device — there are no accounts.")}
+    </div>
+
+    <h2 class="teal">Private by design</h2>
     <div class="card">
-      <h3>Tactician's Forge — web v2</h3>
-      <p class="meta">Unofficial companion for Teamfight Tactics.</p>
-      <p class="kv" style="margin-top:10px">Tactician's Forge isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. Tactician's Forge was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
+      <p class="kv">No accounts, no contact form, no ads, no analytics and no tracking cookies. Favourites, saved boards and settings are stored on your device only. The site is a PWA: install it from your browser (Add to Home screen / Install) and the current patch keeps working offline. <button class="btn gold" data-install-app type="button">Install the app</button></p>
       <p class="kv" style="margin-top:10px">Read-only reference companion: zero memory reading, zero game hooks, zero screen scraping, zero input automation.</p>
-      ${DISCORD_INVITE_URL ? `<p class="kv" style="margin-top:10px">Questions or feedback? <a href="${esc(DISCORD_INVITE_URL)}" target="_blank" rel="noopener noreferrer">Join the Discord</a>. Discord is a separate service — anything you share there is handled under Discord's own terms and privacy policy, not by this site.</p>` : ""}
     </div>
-    <h2 class="teal">What's in v2 — and what isn't</h2>
+
+    <h2 class="teal">Copyright and unofficial status</h2>
     <div class="card">
-      <p class="kv">In: split-screen homepage (Browse + Compositions), Set ${LIVE_SET_NUM} live (patch ${esc(livePatchLabel())}) and PBE (${esc(pbePatchLabel())}), champion/item/augment/trait browsers, meta comps with tiers, hex boards and level guides, patch status with links to the official notes, favourites and a saved Riot ID kept on this device, and a proper desktop website layout.<br><br>
-      Not in v2: the floating live-match overlay (Android-only), push notifications, APK self-updates.</p>
+      <p class="kv"><b>© 2026 Tactician's Forge. All rights reserved.</b> The Tactician's Forge name, logo, original text, design and code may not be copied, redistributed or reused without written permission.</p>
+      <p class="kv" style="margin-top:10px">Tactician's Forge isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. Tactician's Forge was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project. Teamfight Tactics artwork, names and other Riot material belong to Riot Games, Inc.</p>
     </div>
-    <h2 class="teal">Fast, no ads, works offline</h2>
-    <div class="card">
-      <p class="kv">No ads, no tracking scripts, self-hosted icons. The site is a PWA: install it from your browser (Add to Home screen / Install) and the current patch's champions, items, comps and guides keep working offline. <button class="btn gold" data-install-app type="button">Install the app</button></p>
-    </div>
-    <div class="footer">Tactician's Forge web v2 · Set ${LIVE_SET_NUM} live (patch ${esc(livePatchLabel())}) · <a href="#/privacy">Privacy</a> · <a href="#/terms">Terms</a>${discordLinkHtml()}</div>
+    <div class="footer">© 2026 Tactician's Forge. All rights reserved. · Web v2 · Set ${LIVE_SET_NUM} live (patch ${esc(livePatchLabel())}) · <a href="#/privacy">Privacy</a> · <a href="#/terms">Terms</a>${discordLinkHtml()}</div>
   </section>`;
 }
 
@@ -2327,6 +2348,7 @@ function renderTerms() {
     <p class="sub">Last updated 7 December 2026.</p>
     <div class="card">
       <p class="kv">Tactician's Forge is a free, unofficial fan-made companion for Teamfight Tactics. It is not endorsed by or affiliated with Riot Games. Teamfight Tactics, League of Legends, Riot Games and all associated properties, champion/item artwork and names are trademarks or copyrighted material of Riot Games, Inc. Tactician's Forge was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
+      <p class="kv"><b>Copyright:</b> © 2026 Tactician's Forge. All rights reserved. The Tactician's Forge name, logo, original text, design and code may not be copied, redistributed, sold or reused without written permission. Riot Games material belongs to Riot Games, Inc. and is used under its Legal Jibber Jabber policy.</p>
       <p class="kv"><b>Use of the site:</b> for personal, non-commercial reference only. Do not scrape, resell, or present this site's content as your own or as official. Statistics and guides are provided as-is, may be out of date, and are not guaranteed accurate.</p>
       <p class="kv"><b>No user accounts:</b> there are no user accounts on this site. Favourites, your saved Riot ID and other settings are stored on your own device only, so clearing your browser data removes them and they do not follow you to another device.</p>
       <p class="kv"><b>Copyright / takedown:</b> this site has no contact form and collects no personal data. If you believe anything here infringes your rights, please use the abuse process of the domain registrar or hosting provider for this site's domain, with details of the material and where it appears.</p>

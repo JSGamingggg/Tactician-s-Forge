@@ -107,3 +107,16 @@ Games and doesn't reflect the views or opinions of Riot Games or anyone
 officially involved in producing or managing Riot Games properties. Riot
 Games, and all associated properties are trademarks or registered trademarks
 of Riot Games, Inc.
+
+## Copyright and licence
+
+© 2026 Tactician's Forge. All rights reserved.
+
+This is a proprietary project, not open source. No permission is granted
+to copy, modify, redistribute, sell or reuse the code, design, original
+text, logo or name in this repository, the website or the app without
+prior written permission. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Teamfight Tactics artwork, names and other Riot material belong to Riot
+Games, Inc. and are used under Riot's "Legal Jibber Jabber" policy; this
+project claims no ownership of Riot material.

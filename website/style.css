@@ -799,3 +799,52 @@ main>section>.card:last-child{margin-top:auto}
   .home-half{min-height:0}
   .search-quick{grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; min-height:0}
 }
+
+/* ---------- Browse chooser grid fix (7 Dec 2026) ----------
+   Cards were clipped sideways in the app (five narrow columns, text
+   cut, tool links stacked in a sliver, dead space below). The chooser
+   is now an explicit grid that fills the screen at every size:
+   2 columns on portrait phones (Guides spans the last row),
+   5 columns in landscape / on PC, tools as a proper button row. */
+.browse-wrap.chooser{flex:1; min-height:0; width:100%}
+.browse-wrap.chooser .browse-nav{display:flex; flex-direction:column; flex:1; min-height:0; width:100%; max-width:1180px; margin:0 auto}
+.browse-cards{display:grid; gap:10px; flex:1; min-height:0; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:repeat(3,minmax(0,1fr))}
+.browse-cards .browse-cat{display:flex; flex-direction:column; min-width:0; min-height:0; margin:0}
+.browse-cards .browse-cat:last-child{grid-column:1 / -1}
+.browse-cards .browse-cat-banner{flex:1; min-height:36px; height:auto}
+.browse-cards .browse-cat-foot{flex:none; flex-direction:column; align-items:flex-start; gap:4px; padding:9px 11px}
+.browse-cat-body{min-width:0; max-width:100%}
+.browse-cat-body b{overflow-wrap:break-word}
+.browse-cat-count{white-space:normal; overflow-wrap:break-word}
+.browse-tools{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-top:10px; flex:none}
+.browse-tools a{display:block; text-align:center; padding:11px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--gold); font-weight:700; font-size:13.5px; overflow-wrap:break-word}
+.browse-tools a:hover{border-color:var(--gold)}
+.browse-wrap.split .browse-cards{display:flex; flex-direction:column; gap:0}
+.browse-wrap.split .browse-tools{grid-template-columns:1fr}
+@media (max-width:899px){
+  .browse-wrap.chooser .browse-title,.browse-wrap.chooser .browse-sub{text-align:left}
+  .browse-wrap.chooser .browse-cat-body i{display:none}
+  .browse-cat-body b{font-size:16px}
+}
+@media (orientation:landscape) and (max-height:500px){
+  .browse-cards{grid-template-columns:repeat(5,minmax(0,1fr)); grid-template-rows:minmax(0,1fr)}
+  .browse-cards .browse-cat:last-child{grid-column:auto}
+  .browse-cards .browse-cat-banner{min-height:28px}
+  .browse-cat-body b{font-size:14px}
+  .browse-cat-count{font-size:11px; padding:3px 7px}
+  .browse-tools a{padding:8px 4px; font-size:12.5px}
+}
+@media (min-width:900px){
+  .browse-cards{grid-template-columns:repeat(5,minmax(0,1fr)); grid-template-rows:minmax(0,1fr)}
+  .browse-cards .browse-cat:last-child{grid-column:auto}
+  .browse-cards .browse-cat-banner{min-height:120px}
+  .browse-wrap.chooser .browse-title,.browse-wrap.chooser .browse-sub{text-align:left}
+}
+@media (orientation:landscape) and (max-height:500px){
+  .browse-wrap.chooser .browse-sub{display:none}
+  .browse-wrap.chooser .browse-title{font-size:17px}
+  .browse-cards .browse-cat-banner{min-height:20px}
+  .browse-cards .browse-cat-foot{padding:6px 9px; gap:3px}
+  .browse-tools{margin-top:7px}
+  .browse-tools a{padding:6px 4px}
+}

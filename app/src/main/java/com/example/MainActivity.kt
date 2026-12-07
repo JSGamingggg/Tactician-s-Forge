@@ -7,6 +7,7 @@ import android.provider.Settings
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.JavascriptInterface
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -37,6 +38,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +52,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.overlay.OverlayController
+import com.example.ui.components.AppUpdatePromptDialog
+import com.example.update.AppUpdateCoordinator
+import com.example.update.AppUpdateStatus
+import kotlinx.coroutines.launch
 import com.example.ui.theme.TacticiansForgeTheme
 
 enum class AppTab(
@@ -78,6 +86,14 @@ enum class AppTab(
  * The floating overlay bubble stays fully native.
  */
 class MainActivity : ComponentActivity() {
+    override fun onResume() {
+        super.onResume()
+        // Finish a pending install after the user grants install permission.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+            AppUpdateCoordinator.onResumeHandlePendingInstall(this@MainActivity)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -92,8 +108,54 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun WebsiteShell() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var webView by remember { mutableStateOf<WebView?>(null) }
     var canGoBack by remember { mutableStateOf(false) }
+    val updateState by AppUpdateCoordinator.uiState.collectAsState()
+
+    /* Automatic update check the second the app launches — no manual
+       check needed. If a newer GitHub release exists the prompt dialog
+       below offers Download & Install straight away. */
+    LaunchedEffect(Unit) {
+        AppUpdateCoordinator.refreshSettingsSnapshot(context)
+        AppUpdateCoordinator.checkForUpdates(
+            context = context,
+            userInitiated = false,
+            showInAppModalOnLaunch = true,
+            dispatchOsNotification = false
+        )
+        // Always prompt on launch when an update is waiting.
+        AppUpdateCoordinator.openPromptModalIfAvailable()
+    }
+
+    AppUpdatePromptDialog(
+        updateState = updateState,
+        onDismissLater = {
+            scope.launch { AppUpdateCoordinator.dismissPromptModal(context) }
+        },
+        onDownloadAndInstall = { release ->
+            scope.launch { AppUpdateCoordinator.downloadAndInstallRelease(context, release) }
+        },
+        onInstallReady = {
+            val ready = updateState.status as? AppUpdateStatus.ReadyToInstall
+            if (ready != null) {
+                scope.launch {
+                    AppUpdateCoordinator.launchApkInstaller(context, ready.apkFilePath, ready.release)
+                }
+            }
+        },
+        onOpenPlayStore = {
+            runCatching {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + context.packageName))
+                )
+            }
+        },
+        onOpenGitHubUpdate = { release ->
+            val url = release.htmlUrl.ifBlank { "https://github.com/JSGamingggg/Tactician-s-Forge/releases" }
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        }
+    )
 
     BackHandler(enabled = canGoBack) {
         webView?.goBack()
@@ -158,6 +220,22 @@ private fun WebsiteShell() {
                             settings.builtInZoomControls = false
                             settings.displayZoomControls = false
                             settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                            /* Manual update check from the website About
+                               page (button only shows inside the app). */
+                            addJavascriptInterface(object {
+                                @JavascriptInterface
+                                fun checkForUpdates() {
+                                    scope.launch {
+                                        AppUpdateCoordinator.checkForUpdates(
+                                            context = context,
+                                            userInitiated = true,
+                                            showInAppModalOnLaunch = true,
+                                            dispatchOsNotification = false
+                                        )
+                                        AppUpdateCoordinator.openPromptModalIfAvailable()
+                                    }
+                                }
+                            }, "TacticiansForgeApp")
                             webChromeClient = WebChromeClient()
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(

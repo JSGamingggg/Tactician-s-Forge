@@ -820,12 +820,14 @@ function renderBrowse(cat) {
       <p><a href="#/">← Home</a></p>
       <h1 class="browse-title">Browse the set</h1>
       <p class="browse-sub">Set ${LIVE_SET_NUM} · ${esc(LIVE_SET_LABEL)} · ${envLabel()}</p>
+      <div class="browse-cards">
       ${cats.map(c => `<a class="browse-cat ${cat === c.id ? "on" : ""}" data-cat="${c.id}" href="${esc(c.href || ("#/browse/" + c.id))}">
         <span class="browse-cat-banner${c.strip ? " banner-strip" : ""}" style="background-image:url('${esc(c.banner)}')"></span>
         <span class="browse-cat-foot"><span class="browse-cat-body"><b>${esc(c.label)}</b><i>${esc(c.desc)}</i></span>
         <span class="browse-cat-count">${esc(c.count)}</span></span></a>`).join("")}
+      </div>
       <p class="browse-nav-note">Tap a category — it slides to the side and the list opens beside it. Both sides stay scrollable.</p>
-      <p class="browse-nav-links"><a href="#/builder">🧩 Team builder</a> · <a href="#/finder">🎯 Comp finder</a> · <a href="#/tools">🧮 Calculators</a></p>
+      <div class="browse-tools"><a href="#/builder">🧩 Team builder</a><a href="#/finder">🎯 Comp finder</a><a href="#/tools">🧮 Calculators</a></div>
     </div>
     <div class="browse-content" id="browseContent" tabindex="-1"></div>
   </section>`;
@@ -1823,7 +1825,7 @@ function renderAbout() {
 
     <h2 class="teal">Private by design</h2>
     <div class="card">
-      <p class="kv">No accounts, no contact form, no ads, no analytics and no tracking cookies. Favourites, saved boards and settings are stored on your device only. The site is a PWA: install it from your browser (Add to Home screen / Install) and the current patch keeps working offline. <button class="btn gold" data-install-app type="button">Install the app</button></p>
+      <p class="kv">No accounts, no contact form, no ads, no analytics and no tracking cookies. Favourites, saved boards and settings are stored on your device only. The site is a PWA: install it from your browser (Add to Home screen / Install) and the current patch keeps working offline. <button class="btn gold" data-install-app type="button">Install the app</button> <button class="btn ghost" data-check-app-update type="button"${window.TacticiansForgeApp && window.TacticiansForgeApp.checkForUpdates ? "" : " hidden"}>Check for app updates</button></p>
       <p class="kv" style="margin-top:10px">Read-only reference companion: zero memory reading, zero game hooks, zero screen scraping, zero input automation.</p>
     </div>
 
@@ -3521,7 +3523,18 @@ $("#mobileBackBtn").addEventListener("click", goMobileBack);
    break the site. No ads, no Overwolf, nothing else bundled. */
 let _installEvt = null;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); _installEvt = e; });
+/* Android app bridge: manual update check from About (the app also
+   checks automatically on every launch). Button stays hidden on web. */
+function syncAppUpdateButton() {
+  const hasBridge = !!(window.TacticiansForgeApp && window.TacticiansForgeApp.checkForUpdates);
+  document.querySelectorAll("[data-check-app-update]").forEach(b => { b.hidden = !hasBridge; });
+}
 document.addEventListener("click", e => {
+  const u = e.target && e.target.closest ? e.target.closest("[data-check-app-update]") : null;
+  if (u && window.TacticiansForgeApp && window.TacticiansForgeApp.checkForUpdates) {
+    window.TacticiansForgeApp.checkForUpdates();
+    return;
+  }
   const b = e.target && e.target.closest ? e.target.closest("[data-install-app]") : null;
   if (!b) return;
   if (_installEvt) { _installEvt.prompt(); _installEvt = null; }

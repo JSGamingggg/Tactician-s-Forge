@@ -77,6 +77,7 @@ SPECIAL_ITEMS = {
     "heavenscaleheavenlyprayer": "Scroll of Heavenly Prayer",
     "illbeatsemblem": "IllBeats Emblem",
     "kdaemblem": "K/DA Emblem",
+    "emblemchangeme": "Prodigy Emblem",
 }
 # Set props / instruments, not champions (the app filters these too).
 NON_CHAMPIONS = {"ukelele", "maracas", "demonvisioninfernalidol", "demonvision",

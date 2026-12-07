@@ -1085,7 +1085,7 @@ class ExampleUnitTest {
         assertEquals("02001002003004005006000000000000TFTSet19", hybridSona.teamPlannerCode)
         assertEquals(3.92, hybridSona.avgPlacement, 0.001)
         assertEquals(58.4, hybridSona.top4Rate, 0.001)
-        assertEquals("MetaTFT + TFTAcademy", hybridSona.trendDelta)
+        assertEquals("Live data + guide", hybridSona.trendDelta)
         assertTrue(hybridSona.hexPlacements.first { it.unitName == "Sona" }.items.contains("Guinsoo's Rageblade"))
         assertTrue(mergedLive.any { it.title == "Vayne Reroll" })
         assertTrue(mergedLive.none { it.sourceUrl.contains("tft.ninja") || it.sourceUrl.contains("mobalytics.gg") })
@@ -1131,7 +1131,7 @@ class ExampleUnitTest {
         assertEquals("PBE Sona Flex", hybridPbe.title)
         assertEquals(3.88, hybridPbe.avgPlacement, 0.001)
         assertEquals(60.2, hybridPbe.top4Rate, 0.001)
-        assertEquals("MetaTFT + Mobalytics", hybridPbe.trendDelta)
+        assertEquals("Live data + guide", hybridPbe.trendDelta)
         assertTrue(mergedPbe.none { it.sourceUrl.contains("tft.ninja") || it.sourceUrl.contains("tftacademy.com") })
     }
 

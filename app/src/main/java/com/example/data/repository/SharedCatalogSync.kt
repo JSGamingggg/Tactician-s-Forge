@@ -52,6 +52,7 @@ object SharedCatalogSync {
     private const val PREFS_NAME = "tft_shared_catalog"
     private const val KEY_VERSION = "shared_catalog_version"
     private const val KEY_SHA = "shared_catalog_sha256"
+    private const val KEY_SYNCED_AT = "shared_catalog_synced_at_ms"
 
     private const val METATFT_LIVE_URL = "https://www.metatft.com/comps"
     private const val METATFT_PBE_URL = "https://www.metatft.com/pbe-comps"
@@ -74,6 +75,7 @@ object SharedCatalogSync {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putInt(KEY_VERSION, version)
             .putString(KEY_SHA, sha256)
+            .putLong(KEY_SYNCED_AT, System.currentTimeMillis())
             .apply()
     }
 
@@ -121,7 +123,7 @@ object SharedCatalogSync {
             try {
                 val http = shortTimeoutClient(client)
                 val versionJson = http.newCall(
-                    Request.Builder().url(VERSION_URL).get().build()
+                    Request.Builder().url(VERSION_URL).header("Cache-Control", "no-cache").get().build()
                 ).execute().use { resp ->
                     if (!resp.isSuccessful) return@withContext FetchResult(FetchState.FAILED)
                     resp.body?.string() ?: return@withContext FetchResult(FetchState.FAILED)
@@ -131,12 +133,15 @@ object SharedCatalogSync {
                 if (version <= 0) return@withContext FetchResult(FetchState.FAILED)
                 var livePatch = versionObj.optString("livePatch", "").trim()
                 var pbePatch = versionObj.optString("pbePatch", "").trim()
-                if (version <= storedVersion(context)) {
-                    return@withContext FetchResult(FetchState.UP_TO_DATE, livePatch = livePatch, pbePatch = pbePatch)
-                }
+                // Always download the catalog itself, even when the
+                // version matches: a cache polluted by the old app
+                // scrapers must be replaced wholesale, not kept just
+                // because the version number is already stored
+                // (7 Dec 2026: app kept S1/A15 tiers while website
+                // showed S5/A11 at the same catalog version).
                 val announcedSha = versionObj.optString("compsSha256", "").lowercase(Locale.US)
                 val compsJson = http.newCall(
-                    Request.Builder().url(COMPS_URL).get().build()
+                    Request.Builder().url("$COMPS_URL?v=$version").header("Cache-Control", "no-cache").get().build()
                 ).execute().use { resp ->
                     if (!resp.isSuccessful) return@withContext FetchResult(FetchState.FAILED)
                     resp.body?.string() ?: return@withContext FetchResult(FetchState.FAILED)
@@ -177,7 +182,7 @@ object SharedCatalogSync {
         try {
             val http = shortTimeoutClient(client)
             val versionJson = http.newCall(
-                Request.Builder().url(VERSION_URL).get().build()
+                Request.Builder().url(VERSION_URL).header("Cache-Control", "no-cache").get().build()
             ).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext null
                 resp.body?.string() ?: return@withContext null

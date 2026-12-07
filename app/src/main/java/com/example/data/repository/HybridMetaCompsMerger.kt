@@ -56,9 +56,9 @@ object HybridMetaCompsMerger {
         return mergeDataAndGuides(
             dataComps = allowedMetaTft,
             guideComps = allowedAcademy,
-            hybridBadge = "MetaTFT + TFTAcademy",
-            guideOnlyBadge = "TFTAcademy Guide",
-            dataOnlyBadge = "MetaTFT Live Data"
+            hybridBadge = "Live data + guide",
+            guideOnlyBadge = "Guide",
+            dataOnlyBadge = "Live data"
         )
     }
 
@@ -83,9 +83,9 @@ object HybridMetaCompsMerger {
         return mergeDataAndGuides(
             dataComps = allowedMetaTft,
             guideComps = allowedMobalytics,
-            hybridBadge = "MetaTFT + Mobalytics",
-            guideOnlyBadge = "Mobalytics PBE",
-            dataOnlyBadge = "MetaTFT PBE Data"
+            hybridBadge = "Live data + guide",
+            guideOnlyBadge = "Guide",
+            dataOnlyBadge = "Live data"
         )
     }
 
@@ -272,10 +272,10 @@ object HybridMetaCompsMerger {
         val combinedStages = guide.levelGuideStages.ifEmpty { data.levelGuideStages }
         val reconciledTier = reconcileTier(guide.tier, data.tier)
 
-        val statsSummary = "MetaTFT Stats: Avg ${"%.2f".format(Locale.US, data.avgPlacement)} • Top 4 ${"%.1f".format(Locale.US, data.top4Rate)}% • Win ${"%.1f".format(Locale.US, data.winRate)}%"
+        val statsSummary = "Stats: Avg ${"%.2f".format(Locale.US, data.avgPlacement)} • Top 4 ${"%.1f".format(Locale.US, data.top4Rate)}% • Win ${"%.1f".format(Locale.US, data.winRate)}%"
         val mergedNotes = when {
             guide.notes.isBlank() -> statsSummary
-            guide.notes.contains("MetaTFT Stats", ignoreCase = true) -> guide.notes
+            guide.notes.contains("Stats: Avg", ignoreCase = true) -> guide.notes
             else -> "${guide.notes.trim()} • $statsSummary"
         }
 

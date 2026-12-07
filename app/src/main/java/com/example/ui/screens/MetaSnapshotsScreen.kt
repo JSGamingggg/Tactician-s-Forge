@@ -334,7 +334,7 @@ fun MetaSnapshotsScreen(
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "Favorites & Pinned (${favorites.count { it.pinnedToOverlay }} pinned)",
+                                    text = "Favourites & Pinned (${favorites.count { it.pinnedToOverlay }} pinned)",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -457,7 +457,7 @@ fun MetaSnapshotsScreen(
                                         colors = chipColors,
                                         label = {
                                             Text(
-                                                text = "Favorites",
+                                                text = "Favourites",
                                                 fontWeight = if (showFavoritesOnly) FontWeight.Bold else FontWeight.Medium
                                             )
                                         },
@@ -494,7 +494,7 @@ fun MetaSnapshotsScreen(
                             HextechEmptyState(
                                 icon = Icons.Default.AutoAwesome,
                                 title = when {
-                                    showFavoritesOnly -> "No Saved Favorites in ${environment.label}"
+                                    showFavoritesOnly -> "No Saved Favourites in ${environment.label}"
                                     awaitingInitialSync && isRefreshing -> "Syncing ${environment.label} Comps..."
                                     awaitingInitialSync -> "${environment.label} Comps Not Cached Yet"
                                     else -> "No Matching Compositions"
@@ -1190,7 +1190,7 @@ fun CompDetailSheetContent(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(6.dp))
-                Text(if (isFavorite) "Favorited" else "Save Favorite", fontWeight = FontWeight.Bold)
+                Text(if (isFavorite) "Favourited" else "Save Favourite", fontWeight = FontWeight.Bold)
             }
             FilledTonalButton(
                 onClick = onTogglePin,
@@ -1308,7 +1308,7 @@ private fun CreateCustomCompDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create Favorite Comp") },
+        title = { Text("Create Favourite Comp") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),

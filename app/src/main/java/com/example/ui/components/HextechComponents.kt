@@ -79,116 +79,35 @@ fun EnvironmentToggleBar(
     pbeLabel: String = "19.2-PBE",
     modifier: Modifier = Modifier
 ) {
-    val hextech = LocalHextechColors.current
-    val activeAccent by animateColorAsState(
-        targetValue = if (selected == TftEnvironment.LIVE) hextech.liveBadge else hextech.pbeBadge,
-        animationSpec = tween(110),
-        label = "envIndicatorColor"
-    )
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.78f)),
+    // Matches the website .env-toggle: full-width pill, equal halves,
+    // gold LIVE / teal PBE when active, single centred line.
+    Row(
         modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(999.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.78f), RoundedCornerShape(999.dp))
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp)
-        ) {
-            val segmentGap = 4.dp
-            val segmentWidth = ((maxWidth - segmentGap) / 2f).coerceAtLeast(0.dp)
-            val pillOffsetX by animateDpAsState(
-                targetValue = if (selected == TftEnvironment.LIVE) 0.dp else segmentWidth + segmentGap,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessHigh
-                ),
-                label = "envPillSlide"
-            )
-
-            // Sliding vibrant active capsule indicator
+        TftEnvironment.entries.forEach { env ->
+            val isSelected = env == selected
+            val activeColor = if (env == TftEnvironment.LIVE) Color(0xFFF2B01E) else Color(0xFF2DD4BF)
             Box(
                 modifier = Modifier
-                    .offset(x = pillOffsetX)
-                    .width(segmentWidth)
-                    .height(50.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                activeAccent.copy(alpha = if (hextech.isDark) 0.28f else 0.20f),
-                                MaterialTheme.colorScheme.surface
-                            )
-                        )
-                    )
-                    .border(
-                        width = 1.6.dp,
-                        color = activeAccent.copy(alpha = 0.92f),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(segmentGap)
+                    .weight(1f)
+                    .height(42.dp)
+                    .background(if (isSelected) activeColor else Color.Transparent)
+                    .clickable { onSelect(env) }
+                    .testTag("env_toggle_${env.name.lowercase()}"),
+                contentAlignment = Alignment.Center
             ) {
-                TftEnvironment.entries.forEach { env ->
-                    val isSelected = env == selected
-                    val indicatorColor = if (env == TftEnvironment.LIVE) hextech.liveBadge else hextech.pbeBadge
-                    val titleColor by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = tween(90),
-                        label = "envTitleColor"
-                    )
-                    val subtitleColor by animateColorAsState(
-                        targetValue = if (isSelected) indicatorColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = tween(90),
-                        label = "envSubtitleColor"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onSelect(env) }
-                            .testTag("env_toggle_${env.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(if (isSelected) 10.dp else 7.dp)
-                                    .clip(CircleShape)
-                                    .background(indicatorColor.copy(alpha = if (isSelected) 1f else 0.6f))
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Column(horizontalAlignment = Alignment.Start) {
-                                Text(
-                                    text = env.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = titleColor,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = if (env == TftEnvironment.LIVE) liveLabel else pbeLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = subtitleColor,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
+                Text(
+                    text = "${env.label} \u00b7 ${if (env == TftEnvironment.LIVE) liveLabel else pbeLabel}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isSelected) Color(0xFF1A1200) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }

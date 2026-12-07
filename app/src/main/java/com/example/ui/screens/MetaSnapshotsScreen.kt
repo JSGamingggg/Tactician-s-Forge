@@ -56,6 +56,9 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -180,6 +183,7 @@ fun MetaSnapshotsScreen(
     champions: List<ChampionTierEntry> = emptyList(),
     items: List<ItemTierEntry> = emptyList(),
     favouritesSignal: Int = 0,
+    onGoHome: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -196,8 +200,9 @@ fun MetaSnapshotsScreen(
     var inspectedComp by remember { mutableStateOf<MetaComp?>(null) }
     var inspectedChampion by remember { mutableStateOf<Pair<String, Int?>?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
-    // All tier sub-headers start closed until explicitly opened by the user
-    var expandedTierNames by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var sortMode by rememberSaveable { mutableStateOf("tier") }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var statsOpen by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(comps) {
         val active = inspectedComp ?: return@LaunchedEffect
@@ -212,7 +217,7 @@ fun MetaSnapshotsScreen(
     val favoriteIds = remember(favorites) { favorites.map { it.compId.ifBlank { it.id } }.toSet() }
     val pinnedIds = remember(favorites) { favorites.filter { it.pinnedToOverlay }.map { it.compId.ifBlank { it.id } }.toSet() }
 
-    val displayedComps = remember(comps, favorites, showFavoritesOnly, searchQuery, selectedFilter, environment) {
+    val displayedComps = remember(comps, favorites, showFavoritesOnly, searchQuery, selectedFilter, environment, sortMode) {
         val baseList = if (showFavoritesOnly) {
             val compsById = comps.associateBy { it.id }
             favorites.filter { it.environment == environment.name }.map { fav ->
@@ -239,6 +244,13 @@ fun MetaSnapshotsScreen(
                 else -> true
             }
             matchesSearch && matchesFilter
+        }.let { filtered ->
+            when (sortMode) {
+                "avg" -> filtered.sortedBy { it.avgPlacement }
+                "win" -> filtered.sortedByDescending { it.winRate }
+                "top4" -> filtered.sortedByDescending { it.top4Rate }
+                else -> filtered
+            }
         }
     }
 
@@ -267,68 +279,6 @@ fun MetaSnapshotsScreen(
         val compactHeroHeight = if (maxWidth >= 600.dp && maxHeight < 540.dp) 108.dp else 148.dp
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Clean Top Header Bar (overlay & custom buttons at top; patch header moved to Patches tab)
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 3.dp
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Meta Comps",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val hextechTop = LocalHextechColors.current
-                        FilledTonalButton(
-                            onClick = { showCreateDialog = true },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 42.dp)
-                                .testTag("create_custom_comp_button")
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = "Create custom composition", modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Custom", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        }
-                        Button(
-                            onClick = onToggleOverlay,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isOverlayRunning) hextechTop.liveBadge else MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 42.dp)
-                                .testTag("toggle_live_overlay_button")
-                        ) {
-                            Icon(Icons.Default.Layers, contentDescription = "Toggle live match overlay", modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = if (isOverlayRunning) "Overlay On" else "Overlay",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
-
             Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 LazyColumn(
                     modifier = if (useSideDetail) {
@@ -341,169 +291,141 @@ fun MetaSnapshotsScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (favorites.isNotEmpty()) {
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Website-matching compact header (mobile #/comps)
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = onGoHome, contentPadding = PaddingValues(0.dp)) {
+                                Text("\u2190 Home", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                            }
+                            Text(
+                                text = "Meta comps \u2014 ${environment.label}",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Set 19: Prismatic Tour \u00b7 ${environment.label} \u00b7 ${if (environment == TftEnvironment.LIVE) (liveVersionInfo?.livePatchVersion ?: "19.1") else (liveVersionInfo?.pbePatchVersion ?: "19.2-PBE")} \u00b7 ${comps.size} comps",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            EnvironmentToggleBar(
+                                selected = environment,
+                                onSelect = onSelectEnvironment,
+                                liveLabel = liveVersionInfo?.livePatchVersion ?: "19.1",
+                                pbeLabel = liveVersionInfo?.pbePatchVersion ?: "19.2-PBE",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            TextButton(onClick = { statsOpen = !statsOpen }, contentPadding = PaddingValues(0.dp)) {
                                 Text(
-                                    text = "Favourites & Pinned (${favorites.count { it.pinnedToOverlay }} pinned)",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    text = "About these stats \u00b7 Comp finder \u00b7 Team builder ${if (statsOpen) "\u25b4" else "\u25be"}",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            if (statsOpen) {
+                                Text(
+                                    text = "Avg Place, Win % and Top 4 % are ranked-game stats. Guide-only comps show stats forming. Trend is avg-place change vs last update.",
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                TextButton(onClick = { showCreateDialog = true }, contentPadding = PaddingValues(0.dp)) {
+                                    Text("+ Custom comp", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            // Three drop-down controls, as on the website
+                            var sortMenuOpen by remember { mutableStateOf(false) }
+                            var tierMenuOpen by remember { mutableStateOf(false) }
+                            val sortLabel = when (sortMode) {
+                                "avg" -> "Avg place"; "win" -> "Win %"; "top4" -> "Top 4 %"; else -> "Tier (S \u2192 C)"
+                            }
+                            val tierLabel = when (selectedFilter) {
+                                "ALL" -> "All tiers"; else -> "$selectedFilter-tier"
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { searchOpen = !searchOpen },
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                    modifier = Modifier.weight(1f).testTag("comp_search_button")
                                 ) {
-                                    items(favorites, key = { it.compId.ifBlank { it.id } }) { fav ->
-                                        val favLookupId = fav.compId.ifBlank { fav.id }
-                                        val resolvedFavComp = compsById[favLookupId]
-                                            ?: compsByLowerTitle[fav.title.lowercase(Locale.US)]
-                                            ?: fav.toMetaComp()
-                                        Surface(
-                                            onClick = { inspectedComp = resolvedFavComp },
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant,
-                                            border = BorderStroke(
-                                                1.dp,
-                                                if (fav.pinnedToOverlay) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                                            )
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                if (fav.carryName.isNotBlank()) {
-                                                    TftChampionAvatar(
-                                                        name = fav.carryName,
-                                                        cost = 4,
-                                                        isCarry = true,
-                                                        size = 18.dp,
-                                                        environment = TftEnvironment.fromRaw(fav.environment),
-                                                        onClick = { inspectedChampion = fav.carryName to null }
-                                                    )
-                                                }
-                                                Text(
-                                                    text = "${fav.environment} • ${fav.title}",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
-                                                Icon(
-                                                    imageVector = if (fav.pinnedToOverlay) Icons.Default.PushPin else Icons.Outlined.PushPin,
-                                                    contentDescription = if (fav.pinnedToOverlay) "Pinned to overlay" else "Not pinned",
-                                                    tint = if (fav.pinnedToOverlay) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(12.dp)
-                                                )
-                                            }
+                                    Text(
+                                        text = if (searchQuery.isBlank()) "\ud83d\udd0d Search" else "\ud83d\udd0d \u201c$searchQuery\u201d",
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                    Text(" \u25be", style = MaterialTheme.typography.labelSmall)
+                                }
+                                Box(modifier = Modifier.weight(1f)) {
+                                    OutlinedButton(
+                                        onClick = { sortMenuOpen = true },
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(sortLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                                        Text(" \u25be", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                                        listOf("tier" to "Tier (S \u2192 C)", "avg" to "Avg place", "win" to "Win %", "top4" to "Top 4 %").forEach { (key, label) ->
+                                            DropdownMenuItem(text = { Text(label) }, onClick = { sortMode = key; sortMenuOpen = false })
+                                        }
+                                    }
+                                }
+                                Box(modifier = Modifier.weight(1f)) {
+                                    OutlinedButton(
+                                        onClick = { tierMenuOpen = true },
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(tierLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                                        Text(" \u25be", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    DropdownMenu(expanded = tierMenuOpen, onDismissRequest = { tierMenuOpen = false }) {
+                                        DropdownMenuItem(text = { Text("All tiers") }, onClick = { selectedFilter = "ALL"; tierMenuOpen = false })
+                                        listOf("S", "A", "B", "C", "X").forEach { t ->
+                                            DropdownMenuItem(text = { Text("$t-tier") }, onClick = { selectedFilter = t; tierMenuOpen = false })
                                         }
                                     }
                                 }
                             }
-                        }
-                    }
-
-                    // LIVE vs PBE Switcher
-                    item {
-                        EnvironmentToggleBar(
-                            selected = environment,
-                            onSelect = onSelectEnvironment,
-                            liveLabel = liveVersionInfo?.livePatchVersion ?: "19.1",
-                            pbeLabel = liveVersionInfo?.pbePatchVersion ?: "19.2-PBE",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    // Search & Filter Bar
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                placeholder = { Text("Search comp, trait, carry, or unit...") },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.Search,
-                                        contentDescription = "Search compositions",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (searchQuery.isNotEmpty()) {
-                                        IconButton(onClick = { searchQuery = "" }) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = "Clear search query"
-                                            )
+                            if (searchOpen) {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    placeholder = { Text("Search comps, units or traits\u2026") },
+                                    trailingIcon = {
+                                        if (searchQuery.isNotEmpty()) {
+                                            IconButton(onClick = { searchQuery = "" }) {
+                                                Icon(Icons.Default.Close, contentDescription = "Clear search query")
+                                            }
                                         }
-                                    }
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("meta_search_input")
-                            )
-
-                            val chipColors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                                labelColor = MaterialTheme.colorScheme.onSurface,
-                                iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                item {
-                                    FilterChip(
-                                        selected = showFavoritesOnly,
-                                        onClick = { showFavoritesOnly = !showFavoritesOnly },
-                                        colors = chipColors,
-                                        label = {
-                                            Text(
-                                                text = "Favourites",
-                                                fontWeight = if (showFavoritesOnly) FontWeight.Bold else FontWeight.Medium
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                if (showFavoritesOnly) Icons.Default.Star else Icons.Outlined.StarOutline,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    )
-                                }
-                                item {
-                                    FilterChip(
-                                        selected = showSkins,
-                                        onClick = {
-                                            val next = !showSkins
-                                            TftAssetIconResolver.updateShowChampionSkins(next)
-                                            context.getSharedPreferences("tft_ui_prefs", android.content.Context.MODE_PRIVATE)
-                                                .edit().putBoolean("show_champion_skins", next).apply()
-                                        },
-                                        colors = chipColors,
-                                        label = {
-                                            Text(
-                                                text = if (showSkins) "Skins on" else "Skins off",
-                                                fontWeight = if (showSkins) FontWeight.Bold else FontWeight.Medium
-                                            )
-                                        },
-                                        modifier = Modifier.testTag("skins_toggle_chip")
-                                    )
-                                }
-                                items(META_FILTER_OPTIONS, key = { it.first }) { (key, label) ->
-                                    val isSelected = selectedFilter == key
-                                    FilterChip(
-                                        selected = isSelected,
-                                        onClick = { selectedFilter = key },
-                                        colors = chipColors,
-                                        label = {
-                                            Text(
-                                                text = label,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                            )
-                                        }
-                                    )
-                                }
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth().testTag("meta_search_input")
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = showFavoritesOnly,
+                                    onClick = { showFavoritesOnly = !showFavoritesOnly },
+                                    label = { Text("\u2605 Favourites only") }
+                                )
+                                FilterChip(
+                                    selected = showSkins,
+                                    onClick = {
+                                        val next = !showSkins
+                                        TftAssetIconResolver.updateShowChampionSkins(next)
+                                        context.getSharedPreferences("tft_ui_prefs", android.content.Context.MODE_PRIVATE)
+                                            .edit().putBoolean("show_champion_skins", next).apply()
+                                    },
+                                    label = { Text("\ud83c\udfa8 Skins ${if (showSkins) "on" else "off"}") },
+                                    modifier = Modifier.testTag("skins_toggle_chip")
+                                )
                             }
                         }
                     }
@@ -539,175 +461,77 @@ fun MetaSnapshotsScreen(
                             )
                         }
                     } else {
-                        item(key = "tier_summary_controls", contentType = "tier_controls") {
-                            val anyTierOpen = compsByTier.any { (tier, _) -> expandedTierNames.contains(tier.name) }
-                            val hextech = LocalHextechColors.current
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "${displayedComps.size} Comps • ${compsByTier.size} Tiers • Tap Tier to open",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    TextButton(
-                                        onClick = {
-                                            expandedTierNames = if (anyTierOpen) {
-                                                emptyList()
-                                            } else {
-                                                compsByTier.map { it.first.name }
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("toggle_all_tiers_button")
-                                    ) {
-                                        Text(
-                                            text = if (anyTierOpen) "Close all" else "Open all",
-                                            color = MaterialTheme.colorScheme.secondary,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(compsByTier, key = { "pill_${it.first.name}" }) { (tier, tierComps) ->
-                                        val isOpen = expandedTierNames.contains(tier.name)
-                                        val tierColor = when (tier) {
-                                            TierRank.S -> hextech.tierS
-                                            TierRank.A -> hextech.tierA
-                                            TierRank.B -> hextech.tierB
-                                            TierRank.C -> hextech.tierC
-                                            TierRank.X -> hextech.tierX
-                                        }
-                                        Surface(
-                                            onClick = {
-                                                expandedTierNames = if (isOpen) {
-                                                    expandedTierNames - tier.name
-                                                } else {
-                                                    expandedTierNames + tier.name
-                                                }
-                                            },
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = if (isOpen) tierColor.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                                            border = BorderStroke(
-                                                width = if (isOpen) 1.4.dp else 1.dp,
-                                                color = if (isOpen) tierColor else tierColor.copy(alpha = 0.45f)
-                                            )
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(7.dp)
-                                                        .clip(CircleShape)
-                                                        .background(tierColor)
-                                                )
-                                                Text(
-                                                    text = "${tier.label} (${tierComps.size})",
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = if (isOpen) tierColor else MaterialTheme.colorScheme.onSurface,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        compsByTier.forEach { (tier, tierComps) ->
-                            val isTierExpanded = expandedTierNames.contains(tier.name)
-                            item(
-                                key = "tier_header_${tier.name}",
-                                contentType = "tier_header"
-                            ) {
-                                TierSubHeaderCard(
-                                    tier = tier,
-                                    comps = tierComps,
-                                    expanded = isTierExpanded,
-                                    environment = environment,
-                                    onToggle = {
-                                        expandedTierNames = if (isTierExpanded) {
-                                            expandedTierNames - tier.name
-                                        } else {
-                                            expandedTierNames + tier.name
-                                        }
-                                    }
+                        if (sortMode != "tier") {
+                            items(items = displayedComps, key = { "sorted_${it.id}" }, contentType = { "comp_card" }) { comp ->
+                                val isFav = favoriteIds.contains(comp.id)
+                                val isPinned = pinnedIds.contains(comp.id)
+                                MetaCompCard(
+                                    comp = comp, isFavorite = isFav, isPinned = isPinned,
+                                    isCodeCopied = copiedCompId == comp.id,
+                                    onCardClick = { inspectedComp = comp },
+                                    onChampionClick = { unitName, cost -> inspectedChampion = unitName to cost },
+                                    onCopyCode = { onCopyCompCode(comp) },
+                                    onToggleFavorite = { onToggleFavorite(comp) },
+                                    onTogglePin = { if (!isFav) onToggleFavorite(comp) else onTogglePin(comp.id, !isPinned) }
                                 )
                             }
-
-                            if (isTierExpanded) {
+                        } else {
+                            compsByTier.forEach { (tier, tierComps) ->
+                                item(key = "tier_header_${tier.name}", contentType = "tier_header") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        TierBadge(tier)
+                                        HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                                        Text("${tierComps.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                                 if (cardColumns > 1) {
                                     val chunkedRows = chunkedCompsByTier[tier].orEmpty()
-                                    items(
-                                        items = chunkedRows,
-                                        key = { row -> "${tier.name}_row_${row.joinToString("_") { it.id }}" },
-                                        contentType = { "comp_card_row" }
-                                    ) { rowComps ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            verticalAlignment = Alignment.Top
-                                        ) {
+                                    items(items = chunkedRows, key = { row -> "${tier.name}_row_${row.joinToString("_") { it.id }}" }, contentType = { "comp_card_row" }) { rowComps ->
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
                                             rowComps.forEach { comp ->
                                                 val isFav = favoriteIds.contains(comp.id)
                                                 val isPinned = pinnedIds.contains(comp.id)
                                                 MetaCompCard(
-                                                    comp = comp,
-                                                    isFavorite = isFav,
-                                                    isPinned = isPinned,
+                                                    comp = comp, isFavorite = isFav, isPinned = isPinned,
                                                     isCodeCopied = copiedCompId == comp.id,
                                                     onCardClick = { inspectedComp = comp },
-                                                    onChampionClick = { unitName, cost ->
-                                                        inspectedChampion = unitName to cost
-                                                    },
+                                                    onChampionClick = { unitName, cost -> inspectedChampion = unitName to cost },
                                                     onCopyCode = { onCopyCompCode(comp) },
                                                     onToggleFavorite = { onToggleFavorite(comp) },
-                                                    onTogglePin = {
-                                                        if (!isFav) onToggleFavorite(comp)
-                                                        else onTogglePin(comp.id, !isPinned)
-                                                    },
+                                                    onTogglePin = { if (!isFav) onToggleFavorite(comp) else onTogglePin(comp.id, !isPinned) },
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }
-                                            repeat(cardColumns - rowComps.size) {
-                                                Spacer(modifier = Modifier.weight(1f))
-                                            }
+                                            repeat(cardColumns - rowComps.size) { Spacer(modifier = Modifier.weight(1f)) }
                                         }
                                     }
                                 } else {
-                                    items(
-                                        items = tierComps,
-                                        key = { "${tier.name}_${it.id}" },
-                                        contentType = { "comp_card" }
-                                    ) { comp ->
+                                    items(items = tierComps, key = { "${tier.name}_${it.id}" }, contentType = { "comp_card" }) { comp ->
                                         val isFav = favoriteIds.contains(comp.id)
                                         val isPinned = pinnedIds.contains(comp.id)
                                         MetaCompCard(
-                                            comp = comp,
-                                            isFavorite = isFav,
-                                            isPinned = isPinned,
+                                            comp = comp, isFavorite = isFav, isPinned = isPinned,
                                             isCodeCopied = copiedCompId == comp.id,
                                             onCardClick = { inspectedComp = comp },
-                                            onChampionClick = { unitName, cost ->
-                                                inspectedChampion = unitName to cost
-                                            },
+                                            onChampionClick = { unitName, cost -> inspectedChampion = unitName to cost },
                                             onCopyCode = { onCopyCompCode(comp) },
                                             onToggleFavorite = { onToggleFavorite(comp) },
-                                            onTogglePin = {
-                                                if (!isFav) onToggleFavorite(comp)
-                                                else onTogglePin(comp.id, !isPinned)
-                                            }
+                                            onTogglePin = { if (!isFav) onToggleFavorite(comp) else onTogglePin(comp.id, !isPinned) }
                                         )
                                     }
                                 }
                             }
+                        }
+                        item {
+                            Text(
+                                text = "Tiers: S \u2264 4.15 avg \u00b7 A \u2264 4.42 \u00b7 B \u2264 4.68 \u00b7 else C. Tap a comp for the hex board, level guide and items.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
 
@@ -862,174 +686,82 @@ private fun MetaCompCard(
         onClick = onCardClick,
         modifier = modifier.testTag("comp_card_${comp.id}")
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            // Website comp-card: title left, tier pill right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Text(
+                    text = comp.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
-                ) {
-                    TierBadge(comp.tier)
-                    Text(
-                        text = comp.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                )
+                TierBadge(comp.tier)
+                IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp).testTag("fav_comp_${comp.id}")) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Default.Star else Icons.Outlined.StarOutline,
+                        contentDescription = if (isFavorite) "Remove favourite" else "Save favourite",
+                        tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onTogglePin,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("pin_comp_${comp.id}")
-                    ) {
-                        Icon(
-                            imageVector = if (isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
-                            contentDescription = if (isPinned) "Unpin from Live Overlay" else "Pin to Live Overlay",
-                            tint = if (isPinned) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(
-                        onClick = onToggleFavorite,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("fav_comp_${comp.id}")
-                    ) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Default.Star else Icons.Outlined.StarOutline,
-                            contentDescription = if (isFavorite) "Remove favorite" else "Save favorite",
-                            tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
             }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "${comp.playstyle} • Carry: ${formatChampionDisplayName(comp.carryName)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                if (comp.isTrending) {
-                    val cleanTrend = remember(comp.trendDelta) {
-                        val stripped = sanitizeExternalSourceMentions(comp.trendDelta)
-                        if (stripped.isBlank() || stripped.equals("LIVE", ignoreCase = true) || stripped.equals("PBE", ignoreCase = true)) {
-                            "Top Meta"
-                        } else {
-                            stripped
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.TrendingUp,
-                            contentDescription = "Trending composition",
-                            tint = hextech.buff,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(Modifier.width(3.dp))
-                        Text(
-                            text = cleanTrend,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = hextech.buff
-                        )
-                    }
-                }
-            }
-
+            Text(
+                text = "${comp.playstyle} \u00b7 ${comp.environment.label} \u00b7 avg ${String.format(Locale.US, "%.2f", comp.avgPlacement)} \u00b7 top 4 ${comp.top4Rate}% \u00b7 win ${comp.winRate}%",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 3.dp)
+            )
             if (comp.traits.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    comp.traits.forEach { trait ->
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    comp.traits.take(4).forEach { trait ->
                         TftTraitChip(traitLabel = trait, environment = comp.environment)
                     }
                 }
             }
-
-            Spacer(Modifier.height(10.dp))
-
-            // Vibrant color-coded metrics strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                            )
-                        ),
-                        RoundedCornerShape(10.dp)
-                    )
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                StatCell(
-                    label = "AVG PLACE",
-                    value = String.format(Locale.US, "%.2f", comp.avgPlacement),
-                    valueColor = if (comp.avgPlacement <= 3.9) hextech.buff else MaterialTheme.colorScheme.primary
-                )
-                StatCell("TOP 4", "${comp.top4Rate}%", valueColor = MaterialTheme.colorScheme.secondary)
-                StatCell("WIN RATE", "${comp.winRate}%", valueColor = MaterialTheme.colorScheme.tertiary)
-                StatCell("PATCH", comp.patchTag)
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Team Roster",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                AppCopyCodeButton(
-                    compTitle = comp.title,
-                    copied = isCodeCopied,
-                    onClick = onCopyCode,
-                    testTag = "copy_code_${comp.id}"
-                )
-            }
-            Spacer(Modifier.height(5.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Spacer(Modifier.height(9.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val sortedUnitSpecs = remember(comp.coreUnits, comp.hexPlacements, comp.environment, comp.carryName) {
-                    sortCompUnitsByCostAscending(comp).map { unit ->
-                        Triple(
-                            unit,
-                            resolveCompUnitCost(unit, comp),
-                            unit.equals(comp.carryName, ignoreCase = true)
-                        )
+                    sortCompUnitsByCostAscending(comp).take(9).map { unit ->
+                        Triple(unit, resolveCompUnitCost(unit, comp), unit.equals(comp.carryName, ignoreCase = true))
                     }
                 }
                 sortedUnitSpecs.forEach { (unit, cost, isCarry) ->
                     TftChampionTile(
-                        name = unit,
-                        cost = cost,
-                        isCarry = isCarry,
-                        size = 42.dp,
-                        labelFontSize = 11.sp,
+                        name = unit, cost = cost, isCarry = isCarry,
+                        size = 40.dp, labelFontSize = 10.sp,
                         environment = comp.environment,
                         onClick = onChampionClick?.let { cb -> { cb(unit, cost) } }
                     )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (isFavorite) "\u2605 Saved" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onTogglePin, modifier = Modifier.size(36.dp).testTag("pin_comp_${comp.id}")) {
+                        Icon(
+                            imageVector = if (isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                            contentDescription = if (isPinned) "Unpin from Live Overlay" else "Pin to Live Overlay",
+                            tint = if (isPinned) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    AppCopyCodeButton(compTitle = comp.title, copied = isCodeCopied, onClick = onCopyCode, testTag = "copy_code_${comp.id}")
                 }
             }
         }

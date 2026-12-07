@@ -589,6 +589,7 @@ private fun MainWorkspace(
                                         onCopyCompCode = mainViewModel::copyCompTeamCode,
                                         patches = patchFeed,
                                         favouritesSignal = favouritesSignal,
+                                        onGoHome = { currentTab = AppTab.HOME },
                                         champions = championTiers,
                                         items = itemTiers,
                                         modifier = contentModifier
@@ -732,6 +733,14 @@ private fun HomeScreen(
         modifier = modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Website home hero
+        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Tactician's Forge", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Unofficial companion for Teamfight Tactics \u00b7 Set 19: Prismatic Tour \u00b7 LIVE patch 19.1", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                Text("$championCount champions \u00b7 $compCount live comps", color = Color(0xFFFFC94D), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+            }
+        }
         HomeCard("BROWSE", "Champions · Items · Augments", "$championCount champions · $itemCount items · $augmentCount augments", "https://js-tft.co.uk/assets/home/Ahri_0.jpg", Modifier.weight(1f), onBrowse)
         HomeCard("COMPOSITIONS", "Meta comps with tiers, hex boards and level guides", "$compCount comps", "https://js-tft.co.uk/assets/home/Yone_0.jpg", Modifier.weight(1f), onComps)
         HomeCard("PATCHES", "Patch notes and balance updates", "", "https://js-tft.co.uk/assets/home/Jinx_0.jpg", Modifier.weight(0.6f), onPatches)

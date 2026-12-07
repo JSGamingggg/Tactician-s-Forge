@@ -419,10 +419,201 @@ def rewrite_tip(tip):
         out = re.sub(pat, repl, out, flags=re.I)
     if out == text or (_word_grams(text) & _word_grams(out)):
         print("WARNING: unseen guide tip needs a rewrite-map entry; "
-              "using generic stage note", file=sys.stderr)
-        return ("Follow this comp's board, item and level plan for this "
-                "stage, adapting to what your shop and items offer.")
+              "dropping it, generated guide covers the stage", file=sys.stderr)
+        return ""
     return out
+
+
+
+GENERIC_STAGE_TIP = re.compile(
+    r"follow this comp|cheapest units and play for economy|"
+    r"add the mid-cost units|complete the final board and opt", re.I)
+
+
+def build_level_guide(playstyle, carry_name, hexes, early, traits,
+                      existing_tips=()):
+    """Comp-specific level guide from the comp's own board (7 Dec 2026).
+
+    Every stage names this comp's opener, item holders, roll targets and
+    cap, by playstyle. Specific existing stage notes are appended;
+    generic filler is dropped, never written.
+    """
+    hexes = [h for h in hexes if h.get("unit")]
+    if not hexes:
+        return []
+
+    def names(seq):
+        return list(dict.fromkeys(x for x in seq if x))
+
+    def join(seq):
+        a = names(seq)
+        if len(a) <= 1:
+            return a[0] if a else ""
+        return ", ".join(a[:-1]) + " and " + a[-1]
+
+    by_cost = sorted(hexes, key=lambda h: (h.get("cost") or 3,
+                                           -(h.get("stars") or 2)))
+    carry = next((h for h in hexes if h["unit"] == carry_name), None) \
+        or next((h for h in hexes if h.get("carry") and h.get("items")), None) \
+        or by_cost[-1]
+    holders = [h for h in hexes if h.get("items") and h["unit"] != carry["unit"]]
+    tank = next((h for h in holders if h.get("row") == 0), None) \
+        or (holders[0] if holders else None) \
+        or next((h for h in hexes if h.get("row") == 0), by_cost[-1])
+    secondary = next((h for h in holders if h["unit"] != tank["unit"]), None)
+    three = [h for h in hexes if (h.get("stars") or 2) >= 3]
+    fives = [h for h in hexes if (h.get("cost") or 0) >= 5]
+    early = [u for u in (early or []) if u.get("unit")]
+    opener = names([u["unit"] for u in early]
+                   or [h["unit"] for h in by_cost[:4]])[:5]
+    holder = next((u["unit"] for u in early if u.get("items")), None) \
+        or (opener[0] if opener else carry["unit"])
+    carry_items = list(carry.get("items") or [])[:3]
+    tank_items = list(tank.get("items") or [])[:3]
+    top_traits = " plus ".join((traits or [])[:2])
+    style = str(playstyle or "").lower()
+    kind, roll_level = "fast8", 8
+    slow = re.search(r"slow roll \(lvl (\d)\)", style)
+    reroll_cost = re.search(r"(\d)-cost reroll", style)
+    if slow:
+        kind, roll_level = "reroll", int(slow.group(1))
+    elif reroll_cost:
+        kind, roll_level = "reroll", int(reroll_cost.group(1)) + 4
+    elif "fast 9" in style:
+        kind, roll_level = "fast9", 9
+    elif any((h.get("cost") or 9) <= 2 for h in three):
+        kind, roll_level = "reroll", 6
+    elif any((h.get("cost") or 9) == 3 for h in three):
+        kind, roll_level = "reroll", 7
+    elif len(fives) >= 3:
+        kind, roll_level = "fast9", 9
+    targets = [h["unit"] for h in three] or [carry["unit"], tank["unit"]]
+    mid_units = names([h["unit"] for h in by_cost
+                       if (h.get("cost") or 3) <= 3])[:6]
+    final_names = names([h["unit"] for h in hexes])
+    existing = [t.strip() for t in existing_tips
+                if t and t.strip() and not GENERIC_STAGE_TIP.search(t)]
+
+    def with_note(text, i):
+        if i < len(existing) and existing[i][:40] not in text:
+            return text + " " + existing[i]
+        return text
+
+    if kind == "reroll":
+        early_tip = (
+            "Open %s and bench every copy of %s you see — those are the "
+            "three-star targets, so pairs matter more than a perfect trait "
+            "board. Put %s on %s, and take components for %s (%s) at "
+            "carousel. Do not buy XP past level %d: gold above 50 is your "
+            "roll money." % (
+                join(opener), join(targets),
+                join(carry_items[:2]) or "completed items",
+                carry["unit"] if holder == carry["unit"]
+                else holder + " until " + carry["unit"] + " is upgraded",
+                carry["unit"], join(carry_items) or "damage items",
+                roll_level))
+        mid_tip = (
+            "Sit at level %d and roll only the gold above 50, hunting %s "
+            "to three stars%s. Add %s for traits as slots open, and finish "
+            "%s's items (%s) so the front line survives while %s ramps. "
+            "If you are below 40 HP with no target close, roll deeper "
+            "once — a dead board never finishes its three-stars." % (
+                roll_level, join(targets),
+                (" while " + secondary["unit"] + " takes spare items")
+                if secondary else "",
+                join([n for n in mid_units if n not in opener][:4])
+                or "the opener, upgraded in place", tank["unit"],
+                join(tank_items) or "tank items", carry["unit"]))
+        spike_tip = (
+            "Once %s are three-star (or one copy away with the lobby "
+            "thinning), stop rolling and level: 7, then 8, adding %s. If "
+            "a target is heavily contested and still two-star by Stage "
+            "4-5, cut losses — level for %s instead of rolling into "
+            "fourth place." % (
+                join(targets),
+                join([n for n in final_names if n not in targets][:4]),
+                join([h["unit"] for h in fives])
+                or "the strongest units you can two-star"))
+    else:
+        early_tip = (
+            "Level to 4 on 2-1 and field %s%s. Complete %s on %s straight "
+            "away rather than holding components, and bench %s and %s "
+            "copies as they appear. Level to 5 on 2-5 only on a win "
+            "streak or with pairs to play; otherwise keep 50 gold "
+            "building." % (
+                join(opener),
+                (", working towards " + top_traits) if top_traits else "",
+                carry_items[0] if carry_items else "your first carry item",
+                holder, carry["unit"], tank["unit"]))
+        mid_tip = (
+            "Level to 6 on 3-2 and 7 on 3-5, adding %s. Roll at 7 only "
+            "if your HP is dropping fast or you are one copy from "
+            "two-star %s; the goal is reaching level 8 with 30+ gold. "
+            "Move items onto %s (%s) as the front line firms up, and "
+            "keep %s's third item slot open for %s." % (
+                join(mid_units[:5]), carry["unit"], tank["unit"],
+                join(tank_items) or "tank items", carry["unit"],
+                carry_items[2] if len(carry_items) > 2
+                else "the last component piece"))
+        if kind == "fast9":
+            spike_tip = (
+                "Roll lightly at level 8 on 4-2 — just enough to two-star "
+                "%s and find one %s — then push to 9 on 5-1 and roll "
+                "there for %s plus two-star %s. %sIf HP forces a full "
+                "roll at 8, spend to 10 gold and rebuild; a stable 8 "
+                "beats dying on the way to 9." % (
+                    tank["unit"], carry["unit"],
+                    join([h["unit"] for h in fives if h["unit"] != carry["unit"]])
+                    or "the 5-costs",
+                    carry["unit"],
+                    (secondary["unit"] + " holds spare items until the "
+                     "5-costs land. ") if secondary else ""))
+        else:
+            spike_tip = (
+                "Level to 8 on 4-1 or 4-2 and roll down to about 30 gold "
+                "for two-star %s, %s%s. That trio with %s on %s is the "
+                "spike — stop rolling once they are two-star and rebuild "
+                "to 50. If %s is contested and not appearing, put the "
+                "items on %s and play for top four rather than rolling "
+                "to zero." % (
+                    carry["unit"], tank["unit"],
+                    (" and " + secondary["unit"]) if secondary else "",
+                    join(carry_items), carry["unit"], carry["unit"],
+                    secondary["unit"] if secondary else tank["unit"]))
+    late_tip = (
+        "Cap the board as shown: %s%s. %s front and centre, %s back row "
+        "on the side away from the enemy carry%s. Level to %s only after "
+        "the core is upgraded%s; spare items go to %s, never split "
+        "across unitemised units." % (
+            join(final_names),
+            (" for " + top_traits) if top_traits else "",
+            tank["unit"], carry["unit"],
+            (", " + secondary["unit"] + " beside " + carry["unit"]
+             + " so both item holders survive the first cast")
+            if secondary else "",
+            "10" if kind == "fast9" else "9",
+            (", adding " + join([h["unit"] for h in fives
+                                 if h["unit"] != carry["unit"]]))
+            if [h for h in fives if h["unit"] != carry["unit"]] else "",
+            secondary["unit"] if secondary else tank["unit"]))
+    return [
+        {"label": "Level 4–5 • Early", "timing": "Stage 2-1 → 2-6",
+         "units": opener, "tip": with_note(early_tip, 0)},
+        {"label": ("Level %d • Reroll" % roll_level) if kind == "reroll"
+         else "Level 6–7 • Mid Game",
+         "timing": "Stage 3-1 → 4-1" if kind == "reroll" else "Stage 3-2 → 3-5",
+         "units": mid_units or opener, "tip": with_note(mid_tip, 1)},
+        {"label": "Level up • After three-stars" if kind == "reroll"
+         else "Level 8–9 • Roll-down" if kind == "fast9"
+         else "Level 8 • Roll-down",
+         "timing": "Stage 4-1+" if kind == "reroll" else "Stage 4-1 → 5-1",
+         "units": names([carry["unit"], tank["unit"],
+                         secondary["unit"] if secondary else None]
+                        + [h["unit"] for h in fives]),
+         "tip": spike_tip},
+        {"label": "Late game • Cap", "timing": "Stage 5-1+",
+         "units": final_names, "tip": with_note(late_tip, 2)},
+    ]
 
 
 # ---------------------------------------------------------------- guides
@@ -446,40 +637,30 @@ def guide_units(cat, entries):
 
 
 def guide_level_guide(cat, guide, final_units, early_units):
-    """Early/Mid/Final stages from the guide's own tips + boards."""
+    """Four comp-specific stages generated from this comp's own board;
+    the guide's specific stage notes are appended where they exist."""
     tips = {}
     for t in guide.get("tips") or []:
         tips[str(t.get("stage", "")).strip()] = rewrite_tip(t.get("tip", ""))
-    stages = []
-    early_names = list(dict.fromkeys(u["unit"] for u in early_units))
-    if early_names:
-        stages.append({
-            "label": "Level 4–5 • Early", "timing": "Stage 2-1 → 2-6",
-            "units": early_names, "tip": tips.get("Stage 2", ""),
-        })
-    mid_names = []
-    for u in guide.get("levelUpUnits") or []:
-        n = cat.champ(u.get("apiName", ""))
-        if n and n not in early_names and n not in mid_names:
-            mid_names.append(n)
+    hexes = []
     for u in final_units:
-        if len(mid_names) >= 6:
-            break
-        if cat.champ_cost(u["unit"]) <= 3 and u["unit"] not in early_names \
-                and u["unit"] not in mid_names:
-            mid_names.append(u["unit"])
-    if mid_names:
-        stages.append({
-            "label": "Level 6–7 • Mid Game", "timing": "Stage 3-2 → 3-5",
-            "units": mid_names, "tip": tips.get("Stage 3", ""),
-        })
-    final_names = list(dict.fromkeys(u["unit"] for u in final_units))
-    if final_names:
-        stages.append({
-            "label": "Level 8+ • Late Game", "timing": "Stage 4-2+",
-            "units": final_names, "tip": tips.get("Stage 4", ""),
-        })
-    return stages
+        b = u.get("board")
+        hexes.append({"unit": u["unit"], "items": u["items"],
+                      "stars": u["stars"], "cost": cat.champ_cost(u["unit"]),
+                      "row": (b // 7) if isinstance(b, int) and 0 <= b <= 27 else None,
+                      "carry": False})
+    carry = cat.champ((guide.get("mainChampion") or {}).get("apiName", "")) or ""
+    if not carry and final_units:
+        carry = max(final_units,
+                    key=lambda u: (len(u["items"]), cat.champ_cost(u["unit"])))["unit"]
+    for h in hexes:
+        h["carry"] = h["unit"] == carry
+    return build_level_guide(
+        guide.get("style") or "Fast 8", carry, hexes,
+        [{"unit": u["unit"], "items": u["items"]} for u in early_units],
+        derive_traits(cat, [u["unit"] for u in final_units]),
+        [tips.get("Stage 2", ""), tips.get("Stage 3", ""),
+         tips.get("Stage 4", "")])
 
 
 def build_guide_comp(cat, guide):
@@ -552,8 +733,9 @@ def build_guide_comp(cat, guide):
         "early": [{"unit": u["unit"], "items": u["items"], "stars": u["stars"]} for u in early],
         "levelUps": [cat.champ(u.get("apiName", "")) for u in guide.get("levelUpUnits") or []
                      if cat.champ(u.get("apiName", ""))],
-        "tips": [{"stage": str(t.get("stage", "")), "tip": rewrite_tip(t.get("tip", ""))}
-                 for t in guide.get("tips") or []],
+        "tips": [x for x in ({"stage": str(t.get("stage", "")),
+                              "tip": rewrite_tip(t.get("tip", ""))}
+                             for t in guide.get("tips") or []) if x["tip"]],
         "augments": augments[:8],
         "carousel": [cat.item(c.get("apiName", "")) for c in guide.get("carousel") or []
                      if cat.item(c.get("apiName", ""))],
@@ -726,18 +908,13 @@ def cluster_comp(cat, cid, obj, stats, env):
             playstyle = "Fast 9"
         else:
             playstyle = "Fast 8"
-    # level guide derived from cost tiers (the app derives its stages the same way)
+    # level guide generated from this comp's own board, by playstyle
     by_cost = sorted(hexes, key=lambda h: (h["cost"], -h["stars"], h["unit"]))
     early_u = [h["unit"] for h in by_cost[:4]]
-    mid_u = [h["unit"] for h in by_cost[:6]]
-    stages = [
-        {"label": "Level 4–5 • Early", "timing": "Stage 2-1 → 2-6",
-         "units": early_u, "tip": "Open with the cheapest units and play for economy into %s." % playstyle},
-        {"label": "Level 6–7 • Mid Game", "timing": "Stage 3-2 → 3-5",
-         "units": mid_u, "tip": "Add the mid-cost units and stabilize before the roll-down."},
-        {"label": "Level 8+ • Late Game", "timing": "Stage 4-2+",
-         "units": [h["unit"] for h in hexes], "tip": "Complete the final board and optimize carry positioning."},
-    ]
+    stages = build_level_guide(
+        playstyle, carry, hexes,
+        [{"unit": u, "items": []} for u in early_u],
+        cluster_traits(cat, obj, units))
     return {
         "id": "stats_%s_%s" % (env, re.sub(r"[^a-z0-9]+", "_", str(cid).lower())),
         "slug": "stats-%s-%s" % (env, cid),

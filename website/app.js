@@ -1540,11 +1540,70 @@ function compVariantsHtml(c) {
     ${altRows}` : `<p class="muted small">No catalogue item alternatives differ from this board.</p>`}`;
   return collapsibleHtml("Variants & alternatives", "from the comp data", body);
 }
+/* Level guide generated from this comp's own board (7 Dec 2026): every
+   stage names the actual opener, item holders, roll targets and cap for
+   this comp, by playstyle. Existing specific stage notes are kept and
+   appended; generic filler notes are dropped, never shown. */
+const GENERIC_STAGE_TIP = /follow this comp|cheapest units and play for economy|add the mid-cost units|complete the final board and opt/i;
+function levelGuideFor(c) {
+  const hex = (c.hex || []).filter(h => h && h.unit);
+  if (!hex.length) return c.levelGuide || [];
+  const names = list => [...new Set(list.filter(Boolean))];
+  const join = list => { const a = names(list); return a.length <= 1 ? (a[0] || "") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]; };
+  const byCost = [...hex].sort((a, b) => (a.cost || 3) - (b.cost || 3) || (b.stars || 2) - (a.stars || 2));
+  const carry = hex.find(h => h.unit === c.carryName) || hex.find(h => h.carry && (h.items || []).length) || byCost[byCost.length - 1];
+  const holders = hex.filter(h => (h.items || []).length && h.unit !== carry.unit);
+  const tank = holders.find(h => h.row === 0) || holders[0] || hex.find(h => h.row === 0) || byCost[byCost.length - 1];
+  const secondary = holders.find(h => h.unit !== tank.unit) || null;
+  const threeStars = hex.filter(h => (h.stars || 2) >= 3);
+  const fiveCosts = hex.filter(h => (h.cost || 0) >= 5);
+  const early = (c.early || []).filter(u => u && u.unit);
+  const opener = names((early.length ? early.map(u => u.unit) : byCost.slice(0, 4).map(h => h.unit))).slice(0, 5);
+  const holder = (early.find(u => (u.items || []).length) || {}).unit || opener[0] || carry.unit;
+  const carryItems = (carry.items || []).slice(0, 3);
+  const tankItems = (tank.items || []).slice(0, 3);
+  const topTraits = (c.traits || []).slice(0, 2).join(" plus ");
+  const style = String(c.playstyle || "").toLowerCase();
+  let kind = "fast8", rollLevel = 8;
+  const slow = style.match(/slow roll \(lvl (\d)\)/);
+  const rerollCost = style.match(/(\d)-cost reroll/);
+  if (slow) { kind = "reroll"; rollLevel = Number(slow[1]); }
+  else if (rerollCost) { kind = "reroll"; rollLevel = Number(rerollCost[1]) + 4; }
+  else if (style.includes("fast 9")) { kind = "fast9"; rollLevel = 9; }
+  else if (threeStars.some(h => (h.cost || 9) <= 2)) { kind = "reroll"; rollLevel = 6; }
+  else if (threeStars.some(h => (h.cost || 9) === 3)) { kind = "reroll"; rollLevel = 7; }
+  else if (fiveCosts.length >= 3) { kind = "fast9"; rollLevel = 9; }
+  const targets = threeStars.length ? threeStars.map(h => h.unit) : [carry.unit, tank.unit];
+  const midUnits = names([...(c.levelUps || []), ...byCost.filter(h => (h.cost || 3) <= 3).map(h => h.unit)]).slice(0, 6);
+  const finalNames = names(hex.map(h => h.unit));
+  const existing = (c.levelGuide || []).map(s => String(s.tip || "").trim()).filter(t => t && !GENERIC_STAGE_TIP.test(t));
+  const withNote = (text, i) => existing[i] && !text.includes(existing[i].slice(0, 40)) ? text + " " + existing[i] : text;
+
+  const earlyTip = kind === "reroll"
+    ? `Open ${join(opener)} and bench every copy of ${join(targets)} you see — those are the three-star targets, so pairs matter more than a perfect trait board. Put ${carryItems.length ? join(carryItems.slice(0, 2)) : "completed items"} on ${holder === carry.unit ? carry.unit : holder + " until " + carry.unit + " is upgraded"}, and take components for ${carry.unit} (${join(carryItems) || "damage items"}) at carousel. Do not buy XP past level ${rollLevel}: gold above 50 is your roll money.`
+    : `Level to 4 on 2-1 and field ${join(opener)}${topTraits ? ", working towards " + topTraits : ""}. Complete ${carryItems.length ? carryItems[0] : "your first carry item"} on ${holder} straight away rather than holding components, and bench ${carry.unit} and ${tank.unit} copies as they appear. Level to 5 on 2-5 only on a win streak or with pairs to play; otherwise keep 50 gold building.`;
+  const midTip = kind === "reroll"
+    ? `Sit at level ${rollLevel} and roll only the gold above 50, hunting ${join(targets)} to three stars${secondary ? " while " + secondary.unit + " takes spare items" : ""}. ${midUnits.filter(n => !opener.includes(n)).length ? "Add " + join(midUnits.filter(n => !opener.includes(n)).slice(0, 4)) + " for traits as slots open" : "Keep the opener fielded and upgrade it in place"}, and finish ${tank.unit}'s items (${join(tankItems) || "tank items"}) so the front line survives while ${carry.unit} ramps. If you are below 40 HP with no target close, roll deeper once — a dead board never finishes its three-stars.`
+    : `Level to 6 on 3-2 and 7 on 3-5, adding ${join(midUnits.slice(0, 5))}. Roll at 7 only if your HP is dropping fast or you are one copy from two-star ${carry.unit}; the goal is reaching level 8 with 30+ gold. Move items onto ${tank.unit} (${join(tankItems) || "tank items"}) as the front line firms up, and keep ${carry.unit}'s third item slot open for ${carryItems[2] || "the last component piece"}.`;
+  const spikeTip = kind === "reroll"
+    ? `Once ${join(targets)} are three-star (or one copy away with the lobby thinning), stop rolling and level: 7, then 8, adding ${join(finalNames.filter(n => !targets.includes(n)).slice(0, 4))}. If a target is heavily contested and still two-star by Stage 4-5, cut losses — level for ${fiveCosts.length ? join(fiveCosts.map(h => h.unit)) : "the strongest units you can two-star"} instead of rolling into fourth place.`
+    : kind === "fast9"
+    ? `Roll lightly at level 8 on 4-2 — just enough to two-star ${tank.unit} and find one ${carry.unit} — then push to 9 on 5-1 and roll there for ${join(fiveCosts.filter(h => h.unit !== carry.unit).map(h => h.unit)) || "the 5-costs"} plus two-star ${carry.unit}. ${secondary ? secondary.unit + " holds spare items until the 5-costs land. " : ""}If HP forces a full roll at 8, spend to 10 gold and rebuild; a stable 8 beats dying on the way to 9.`
+    : `Level to 8 on 4-1 or 4-2 and roll down to about 30 gold for two-star ${carry.unit}, ${tank.unit}${secondary ? " and " + secondary.unit : ""}. That trio with ${join(carryItems)} on ${carry.unit} is the spike — stop rolling once they are two-star and rebuild to 50. If ${carry.unit} is contested and not appearing, put the items on ${secondary ? secondary.unit : tank.unit} and play for top four rather than rolling to zero.`;
+  const lateTip = `Cap the board as shown: ${join(finalNames)}${topTraits ? " for " + topTraits : ""}. ${tank.unit} front and centre, ${carry.unit} back row on the side away from the enemy carry, ${secondary ? secondary.unit + " beside " + carry.unit + " so both item holders survive the first cast. " : ""}Level to ${kind === "fast9" ? "10" : "9"} only after the core is upgraded${fiveCosts.filter(h => h.unit !== carry.unit).length ? ", adding " + join(fiveCosts.filter(h => h.unit !== carry.unit).map(h => h.unit)) : ""}; spare items go to ${secondary ? secondary.unit : tank.unit}, never split across unitemised units.`;
+
+  return [
+    { label: "Level 4–5 • Early", timing: "Stage 2-1 → 2-6", units: opener, tip: withNote(earlyTip, 0) },
+    { label: kind === "reroll" ? `Level ${rollLevel} • Reroll` : "Level 6–7 • Mid Game", timing: kind === "reroll" ? "Stage 3-1 → 4-1" : "Stage 3-2 → 3-5", units: midUnits.length ? midUnits : opener, tip: withNote(midTip, 1) },
+    { label: kind === "reroll" ? "Level up • After three-stars" : kind === "fast9" ? "Level 8–9 • Roll-down" : "Level 8 • Roll-down", timing: kind === "reroll" ? "Stage 4-1+" : "Stage 4-1 → 5-1", units: names([carry.unit, tank.unit, secondary && secondary.unit, ...fiveCosts.map(h => h.unit)]), tip: spikeTip },
+    { label: "Late game • Cap", timing: "Stage 5-1+", units: finalNames, tip: withNote(lateTip, 2) },
+  ];
+}
 function renderCompDetail(id) {
   const c = compById(id);
   if (!c) { renderComps(); return; }
   const favd = isFav("comps", c.id);
-  const stageHtml = (c.levelGuide || []).map(s => `
+  const stageHtml = levelGuideFor(c).map(s => `
     <div class="stage">
       <div class="stage-head"><b>${esc(s.label)}</b><span class="muted small">${esc(s.timing || "")}</span></div>
       <div class="roster">${(s.units || []).map(u => faceHtml(champIcon19(u), u, COST[(D19.championCosts && D19.championCosts[u]) || 3] || "c1")).join("")}</div>
@@ -1575,14 +1634,14 @@ function renderCompDetail(id) {
         ${collapsibleHtml("Units & items", (c.hex || []).length + " units", (c.hex || []).map(unitRowHtml).join(""))}
       </div>
       <div>
-        ${collapsibleHtml("Level guide & transitions", (c.levelGuide || []).length + " stages", stageHtml || `<p class="muted">No level guide for this comp yet.</p>`)}
+        ${collapsibleHtml("Level guide & transitions", levelGuideFor(c).length + " stages", stageHtml || `<p class="muted">No level guide for this comp yet.</p>`)}
         <h2>Early board</h2>
         <div class="roster">${(c.early || []).map(u => faceHtml(champIcon19(u.unit), u.unit, COST[(D19.championCosts && D19.championCosts[u.unit]) || 3] || "c1", u.items)).join("") || `<span class="muted">—</span>`}</div>
         ${(c.early || []).some(u => (u.items || []).length) ? `<p class="muted small" style="margin-top:6px">${(c.early || []).filter(u => (u.items || []).length).map(u => esc(u.unit) + ": " + esc(u.items.join(", "))).join(" · ")}</p>` : ""}
         ${c.levelUps && c.levelUps.length ? `<h2>Level-up units</h2><div class="roster">${c.levelUps.map(u => faceHtml(champIcon19(u), u, COST[(D19.championCosts && D19.championCosts[u]) || 3] || "c1")).join("")}</div>` : ""}
         ${(c.augments || []).length ? collapsibleHtml("Augments", c.augments.length + " augments", `<div class="tag-row">${c.augments.map(n => `<button type="button" class="item-chip" data-pop="aug:${esc(n)}">${augThumbHtml(n)}${esc(n)}</button>`).join("")}</div>`) : ""}
         ${(c.carousel || []).length ? collapsibleHtml("Carousel priority", c.carousel.length + " items", `<div class="tag-row">${c.carousel.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>`) : ""}
-        ${(c.tips || []).length ? collapsibleHtml("Tips", c.tips.length + " tips", `<ul class="tips">${c.tips.map(t => `<li><b>${esc(t.stage)}:</b> ${esc(t.tip)}</li>`).join("")}</ul>`) : ""}
+        ${(c.tips || []).filter(t => t.tip && !GENERIC_STAGE_TIP.test(t.tip)).length ? collapsibleHtml("Tips", (c.tips || []).filter(t => t.tip && !GENERIC_STAGE_TIP.test(t.tip)).length + " tips", `<ul class="tips">${(c.tips || []).filter(t => t.tip && !GENERIC_STAGE_TIP.test(t.tip)).map(t => `<li><b>${esc(t.stage)}:</b> ${esc(t.tip)}</li>`).join("")}</ul>`) : ""}
         ${pivotOptions(c)}
         ${compVariantsHtml(c)}
         <div class="card share-card">

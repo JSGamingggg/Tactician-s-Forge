@@ -848,3 +848,80 @@ main>section>.card:last-child{margin-top:auto}
   .browse-tools{margin-top:7px}
   .browse-tools a{padding:6px 4px}
 }
+
+/* ---------- Vertical lists, fill screen (7 Dec 2026, Jordon) ----------
+   Home + Browse are full-width vertical lists. Explicit dvh-based
+   minimums stop the cards collapsing to thin lines in the APK
+   WebView (the earlier flex:1/min-height:0 fill rules let
+   .home-split resolve to ~0 height there). */
+.home{min-height:calc(100dvh - var(--nav-h) - 150px)}
+.home-split{grid-template-columns:1fr; grid-template-rows:1fr 1fr; flex:1.6; min-height:300px}
+.home-half{min-height:140px}
+.home-half-faces{display:flex; bottom:96px}
+.home-tools{grid-template-columns:1fr; grid-template-rows:repeat(3,1fr); flex:1; min-height:180px}
+.home-tool{display:flex; flex-direction:column; justify-content:center}
+@media (max-width:899px){
+  .home{min-height:calc(100dvh - var(--nav-h) - 150px)}
+  .home-split{grid-template-columns:1fr; grid-template-rows:1fr 1fr; min-height:280px}
+  .home-half{min-height:132px}
+  .home-half-faces{display:none}
+  .home-tools{grid-template-columns:1fr; min-height:168px}
+}
+@media (orientation:landscape) and (max-height:500px){
+  .home{min-height:0}
+  .home-split{min-height:220px}
+  .home-half{min-height:104px}
+  .home-tools{min-height:120px}
+}
+/* Browse chooser: five full-width vertical rows filling the screen */
+.browse-wrap.chooser{min-height:calc(100dvh - var(--nav-h) - 150px)}
+.browse-cards{grid-template-columns:1fr; grid-template-rows:repeat(5,minmax(64px,1fr)); flex:1}
+.browse-cards .browse-cat{flex-direction:row; align-items:stretch}
+.browse-cards .browse-cat:last-child{grid-column:auto}
+.browse-cards .browse-cat-banner{flex:0 0 118px; min-height:64px; height:auto}
+.browse-cards .browse-cat-foot{flex:1; justify-content:center}
+.browse-cat-body i{display:block}
+@media (max-width:899px){
+  .browse-wrap.chooser .browse-cat-body i{display:block}
+  .browse-cards .browse-cat-banner{flex-basis:104px}
+}
+@media (orientation:landscape) and (max-height:500px){
+  .browse-wrap.chooser{min-height:0}
+  .browse-cards{grid-template-columns:1fr; grid-template-rows:repeat(5,minmax(44px,1fr))}
+  .browse-cards .browse-cat-banner{flex-basis:88px; min-height:44px}
+  .browse-cat-body i{display:none}
+}
+@media (min-width:900px){
+  .browse-cards{grid-template-columns:1fr; grid-template-rows:repeat(5,minmax(84px,1fr))}
+  .browse-cards .browse-cat-banner{flex-basis:220px; min-height:84px}
+  .home-split{min-height:380px}
+  .home-half{min-height:180px}
+}
+/* Vertical list fit corrections: stronger selectors beat chooser rules */
+.browse-wrap.chooser .browse-cards .browse-cat{flex-direction:row; align-items:stretch; min-height:0; overflow:hidden}
+.browse-wrap.chooser .browse-cards{grid-template-rows:repeat(5,minmax(0,1fr)); min-height:0}
+.browse-wrap.chooser .browse-cards .browse-cat-banner{flex:0 0 118px; min-height:0; height:auto; border-bottom:none; border-right:1px solid var(--line)}
+.browse-wrap.chooser .browse-cards .browse-cat-foot{flex:1; min-width:0; flex-direction:column; align-items:flex-start; justify-content:center; gap:4px}
+.browse-wrap.chooser .browse-nav-note{display:none}
+@media (max-width:899px){
+  .home-count{display:none}
+  .home-banner{flex-wrap:nowrap}
+  .home-split{min-height:240px}
+  .home-half{min-height:112px}
+  .home-tools{min-height:150px}
+  .browse-wrap.chooser .browse-cards .browse-cat-banner{flex-basis:96px}
+}
+@media (orientation:landscape) and (max-height:500px){
+  .browse-wrap.chooser .browse-cards{grid-template-rows:repeat(5,minmax(0,1fr))}
+  .browse-wrap.chooser .browse-cards .browse-cat-banner{flex-basis:84px}
+  .browse-wrap.chooser .browse-sub{display:none}
+}
+/* LIVE/PBE toggle: no side gap, both halves equal and centred */
+.env-toggle{display:flex; width:100%}
+.env-toggle button{flex:1 1 50%; text-align:center; justify-content:center}
+/* Comp detail must never render blank below stats (APK WebView) */
+@media (max-width:899px) and (orientation:portrait){
+  .comp-layout{display:block}
+  .comp-layout>div{max-height:none; overflow:visible; min-height:0}
+  main>section{min-height:0}
+}

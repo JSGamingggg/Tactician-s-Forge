@@ -113,19 +113,13 @@ private fun WebsiteShell() {
     var canGoBack by remember { mutableStateOf(false) }
     val updateState by AppUpdateCoordinator.uiState.collectAsState()
 
-    /* Automatic update check the second the app launches — no manual
-       check needed. If a newer GitHub release exists the prompt dialog
-       below offers Download & Install straight away. */
+    /* No auto update prompt on launch (Jordon's design): the
+       "Check for comp updates" and "Check for app updates" buttons
+       below are how updates happen. App updates come from GitHub
+       releases now; the dialog's Play Store path is ready for when
+       the app is published there. */
     LaunchedEffect(Unit) {
         AppUpdateCoordinator.refreshSettingsSnapshot(context)
-        AppUpdateCoordinator.checkForUpdates(
-            context = context,
-            userInitiated = false,
-            showInAppModalOnLaunch = true,
-            dispatchOsNotification = false
-        )
-        // Always prompt on launch when an update is waiting.
-        AppUpdateCoordinator.openPromptModalIfAvailable()
     }
 
     AppUpdatePromptDialog(
@@ -201,6 +195,36 @@ private fun WebsiteShell() {
                     Text("Overlay")
                 }
             }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = {
+                        webView?.evaluateJavascript(
+                            "window.__tfRefreshComps && window.__tfRefreshComps()",
+                            null
+                        )
+                    },
+                    modifier = Modifier.weight(1f).padding(end = 6.dp)
+                ) { Text("Check for comp updates") }
+                Button(
+                    onClick = {
+                        scope.launch {
+                            AppUpdateCoordinator.checkForUpdates(
+                                context = context,
+                                userInitiated = true,
+                                showInAppModalOnLaunch = true,
+                                dispatchOsNotification = false
+                            )
+                            AppUpdateCoordinator.openPromptModalIfAvailable()
+                        }
+                    },
+                    modifier = Modifier.weight(1f).padding(start = 6.dp)
+                ) { Text("Check for app updates") }
+            }
             Box(modifier = Modifier.fillMaxSize()) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
@@ -219,7 +243,8 @@ private fun WebsiteShell() {
                             settings.setSupportZoom(false)
                             settings.builtInZoomControls = false
                             settings.displayZoomControls = false
-                            settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                            settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+                            clearCache(true)
                             /* Manual update check from the website About
                                page (button only shows inside the app). */
                             addJavascriptInterface(object {

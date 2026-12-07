@@ -1825,7 +1825,7 @@ function renderAbout() {
 
     <h2 class="teal">Private by design</h2>
     <div class="card">
-      <p class="kv">No accounts, no contact form, no ads, no analytics and no tracking cookies. Favourites, saved boards and settings are stored on your device only. The site is a PWA: install it from your browser (Add to Home screen / Install) and the current patch keeps working offline. <button class="btn gold" data-install-app type="button">Install the app</button> <button class="btn ghost" data-check-app-update type="button"${window.TacticiansForgeApp && window.TacticiansForgeApp.checkForUpdates ? "" : " hidden"}>Check for app updates</button></p>
+      <p class="kv">No accounts, no contact form, no ads, no analytics and no tracking cookies. Favourites, saved boards and settings are stored on your device only. The site is a PWA: install it from your browser (Add to Home screen / Install) and the current patch keeps working offline. <button class="btn gold" data-install-app type="button">Install the app</button> <button class="btn ghost" data-check-comp-update type="button">Check for comp updates</button> <button class="btn ghost" data-check-app-update type="button"${window.TacticiansForgeApp && window.TacticiansForgeApp.checkForUpdates ? "" : " hidden"}>Check for app updates</button></p>
       <p class="kv" style="margin-top:10px">Read-only reference companion: zero memory reading, zero game hooks, zero screen scraping, zero input automation.</p>
     </div>
 
@@ -3523,13 +3523,27 @@ $("#mobileBackBtn").addEventListener("click", goMobileBack);
    break the site. No ads, no Overwolf, nothing else bundled. */
 let _installEvt = null;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); _installEvt = e; });
-/* Android app bridge: manual update check from About (the app also
-   checks automatically on every launch). Button stays hidden on web. */
+/* Android app bridge: manual update buttons (no auto prompt on launch). */
 function syncAppUpdateButton() {
   const hasBridge = !!(window.TacticiansForgeApp && window.TacticiansForgeApp.checkForUpdates);
   document.querySelectorAll("[data-check-app-update]").forEach(b => { b.hidden = !hasBridge; });
 }
+/* Comp update button: fetch live comp data fresh, bypassing caches. */
+window.__tfRefreshComps = async function () {
+  try {
+    toast("Checking for comp updates…");
+    const bust = "?t=" + Date.now();
+    const fresh = await fetch("data/set19_comps.json" + bust, { cache: "no-store" }).then(r => { if (!r.ok) throw new Error("comps " + r.status); return r.json(); });
+    COMPS = fresh;
+    try { REFRESH_STATUS = await fetch("data/refresh_status.json" + bust, { cache: "no-store" }).then(r => r.ok ? r.json() : null); } catch (e) {}
+    syncActiveSetMeta(); paintStaleBanner(); route();
+    toast("Comps updated — " + ((COMPS.live || []).length) + " live comps.");
+    return true;
+  } catch (e) { toast("Comp update failed — check your connection."); return false; }
+};
 document.addEventListener("click", e => {
+  const c = e.target && e.target.closest ? e.target.closest("[data-check-comp-update]") : null;
+  if (c) { window.__tfRefreshComps(); return; }
   const u = e.target && e.target.closest ? e.target.closest("[data-check-app-update]") : null;
   if (u && window.TacticiansForgeApp && window.TacticiansForgeApp.checkForUpdates) {
     window.TacticiansForgeApp.checkForUpdates();

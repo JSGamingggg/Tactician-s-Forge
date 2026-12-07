@@ -1483,7 +1483,7 @@ function hexBoardHtml(comp) {
     if (!h) return `<div class="cell"></div>`;
     const cost = (D19.championCosts && D19.championCosts[h.unit]) || h.cost || 3;
     const items = (h.items || []).slice(0, 3);
-    return `<div class="cell filled ${COST[cost] || "c1"}" title="${esc(h.unit)} · ${cost} cost${h.carry ? " · carry" : ""}${items.length ? " · " + esc(items.join(", ")) : ""}">${faceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items, h.carry)}${h.stars >= 3 ? `<span class="hex-stars">★★★</span>` : ""}${items.length ? `<span class="cell-items">${items.map(n => `<img src="${esc(safeUrl(itemIcon19(n)))}" alt="${esc(n)}" loading="lazy" onerror="this.remove()">`).join("")}</span>` : ""}<span class="cell-name">${esc(h.unit)}</span></div>`;
+    return `<div class="cell filled ${COST[cost] || "c1"}" title="${esc(h.unit)} · ${cost} cost${h.carry ? " · carry" : ""}${items.length ? " · " + esc(items.join(", ")) : ""}">${faceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items, h.carry)}${h.stars >= 3 ? `<span class="hex-stars">★★★</span>` : ""}${items.length ? `<span class="cell-items">${items.map(n => `<img src="${esc(safeUrl(itemIcon19(n)))}" alt="${esc(n)}" title="${esc(n)}" loading="lazy" onerror="this.remove()">`).join("")}</span>` : ""}<span class="cell-name">${esc(h.unit)}</span></div>`;
   }).join("")}</div>`;
 }
 function unitRowHtml(h) {

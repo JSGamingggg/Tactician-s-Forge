@@ -115,16 +115,16 @@ internal fun computeHexBoardLayoutMetrics(
         if (compact) 50f else 60f
     )
     val hexHeightDp = hexWidthDp * 1.12f
-    val itemIconSizeDp = ((hexWidthDp + 8f - 6f) / 3f).coerceIn(
-        if (compact) 12f else 14.5f,
-        if (compact) 16f else 19f
+    val itemIconSizeDp = ((hexWidthDp + 14f - 6f) / 3f).coerceIn(
+        if (compact) 16f else 18f,
+        if (compact) 20f else 23f
     )
     val namePillHeightDp = if (compact) 13.5f else 16f
     // Provide clear vertical room below each hex so item tray + name pill sit cleanly
     // above the next row's portrait while preserving the staggered TFT hex silhouette.
-    val rowStepYDp = hexHeightDp + if (compact) 13.5f else 17.5f
+    val rowStepYDp = hexHeightDp + if (compact) 20f else 24f
     val totalBoardWidthDp = sideMarginDp * 2f + hexWidthDp * 7.5f + gapDp * 7f
-    val bottomClearanceDp = if (compact) 21f else 26f
+    val bottomClearanceDp = if (compact) 29f else 34f
     val totalBoardHeightDp = hexHeightDp + rowStepYDp * (TFT_HEX_ROWS - 1) + bottomClearanceDp
     return HexBoardLayoutMetrics(
         hexWidthDp = hexWidthDp,

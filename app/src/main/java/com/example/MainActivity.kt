@@ -167,37 +167,6 @@ private fun WebsiteShell() {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Tactician's Forge",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f)
-                )
-                Button(onClick = {
-                    when {
-                        OverlayController.isRunning.value -> OverlayController.stop(context)
-                        !OverlayController.canDrawOverlays(context) -> context.startActivity(
-                            Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:" + context.packageName)
-                            )
-                        )
-                        else -> OverlayController.start(context)
-                    }
-                }) {
-                    Icon(
-                        imageVector = Icons.Default.BubbleChart,
-                        contentDescription = null,
-                        modifier = Modifier.padding(end = 6.dp)
-                    )
-                    Text("Overlay")
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -224,6 +193,21 @@ private fun WebsiteShell() {
                     },
                     modifier = Modifier.weight(1f).padding(start = 6.dp)
                 ) { Text("Check for app updates") }
+                Button(
+                    onClick = {
+                        when {
+                            OverlayController.isRunning.value -> OverlayController.stop(context)
+                            !OverlayController.canDrawOverlays(context) -> context.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:" + context.packageName)
+                                )
+                            )
+                            else -> OverlayController.start(context)
+                        }
+                    },
+                    modifier = Modifier.weight(0.7f).padding(start = 6.dp)
+                ) { Text("Overlay") }
             }
             Box(modifier = Modifier.fillMaxSize()) {
                 AndroidView(

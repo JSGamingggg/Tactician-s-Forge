@@ -15,9 +15,6 @@ import com.example.notifications.TftNotificationHelper
 import com.example.prefetch.MetaPrefetchScheduler
 import com.example.prefetch.PrefetchScope
 import com.example.prefetch.PrefetchTelemetryStore
-import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
-import com.google.firebase.messaging.messaging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -60,11 +57,9 @@ class TacticiansForgeApp : Application(), Configuration.Provider, ImageLoaderFac
         TftNotificationHelper.ensureChannels(this)
         PrefetchTelemetryStore.hydrate(this)
         if (!isRobolectricRuntime()) {
-            if (FirebaseApp.getApps(this).isEmpty()) {
-                runCatching { FirebaseApp.initializeApp(this) }
-            }
+            // Local-only since accounts were removed (7 Dec 2026):
+            // no Firebase init, no FCM topic subscriptions.
             schedulePatchMonitor()
-            subscribeToFcmTopics()
             scheduleBackgroundPrefetchOnLaunch()
         }
     }
@@ -96,17 +91,6 @@ class TacticiansForgeApp : Application(), Configuration.Provider, ImageLoaderFac
             context = this,
             triggerImmediateCheck = false
         )
-    }
-
-    private fun subscribeToFcmTopics() {
-        if (FirebaseApp.getApps(this).isEmpty()) return
-        runCatching {
-            Firebase.messaging.subscribeToTopic("tft_patches")
-            Firebase.messaging.subscribeToTopic("tft_trending_comps")
-            Firebase.messaging.subscribeToTopic("tft_app_updates")
-        }.onFailure {
-            Log.d("TacticiansForgeApp", "FCM topic subscription deferred: ${it.message}")
-        }
     }
 
     companion object {

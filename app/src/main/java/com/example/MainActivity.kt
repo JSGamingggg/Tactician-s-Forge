@@ -16,7 +16,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -55,10 +54,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -69,7 +66,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -79,18 +75,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.model.TftEnvironment
-import com.example.data.model.ThemeMode
-import com.example.data.repository.FirestoreUserRepository
 import com.example.data.repository.LocalPreferencesStore
 import com.example.data.repository.MetaRepository
 import com.example.notifications.PatchMonitorWorker
 import com.example.notifications.TftNotificationHelper
 import com.example.overlay.OverlayController
-import com.example.ui.auth.GoogleAuthHelper
 import com.example.ui.components.AppUpdateInAppBanner
 import com.example.ui.components.AppUpdatePromptDialog
 import com.example.ui.screens.AboutScreen
-import com.example.ui.screens.AuthWelcomeScreen
 import com.example.ui.screens.ChampionTierListScreen
 import com.example.ui.screens.MetaSnapshotsScreen
 import com.example.ui.screens.PatchesScreen
@@ -99,16 +91,6 @@ import com.example.ui.util.DisplayRefreshRateHelper
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.UiState
 import com.example.update.AppUpdateStatus
-import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.auth
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.launch
 
 enum class AppTab(
     val key: String,
@@ -129,14 +111,6 @@ enum class AppTab(
             else -> META
         }
     }
-}
-
-internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
-    val listener = FirebaseAuth.AuthStateListener { auth ->
-        trySend(auth.currentUser)
-    }
-    addAuthStateListener(listener)
-    awaitClose { removeAuthStateListener(listener) }
 }
 
 class MainActivity : ComponentActivity() {
@@ -225,21 +199,6 @@ fun AppRoot(
     onConsumedAppUpdateSignal: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val isFirebaseConfigured = remember(context) {
-        GoogleAuthHelper.isFirebaseConfigured(context)
-    }
-    val auth = remember(context, isFirebaseConfigured) {
-        runCatching {
-            if (isFirebaseConfigured) Firebase.auth else null
-        }.getOrNull()
-    }
-    val localStore = remember(context) { LocalPreferencesStore(context.applicationContext) }
-    val currentUser by (auth?.authStateFlow() ?: flowOf(null))
-        .collectAsStateWithLifecycle(initialValue = auth?.currentUser)
-    val isGuestMode by localStore.isGuestModeFlow.collectAsStateWithLifecycle(initialValue = null)
-    val prefs by localStore.preferencesFlow.collectAsStateWithLifecycle(initialValue = null)
-    var attemptedAutoSignIn by rememberSaveable { mutableStateOf(false) }
     var requestedNotifPermissionOnLaunch by rememberSaveable { mutableStateOf(false) }
     val startupNotifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -247,7 +206,6 @@ fun AppRoot(
             PatchMonitorWorker.schedulePeriodicAndChainedBackgroundChecks(context)
         }
     )
-
     LaunchedEffect(Unit) {
         PatchMonitorWorker.schedulePeriodicAndChainedBackgroundChecks(context)
         if (!requestedNotifPermissionOnLaunch &&
@@ -261,71 +219,21 @@ fun AppRoot(
         }
     }
 
-    LaunchedEffect(currentUser, isGuestMode, isFirebaseConfigured) {
-        if (isFirebaseConfigured && currentUser == null && isGuestMode == false && !attemptedAutoSignIn) {
-            attemptedAutoSignIn = true
-            val cm = CredentialManager.create(context)
-            GoogleAuthHelper.attemptAutoSignIn(
-                context = context,
-                credentialManager = cm,
-                scope = scope,
-                onAuthSuccess = {},
-                onUnauthenticated = {}
-            )
-        }
-    }
-
-    when {
-        isFirebaseConfigured && currentUser == null && isGuestMode == null -> {
-            TacticiansForgeTheme(themeMode = ThemeMode.fromRaw(prefs?.themeMode)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                )
-            }
-        }
-        isFirebaseConfigured && currentUser == null && isGuestMode == false -> {
-            TacticiansForgeTheme(themeMode = ThemeMode.fromRaw(prefs?.themeMode)) {
-                Scaffold(
-                    contentWindowInsets = WindowInsets.safeDrawing
-                ) { innerPadding ->
-                    AuthWelcomeScreen(
-                        onExploreAsGuest = {
-                            scope.launch { localStore.setGuestModeChoice(true) }
-                        },
-                        onAuthSuccess = {
-                            scope.launch { localStore.setGuestModeChoice(false) }
-                        },
-                        onAuthError = {},
-                        modifier = Modifier.padding(innerPadding)
-                    )
-                }
-            }
-        }
-        else -> {
-            val sessionKey = currentUser?.uid ?: "guest_local_session"
-            key(sessionKey) {
-                AuthenticatedOrGuestWorkspace(
-                    currentUser = currentUser,
-                    localStore = localStore,
-                    initialTabKey = initialTabKey,
-                    initialEnvironmentKey = initialEnvironmentKey,
-                    pendingTabKey = pendingTabKey,
-                    pendingEnvironmentKey = pendingEnvironmentKey,
-                    openAppUpdateOnLaunch = openAppUpdateOnLaunch,
-                    onConsumedNavigationSignal = onConsumedNavigationSignal,
-                    onConsumedAppUpdateSignal = onConsumedAppUpdateSignal
-                )
-            }
-        }
-    }
+    // Local-only since accounts were removed (7 Dec 2026): no sign-in,
+    // no Firebase. Favourites/preferences/Riot ID live on this device.
+    MainWorkspace(
+        initialTabKey = initialTabKey,
+        initialEnvironmentKey = initialEnvironmentKey,
+        pendingTabKey = pendingTabKey,
+        pendingEnvironmentKey = pendingEnvironmentKey,
+        openAppUpdateOnLaunch = openAppUpdateOnLaunch,
+        onConsumedNavigationSignal = onConsumedNavigationSignal,
+        onConsumedAppUpdateSignal = onConsumedAppUpdateSignal
+    )
 }
 
 @Composable
-private fun AuthenticatedOrGuestWorkspace(
-    currentUser: FirebaseUser?,
-    localStore: LocalPreferencesStore,
+private fun MainWorkspace(
     initialTabKey: String?,
     initialEnvironmentKey: String?,
     pendingTabKey: String?,
@@ -335,21 +243,15 @@ private fun AuthenticatedOrGuestWorkspace(
     onConsumedAppUpdateSignal: () -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-    val uid = currentUser?.uid
-    val sessionKey = uid ?: "guest_local_session"
 
     val mainViewModel: MainViewModel = viewModel(
-        key = "main_$sessionKey",
+        key = "main_local",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
                 MainViewModel(
-                    currentUserId = uid,
                     metaRepository = MetaRepository(app),
                     localStore = LocalPreferencesStore(app),
-                    firestoreRepo = FirestoreUserRepository(app),
                     appContext = app.applicationContext
                 )
             }
@@ -446,20 +348,6 @@ private fun AuthenticatedOrGuestWorkspace(
             snackbarHostState.showSnackbar(msg)
             mainViewModel.consumeSnackbar()
         }
-    }
-
-    val triggerGoogleSignIn = {
-        GoogleAuthHelper.onGoogleSignInClicked(
-            context = context,
-            credentialManager = credentialManager,
-            scope = scope,
-            onAuthSuccess = {
-                scope.launch { localStore.setGuestModeChoice(false) }
-                mainViewModel.showMessage("Signed in with Google! Syncing favorites to Firestore.")
-            },
-            onAuthError = { msg -> mainViewModel.showMessage(msg) },
-            onAuthCancelled = {}
-        )
     }
 
     val toggleOverlayAction = {
@@ -635,7 +523,7 @@ private fun AuthenticatedOrGuestWorkspace(
                                         offlineCacheStatus = offlineCacheStatus,
                                         isRefreshing = isRefreshingVersions,
                                         isCheckingAppUpdate = appUpdateState.status is AppUpdateStatus.Checking,
-                                        isGuestMode = currentUser == null,
+                                        isGuestMode = true,
                                         isOverlayRunning = isOverlayRunning,
                                         onRefreshSync = {
                                             mainViewModel.refreshPatchVersions(notifyIfUpdated = true)
@@ -643,7 +531,7 @@ private fun AuthenticatedOrGuestWorkspace(
                                         onCheckAppUpdates = {
                                             mainViewModel.checkForAppUpdate(userInitiated = true)
                                         },
-                                        onSignInRequested = triggerGoogleSignIn,
+                                        onSignInRequested = {},
                                         onToggleOverlay = toggleOverlayAction,
                                         onToggleFavorite = mainViewModel::toggleFavorite,
                                         onTogglePin = mainViewModel::toggleOverlayPin,
@@ -673,11 +561,11 @@ private fun AuthenticatedOrGuestWorkspace(
                                             liveVersionInfo = liveVersionInfo,
                                             offlineCacheStatus = offlineCacheStatus,
                                             isRefreshing = isRefreshingVersions,
-                                            isGuestMode = currentUser == null,
+                                            isGuestMode = true,
                                             onRefreshSync = {
                                                 mainViewModel.refreshPatchVersions(notifyIfUpdated = true)
                                             },
-                                            onSignInRequested = triggerGoogleSignIn,
+                                            onSignInRequested = {},
                                             patches = patchFeed,
                                             comps = metaComps,
                                             favoriteIds = favIds,
@@ -706,7 +594,6 @@ private fun AuthenticatedOrGuestWorkspace(
                                         preferences = preferences,
                                         themeMode = themeMode,
                                         isOverlayRunning = isOverlayRunning,
-                                        currentUser = currentUser,
                                         appUpdateState = appUpdateState,
                                          onCheckAppUpdate = { mainViewModel.checkForAppUpdate(userInitiated = true) },
                                          onSaveGithubRepo = mainViewModel::saveGithubRepo,
@@ -721,21 +608,7 @@ private fun AuthenticatedOrGuestWorkspace(
                                          onSetThemeMode = mainViewModel::setThemeMode,
                                          onToggleOverlay = toggleOverlayAction,
                                          onShowMessage = mainViewModel::showMessage,
-                                         onAuthSuccess = {
-                                             scope.launch { localStore.setGuestModeChoice(false) }
-                                             mainViewModel.showMessage("Signed in with Google! Syncing favorites to Firestore.")
-                                         },
-                                         onAuthError = { msg -> mainViewModel.showMessage(msg) },
-                                         onSignedOut = {
-                                             scope.launch { localStore.setGuestModeChoice(false) }
-                                             mainViewModel.showMessage("Signed out — choose Explore as Guest or Sign in.")
-                                         },
                                          onClearLocalData = mainViewModel::clearLocalAppData,
-                                         onDeleteAccountData = {
-                                             mainViewModel.deleteCloudAccountAndData {
-                                                 scope.launch { localStore.setGuestModeChoice(true) }
-                                             }
-                                         },
                                          modifier = contentModifier
                                      )
                                  }

@@ -198,6 +198,8 @@ import com.example.ui.theme.ArcaneCyan
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.BrushedGold
 import com.example.ui.theme.DeepSlate
+import com.example.ui.theme.MistText
+import com.example.ui.theme.MutedSlateText
 import com.example.ui.theme.MythicViolet
 import com.example.ui.theme.NerfCrimson
 import com.example.ui.theme.ObsidianVoid
@@ -1664,12 +1666,12 @@ private fun OverlayFloatingBauble(
         // across the entire 58dp hit zone while the visual bauble is 48dp (with headroom for drag scale & shadow).
         Surface(
             shape = CircleShape,
-            color = if (isDrawerOpen) DeepSlate.copy(alpha = 0.98f) else ObsidianVoid.copy(alpha = 0.96f),
+            color = DeepSlate.copy(alpha = 0.98f),
             border = BorderStroke(
-                width = if (isDragging || isDrawerOpen) 2.dp else 1.5.dp,
+                width = if (isDragging || isDrawerOpen) 2.5.dp else 2.dp,
                 brush = borderBrush
             ),
-            shadowElevation = if (isDragging || isDrawerOpen) 8.dp else 5.dp,
+            shadowElevation = if (isDragging || isDrawerOpen) 12.dp else 8.dp,
             modifier = Modifier
                 .size(OVERLAY_BAUBLE_VISUAL_SIZE_DP.dp)
                 .testTag("overlay_bubble_visual")
@@ -1689,6 +1691,7 @@ private fun OverlayFloatingBauble(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
+                            .padding(3.dp)
                             .clip(CircleShape)
                     )
                 }
@@ -1912,13 +1915,13 @@ private fun OverlayDrawerContent(
     val clampedOverlayOpacity = clampOverlayOpacity(overlayOpacity)
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = ObsidianVoid.copy(alpha = 0.96f),
+        shape = RoundedCornerShape(20.dp),
+        color = ObsidianVoid.copy(alpha = 0.98f),
         border = BorderStroke(
-            width = 1.6.dp,
-            brush = Brush.linearGradient(listOf(BrightGold, ArcaneCyan))
+            width = 1.dp,
+            brush = Brush.linearGradient(listOf(BrightGold, SlateOutline, ArcaneCyan))
         ),
-        shadowElevation = 16.dp,
+        shadowElevation = 18.dp,
         modifier = surfaceSizeModifier
             .graphicsLayer {
                 alpha = clampedOverlayOpacity
@@ -1985,7 +1988,7 @@ private fun OverlayDrawerContent(
                             Icon(
                                 imageVector = Icons.Default.DragIndicator,
                                 contentDescription = "Drag to move overlay",
-                                tint = Color(0xFF93A1B8),
+                                tint = MutedSlateText,
                                 modifier = Modifier.size(16.dp)
                             )
                             Icon(
@@ -1996,9 +1999,9 @@ private fun OverlayDrawerContent(
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = "LIVE MATCH",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = BrightGold,
+                                text = "Live Match",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MistText,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
@@ -2081,7 +2084,7 @@ private fun OverlayDrawerContent(
                                 tint = when {
                                     sessionState.isOpacityControlOpen -> BrightGold
                                     isOpacityCustom -> ArcaneCyan
-                                    else -> Color(0xFFB7C4D8)
+                                    else -> MutedSlateText
                                 },
                                 modifier = Modifier.size(16.dp)
                             )
@@ -2100,7 +2103,7 @@ private fun OverlayDrawerContent(
                                 .size(32.dp)
                                 .testTag("overlay_minimize_bubble_button")
                         ) {
-                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close overlay drawer (keep bauble visible)", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close overlay drawer (keep bauble visible)", tint = MistText, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -2339,7 +2342,7 @@ private fun OverlayDrawerContent(
                                                     Icon(
                                                         imageVector = Icons.Default.Close,
                                                         contentDescription = "Close champion inspector",
-                                                        tint = Color(0xFFB7C4D8),
+                                                        tint = MutedSlateText,
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                 }
@@ -2418,7 +2421,7 @@ private fun OverlayDrawerContent(
                                                     "No compositions match the active ${activeEnv.label} or tier filter."
                                             },
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = Color(0xFF93A1B8)
+                                            color = MutedSlateText
                                         )
                                         if (sessionState.hasActiveArmyFilters) {
                                             Surface(
@@ -2631,9 +2634,9 @@ private fun OverlayDrawerContent(
                         }
 
                         AnimatedVisibility(visible = !copyBannerMessage.isNullOrBlank()) {
-                            val bannerBg = if (copyBannerIsError) Color(0xFF3A2312) else Color(0xFF103128)
-                            val bannerBorder = if (copyBannerIsError) Color(0xFFF39C12) else Color(0xFF2ECC71)
-                            val bannerTextColor = if (copyBannerIsError) Color(0xFFFFE5B8) else Color(0xFFD6F9E5)
+                            val bannerBg = if (copyBannerIsError) DeepSlate else DeepSlate
+                            val bannerBorder = if (copyBannerIsError) BrightGold else ArcaneCyan
+                            val bannerTextColor = if (copyBannerIsError) MistText else MistText
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = bannerBg,
@@ -2685,7 +2688,7 @@ private fun OverlayDrawerContent(
                             Text(
                                 text = "Drag edge/corner to resize • ${drawerDims.widthDp.value.roundToInt()}×${drawerDims.maxHeightDp.value.roundToInt()}dp",
                                 fontSize = 9.sp,
-                                color = Color(0xFF93A1B8),
+                                color = MutedSlateText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -2933,7 +2936,7 @@ private fun OverlayTierSubHeader(
                         text = "${comps.size} ${if (comps.size == 1) "Comp" else "Comps"}",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (expanded) Color.White else Color(0xFFE3EBFA)
+                        color = if (expanded) MistText else MistText
                     )
                 }
                 Row(
@@ -2962,7 +2965,7 @@ private fun OverlayTierSubHeader(
                     Icon(
                         imageVector = Icons.Default.ExpandMore,
                         contentDescription = if (expanded) "Collapse ${tier.label}-Tier" else "Expand ${tier.label}-Tier",
-                        tint = if (expanded) tierColor else Color(0xFF9FB0CC),
+                        tint = if (expanded) tierColor else MutedSlateText,
                         modifier = Modifier
                             .size(18.dp)
                             .rotate(rotation)
@@ -3044,7 +3047,7 @@ private fun OverlayTraitSubHeader(
                         text = traitName,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (expanded) Color.White else Color(0xFFE3EBFA),
+                        color = if (expanded) MistText else MistText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -3082,7 +3085,7 @@ private fun OverlayTraitSubHeader(
                     Icon(
                         imageVector = Icons.Default.ExpandMore,
                         contentDescription = if (expanded) "Collapse $traitName trait group" else "Expand $traitName trait group",
-                        tint = if (expanded) accentColor else Color(0xFF9FB0CC),
+                        tint = if (expanded) accentColor else MutedSlateText,
                         modifier = Modifier
                             .size(18.dp)
                             .rotate(rotation)
@@ -3182,7 +3185,7 @@ private fun OverlayCompLeftDetailPane(
                         Icon(
                             imageVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
                             contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
-                            tint = if (isFavorite) BrightGold else Color(0xFF93A1B8),
+                            tint = if (isFavorite) BrightGold else MutedSlateText,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -3195,7 +3198,7 @@ private fun OverlayCompLeftDetailPane(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close composition details",
-                            tint = Color(0xFFB7C4D8),
+                            tint = MutedSlateText,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -3212,7 +3215,7 @@ private fun OverlayCompLeftDetailPane(
                     Text(
                         text = comp.title,
                         style = MaterialTheme.typography.titleSmall,
-                        color = Color.White,
+                        color = MistText,
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -3354,7 +3357,7 @@ private fun OverlayCompCard(
                     Text(
                         text = comp.title,
                         style = MaterialTheme.typography.titleSmall,
-                        color = Color.White,
+                        color = MistText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -3385,7 +3388,7 @@ private fun OverlayCompCard(
                         Icon(
                             imageVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
                             contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
-                            tint = if (isFavorite) BrightGold else Color(0xFF93A1B8),
+                            tint = if (isFavorite) BrightGold else MutedSlateText,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -3523,7 +3526,7 @@ private fun OverlayCompCard(
                         "Tap card for Full Board Roster, Unit Items & Level Guide"
                     },
                     fontSize = 9.sp,
-                    color = Color(0xFF7D8DA6),
+                    color = MutedSlateText,
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
@@ -3538,7 +3541,7 @@ private fun OverlayCopyCodeButton(
     onClick: () -> Unit,
     testTag: String
 ) {
-    val accent = if (copied) Color(0xFF2ECC71) else ArcaneCyan
+    val accent = if (copied) ArcaneCyan else ArcaneCyan
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
@@ -3595,7 +3598,7 @@ private fun OverlayEnvChip(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (selected) accentColor else Color(0xFFA6B6D4),
+                    tint = if (selected) accentColor else MutedSlateText,
                     modifier = Modifier.size(12.dp)
                 )
             }
@@ -3603,7 +3606,7 @@ private fun OverlayEnvChip(
                 text = label,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (selected) accentColor else Color(0xFFA6B6D4),
+                color = if (selected) accentColor else MutedSlateText,
                 maxLines = 1
             )
         }
@@ -3645,7 +3648,7 @@ private fun OverlayOpacityControlBar(
                 text = stringResource(R.string.overlay_opacity_label),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFFD5E1F2),
+                color = MistText,
                 maxLines = 1
             )
             Text(
@@ -3727,7 +3730,7 @@ private fun OverlayOpacityPresetChip(
             text = label,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (selected) ArcaneCyan else Color(0xFFB7C4D8),
+            color = if (selected) ArcaneCyan else MutedSlateText,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
         )
     }

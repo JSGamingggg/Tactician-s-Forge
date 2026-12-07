@@ -1,5 +1,7 @@
 package com.example.overlay
 
+// Overlay visuals follow the website/app theme (navy, gold, teal).
+
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.app.Service

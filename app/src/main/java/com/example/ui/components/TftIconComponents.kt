@@ -486,8 +486,7 @@ fun TftChampionAvatar(
     val context = LocalContext.current
     val rev = TftAssetIconResolver.catalogRevision
     val cleanName = remember(name, rev) { formatChampionDisplayName(name) }
-    val skinsOn = TftAssetIconResolver.showChampionSkins
-    val fallbackUrls = remember(cleanName, environment, TftAssetIconResolver.ddragonVersion, rev, skinsOn) {
+    val fallbackUrls = remember(cleanName, environment, TftAssetIconResolver.ddragonVersion, rev) {
         TftAssetIconResolver.resolveChampionIconFallbackUrls(cleanName, environment)
     }
     var attemptIndex by remember(fallbackUrls) { mutableIntStateOf(0) }

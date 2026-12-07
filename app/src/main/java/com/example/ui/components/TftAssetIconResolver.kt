@@ -4,7 +4,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import android.content.Context
 import com.example.data.model.TftEnvironment
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -30,18 +29,8 @@ object TftAssetIconResolver {
     /** Champion skins toggle: true = set skin art (default), false = base icon. */
     var showChampionSkins: Boolean by mutableStateOf(true)
         private set
-    private var skinsPrefLoaded = false
-    fun loadShowChampionSkins(context: Context) {
-        if (skinsPrefLoaded) return
-        skinsPrefLoaded = true
-        showChampionSkins = context.getSharedPreferences("tft_ui_prefs", Context.MODE_PRIVATE)
-            .getBoolean("show_champion_skins", true)
-    }
-    fun setShowChampionSkins(context: Context, on: Boolean) {
+    fun setShowChampionSkins(on: Boolean) {
         showChampionSkins = on
-        skinsPrefLoaded = true
-        context.getSharedPreferences("tft_ui_prefs", Context.MODE_PRIVATE)
-            .edit().putBoolean("show_champion_skins", on).apply()
     }
 
     private var dynamicChampionImages: Map<String, String> by mutableStateOf(emptyMap())

@@ -714,7 +714,8 @@ private fun TftHexTileCell(
         contentAlignment = Alignment.Center
     ) {
         if (unit != null) {
-            val urls = remember(unit.unitName, environment, catalogRev) {
+            val skinsOn = TftAssetIconResolver.showChampionSkins
+            val urls = remember(unit.unitName, environment, catalogRev, skinsOn) {
                 val square = TftAssetIconResolver.resolveSquareChampionPortraitUrl(unit.unitName, environment)
                 val fallbacks = TftAssetIconResolver.resolveChampionIconFallbackUrls(unit.unitName, environment)
                 (listOfNotNull(square) + fallbacks).distinct()

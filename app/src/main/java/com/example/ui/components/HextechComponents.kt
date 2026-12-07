@@ -971,11 +971,15 @@ fun CompLevelTransitionGuideSection(
                 valueTransform = { it.cost }
             )
     }
+    // Legacy cached comps packed stats/tips into notes+guide; that raw
+    // dump duplicated the clean sections, so never render it.
     val cleanSiteGuide = remember(comp.levelingGuide) {
         sanitizeExternalSourceMentions(comp.levelingGuide).trim()
+            .takeUnless { it.contains("Stage 2:") || it.contains("Early board:") }.orEmpty()
     }
     val cleanSiteNotes = remember(comp.notes) {
         sanitizeExternalSourceMentions(comp.notes).trim()
+            .takeUnless { it.contains("Early board:") || it.contains("Carousel priority:") || it.startsWith("Avg ") }.orEmpty()
     }
     val showSiteGuideBanner = cleanSiteGuide.isNotBlank() &&
         !cleanSiteGuide.equals("${comp.playstyle} • ${comp.setName} (${comp.patchTag})", ignoreCase = true)
@@ -1129,7 +1133,7 @@ fun CompLevelTransitionGuideSection(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     val boardLabel = when (idx) {
-                                        0 -> "Early Board (${stage.units.size} units)"
+                                        0 -> "Opener — temporary units (${stage.units.size})"
                                         stages.lastIndex -> "Final Board (${stage.units.size} units)"
                                         else -> "Mid Board (${stage.units.size} units)"
                                     }

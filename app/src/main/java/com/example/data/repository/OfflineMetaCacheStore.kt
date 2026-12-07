@@ -136,7 +136,7 @@ data class OfflineMetaBundle(
         // caches holding the invented ratings.
         // Bumped 38 -> 39 on 7 Dec 2026: detected set regressed 19->18 again,
         // merging Set 18 catalog (140/227/378 counts). Purge poisoned caches.
-        const val CURRENT_CACHE_VERSION = 39
+        const val CURRENT_CACHE_VERSION = 40
     }
 }
 

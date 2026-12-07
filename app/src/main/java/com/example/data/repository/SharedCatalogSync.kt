@@ -297,60 +297,9 @@ object SharedCatalogSync {
         val win = obj.optDouble("winRate", 0.0)
         val games = obj.optLong("games", 0L)
         val trend = if (obj.has("trend") && !obj.isNull("trend")) obj.optDouble("trend", 0.0) else null
-        val difficulty = obj.optString("difficulty", "").trim()
-        val carousel = stringList(obj.optJSONArray("carousel"))
-        val levelUps = stringList(obj.optJSONArray("levelUps"))
-        val earlyBoard = ArrayList<String>()
-        obj.optJSONArray("early")?.let { earlyArr ->
-            for (i in 0 until earlyArr.length()) {
-                val u = earlyArr.optJSONObject(i) ?: continue
-                val unit = u.optString("unit", "").trim()
-                if (unit.isBlank()) continue
-                val unitItems = stringList(u.optJSONArray("items"))
-                val stars = u.optInt("stars", 0)
-                earlyBoard.add(
-                    buildString {
-                        append(unit)
-                        if (stars > 1) append(" ").append(stars).append("-star")
-                        if (unitItems.isNotEmpty()) append(" (").append(unitItems.joinToString(", ")).append(")")
-                    }
-                )
-            }
-        }
-        val tips = ArrayList<String>()
-        obj.optJSONArray("tips")?.let { tipsArr ->
-            for (i in 0 until tipsArr.length()) {
-                val t = tipsArr.optJSONObject(i) ?: continue
-                val tip = t.optString("tip", "").trim()
-                if (tip.isBlank()) continue
-                val stage = t.optString("stage", "").trim()
-                tips.add(if (stage.isBlank()) tip else "$stage: $tip")
-            }
-        }
-        // MetaComp has no dedicated fields for games/trend/difficulty/
-        // early board/tips/carousel, so they are carried in the fields
-        // the comp detail screen already shows (notes + levelling
-        // guide) instead of being dropped in sync.
-        val trendText = when {
-            trend == null -> "new"
-            kotlin.math.abs(trend) < 0.005 -> "steady"
-            trend < 0 -> "avg place ${"%.2f".format(Locale.US, trend)} since the last update"
-            else -> "avg place +${"%.2f".format(Locale.US, trend)} since the last update"
-        }
-        val detailNotes = buildList {
-            if (avg > 0.0) {
-                add("Avg ${"%.2f".format(Locale.US, avg)} • Top 4 ${"%.1f".format(Locale.US, top4)}% • Win ${"%.1f".format(Locale.US, win)}%")
-            } else {
-                add("No stats for this comp yet.")
-            }
-            add(if (games > 0L) "Games: $games" else "Games: —")
-            add("Trend: $trendText")
-            if (difficulty.isNotBlank()) add("Difficulty: $difficulty")
-            if (earlyBoard.isNotEmpty()) add("Early board: ${earlyBoard.joinToString(", ")}")
-            if (levelUps.isNotEmpty()) add("Level-ups: ${levelUps.joinToString(", ")}")
-            if (carousel.isNotEmpty()) add("Carousel priority: ${carousel.joinToString(", ")}")
-            if (tips.isNotEmpty()) add("Tips:\n${tips.joinToString("\n")}")
-        }.joinToString("\n")
+        // Stats, early opener, carousel and tips already have clean
+        // dedicated sections in comp detail; never pack them into
+        // notes/levelingGuide or they render as a duplicated raw dump.
         // The app's merger keeps the source URL on every comp so the
         // existing source gates (isAllowedLiveSource / isAllowedPbeSource)
         // keep passing for shared comps. The URL is never shown in the UI.
@@ -376,8 +325,8 @@ object SharedCatalogSync {
             coreUnits = coreUnits,
             hexPlacements = placements,
             augmentPriorities = augments,
-            levelingGuide = tips.joinToString("\n"),
-            notes = detailNotes,
+            levelingGuide = "",
+            notes = "",
             sourceUrl = sourceUrl,
             teamPlannerCode = obj.optString("teamPlannerCode", ""),
             levelGuideStages = stages

@@ -1645,13 +1645,13 @@ function renderCompDetail(id) {
       </div>
       <div>
         ${collapsibleHtml("Level guide & transitions", levelGuideFor(c).length + " stages", stageHtml || `<p class="muted">No level guide for this comp yet.</p>`)}
-        <h2>Early board</h2>
+        <h2>Opener — temporary units</h2>
+        <p class="muted small" style="margin-bottom:6px">Early holders only — these are swapped out for the final board above, they are not part of the finished army.</p>
         <div class="roster">${(c.early || []).map(u => faceHtml(champIcon19(u.unit), u.unit, COST[(D19.championCosts && D19.championCosts[u.unit]) || 3] || "c1", u.items)).join("") || `<span class="muted">—</span>`}</div>
         ${(c.early || []).some(u => (u.items || []).length) ? `<p class="muted small" style="margin-top:6px">${(c.early || []).filter(u => (u.items || []).length).map(u => esc(u.unit) + ": " + esc(u.items.join(", "))).join(" · ")}</p>` : ""}
         ${c.levelUps && c.levelUps.length ? `<h2>Level-up units</h2><div class="roster">${c.levelUps.map(u => faceHtml(champIcon19(u), u, COST[(D19.championCosts && D19.championCosts[u]) || 3] || "c1")).join("")}</div>` : ""}
         ${(c.augments || []).length ? collapsibleHtml("Augments", c.augments.length + " augments", `<div class="tag-row">${c.augments.map(n => `<button type="button" class="item-chip" data-pop="aug:${esc(n)}">${augThumbHtml(n)}${esc(n)}</button>`).join("")}</div>`) : ""}
         ${(c.carousel || []).length ? collapsibleHtml("Carousel priority", c.carousel.length + " items", `<div class="tag-row">${c.carousel.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>`) : ""}
-        ${(c.tips || []).filter(t => t.tip && !GENERIC_STAGE_TIP.test(t.tip)).length ? collapsibleHtml("Tips", (c.tips || []).filter(t => t.tip && !GENERIC_STAGE_TIP.test(t.tip)).length + " tips", `<ul class="tips">${(c.tips || []).filter(t => t.tip && !GENERIC_STAGE_TIP.test(t.tip)).map(t => `<li><b>${esc(t.stage)}:</b> ${esc(t.tip)}</li>`).join("")}</ul>`) : ""}
         ${pivotOptions(c)}
         ${compVariantsHtml(c)}
         <div class="card share-card">

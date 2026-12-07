@@ -714,8 +714,7 @@ private fun TftHexTileCell(
         contentAlignment = Alignment.Center
     ) {
         if (unit != null) {
-            val skinsOn = TftAssetIconResolver.showChampionSkins
-            val urls = remember(unit.unitName, environment, catalogRev, skinsOn) {
+            val urls = remember(unit.unitName, environment, catalogRev) {
                 val square = TftAssetIconResolver.resolveSquareChampionPortraitUrl(unit.unitName, environment)
                 val fallbacks = TftAssetIconResolver.resolveChampionIconFallbackUrls(unit.unitName, environment)
                 (listOfNotNull(square) + fallbacks).distinct()
@@ -845,6 +844,27 @@ private fun TftHexUnitBadgesOverlay(
                         }
                     }
                 }
+            }
+        }
+
+        // Carry symbol badge, top-right of the hex (border stays cost colour)
+        if (unit.isCarry) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = (-6).dp, y = 3.dp)
+                    .size(if (compact) 14.dp else 17.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFF2B01E))
+                    .border(1.dp, Color(0xCC060C18), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.WorkspacePremium,
+                    contentDescription = "Main Carry",
+                    tint = Color(0xFF1A1200),
+                    modifier = Modifier.size(if (compact) 9.dp else 11.dp)
+                )
             }
         }
 

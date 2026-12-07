@@ -1,0 +1,805 @@
+{
+ "augmentNote": "No augment tier list (S/A/B) is shown on this site: the Set 19 catalog carries no quality rating for augments, and no rating is invented. Augments are listed by tier (Silver / Gold / Prismatic) with their full in-game text — read the effect, not a letter grade. Each comp page lists the augments that fit that comp.",
+ "carousel": {
+  "note": "Carousel priority is per-comp — every comp page lists its own carousel order. General rules for Set 19:",
+  "rules": [
+   "Take the component your carry's first completed item needs — a slammed item early beats a perfect item late.",
+   "Stage 2 and 3 carousels no longer offer all 2-cost or all 3-cost rounds (removed in 19.1); Stage 4+ carousels are less likely to offer 'More 5-costs'.",
+   "If your carry is contested, take their champion from the carousel even without the right item — the unit matters more than the component.",
+   "Spatula and Frying Pan open emblem lines; only take one if your comp actually wants the emblem."
+  ]
+ },
+ "collab": {
+  "balance191b": "In the 19.1 mid-patch update Riot lowered Collab reward value on Stages 3/4/5 and lowered the chance of 3-cost rewards on Stages 3/4.",
+  "checkIngame": "This game's Collab champions can only be seen in-game — the site cannot know them before your game starts.",
+  "text": "Collab is a trait that lands on a different set of champions each game — which champions carry Collab changes from game to game, so check your champions in-game to see this game's Collab set. Collab champions drop loot orbs, and Collab is tied to Sona's unlock: Sona unlocks when Collab champions are inspired 20 times during player combat (Level 10)."
+ },
+ "econ": {
+  "baseIncome": [
+   {
+    "gold": 2,
+    "round": "1-2"
+   },
+   {
+    "gold": 2,
+    "round": "1-3"
+   },
+   {
+    "gold": 3,
+    "round": "1-4"
+   },
+   {
+    "gold": 4,
+    "round": "2-1"
+   },
+   {
+    "gold": 5,
+    "round": "2-2 onward"
+   }
+  ],
+  "interest": [
+   {
+    "bonus": 0,
+    "gold": "0–9"
+   },
+   {
+    "bonus": 1,
+    "gold": "10–19"
+   },
+   {
+    "bonus": 2,
+    "gold": "20–29"
+   },
+   {
+    "bonus": 3,
+    "gold": "30–39"
+   },
+   {
+    "bonus": 4,
+    "gold": "40–49"
+   },
+   {
+    "bonus": 5,
+    "gold": "50+"
+   }
+  ],
+  "notes": [
+   "Win and loss streaks pay the same: a 2-streak pays +1 gold whether you are winning or losing.",
+   "Interest is +1 gold per 10 gold held, capped at +5 at 50 gold. Gold above 50 earns no extra interest — spend it or roll it.",
+   "Maximum income in one round: 5 base + 5 interest + 3 streak + 1 for the win = 14 gold.",
+   "A 1-star unit sells for its full cost. A 2-star or 3-star unit of cost 2 or higher sells for the total gold invested minus 1."
+  ],
+  "streaks": [
+   {
+    "bonus": 1,
+    "streak": "2–4"
+   },
+   {
+    "bonus": 2,
+    "streak": "5"
+   },
+   {
+    "bonus": 3,
+    "streak": "6+"
+   }
+  ],
+  "winBonus": 1
+ },
+ "leveling": {
+  "note": "Typical level timings, not rules — deviate when your game state says so (level early if you are bleeding HP, stay low if you are slow-rolling a 1/2/3-cost carry).",
+  "patterns": [
+   {
+    "for": "4-cost carries (most meta comps)",
+    "name": "Fast 8",
+    "plan": "Level 4 at 2-1, 5 at 2-5, 6 at 3-2, 7 at 3-5 to 4-1, 8 at 4-1 to 4-2, then roll down for your 4-cost carry 2-star and a stable frontline. Push 9 only once stable."
+   },
+   {
+    "for": "5-cost / legendary boards",
+    "name": "Fast 9",
+    "plan": "Same curve as Fast 8, but save through Stage 4 instead of rolling down — reach 9 at 5-1 or later, healthy, then roll for 5-costs. Only works if you are healthy and rich; if you are bleeding, roll at 8 instead."
+   },
+   {
+    "for": "Flexible / mixed-cost boards",
+    "name": "Standard",
+    "plan": "Level on curve (4 at 2-1, 5 at 2-5, 6 at 3-2, 7 at 3-5 to 4-1, 8 at 4-2), rolling only enough to stabilize at each step. Keep 50 gold banked for interest whenever you can."
+   },
+   {
+    "for": "1/2/3-cost 3-star carries",
+    "name": "Reroll (slow roll)",
+    "plan": "Stay at level 5, 6 or 7 depending on your carry's cost (1-cost: level 5, 2-cost: level 6, 3-cost: level 7), roll above 50 gold each round until the carry is 3-star, then level to 8 for the rest of the board."
+   }
+  ],
+  "timings": [
+   {
+    "around": "2-1",
+    "level": 4,
+    "why": "Free on natural XP."
+   },
+   {
+    "around": "2-5",
+    "level": 5,
+    "why": "A fifth unit is a large gain on a small board."
+   },
+   {
+    "around": "3-2",
+    "level": 6,
+    "why": "Board slots to survive Stage 3 while you save."
+   },
+   {
+    "around": "3-5 to 4-1",
+    "level": 7,
+    "why": "3-costs peak here (43% per slot). Reroll comps stop here."
+   },
+   {
+    "around": "4-1 to 4-2",
+    "level": 8,
+    "why": "4-costs jump from 10% to 30% per slot. The rolldown level."
+   },
+   {
+    "around": "5-1 onward",
+    "level": 9,
+    "why": "Only if healthy and the game is still going."
+   }
+  ]
+ },
+ "patch": "19.1",
+ "patchDiffs": {
+  "19.1": {
+   "changes": [
+    {
+     "after": "94 champions · 32 unlockable · 7-cost units",
+     "before": "Set 18",
+     "dir": "info",
+     "what": "Set 19 Prismatic Tour launches"
+    },
+    {
+     "after": "32 champions locked behind in-game conditions",
+     "before": "—",
+     "dir": "info",
+     "what": "Unlockable Champions mechanic returns"
+    },
+    {
+     "after": "Heartsteel, K/DA, Pentakill, True Damage, Ionic Spark",
+     "before": "—",
+     "dir": "info",
+     "what": "Prismatic Trait Quests"
+    },
+    {
+     "after": "Bloodthirster, Blue Buff, Crownguard, Deathblade, Rabadon's, Shojin, Titan's Resolve",
+     "before": "Set 18 versions",
+     "dir": "info",
+     "what": "Core items reworked"
+    }
+   ],
+   "label": "19.1 launch (1 Dec 2026) — Set 19 release",
+   "note": "Set 19 launched with 19.1: 94 champions, 32 unlockable, 7-cost units, music-band traits and reworked core items. The launch notes are system changes rather than per-unit numbers — read the full notes on the Patches page."
+  },
+  "19.1b": {
+   "changes": [
+    {
+     "after": "1160 AP",
+     "before": "1240 AP",
+     "dir": "nerf",
+     "what": "Seraphine — 3-star Ability Damage"
+    },
+    {
+     "after": "27/40 AP",
+     "before": "28/42 AP",
+     "dir": "nerf",
+     "what": "Ahri — Foxfire Damage"
+    },
+    {
+     "after": "45/68 AP",
+     "before": "42/63 AP",
+     "dir": "buff",
+     "what": "Kayle — Bonus Ability Damage Per Sword"
+    },
+    {
+     "after": "60%",
+     "before": "50%",
+     "dir": "buff",
+     "what": "Yone — % Strikes on Primary Target"
+    },
+    {
+     "after": "42/63 AD/AP",
+     "before": "40/60 AD/AP",
+     "dir": "buff",
+     "what": "Yone — Ability Damage, Small Strikes"
+    },
+    {
+     "after": "200/300 AD/AP",
+     "before": "185/280 AD/AP",
+     "dir": "buff",
+     "what": "Yone — Primary Target Damage"
+    },
+    {
+     "after": "22",
+     "before": "30",
+     "dir": "nerf",
+     "what": "Sona — K/DA Mana Regen Per 3"
+    },
+    {
+     "after": "240",
+     "before": "220",
+     "dir": "nerf",
+     "what": "Sona — Total Mana"
+    },
+    {
+     "after": "Lowered",
+     "before": "Stages 3/4/5",
+     "dir": "nerf",
+     "what": "Collab — Reward value"
+    },
+    {
+     "after": "Lowered",
+     "before": "Stages 3/4",
+     "dir": "nerf",
+     "what": "Collab — Chance of 3-cost rewards"
+    },
+    {
+     "after": "24",
+     "before": "22",
+     "dir": "buff",
+     "what": "Advanced Loan — Gold"
+    },
+    {
+     "after": "35%",
+     "before": "25%",
+     "dir": "buff",
+     "what": "Bonus Gifts — Proc chance"
+    },
+    {
+     "after": "30",
+     "before": "25",
+     "dir": "buff",
+     "what": "Double Trouble — All stats"
+    },
+    {
+     "after": "18",
+     "before": "30",
+     "dir": "nerf",
+     "what": "Flexible — Health per emblem"
+    },
+    {
+     "after": "45%",
+     "before": "40%",
+     "dir": "buff",
+     "what": "Good For Something — Drop chance"
+    },
+    {
+     "after": "10%",
+     "before": "12%",
+     "dir": "nerf",
+     "what": "Soul Awakening — Max Stack True Damage"
+    },
+    {
+     "after": "8%",
+     "before": "9%",
+     "dir": "nerf",
+     "what": "Spirit of Redemption — Healing"
+    },
+    {
+     "after": "1/2/3.5",
+     "before": "1.5/2.5/4",
+     "dir": "nerf",
+     "what": "Verticality — AD/AP"
+    },
+    {
+     "after": "1.5/2/3",
+     "before": "1.5/2/3.5",
+     "dir": "nerf",
+     "what": "Verticality — Resists"
+    },
+    {
+     "after": "15%",
+     "before": "18%",
+     "dir": "nerf",
+     "what": "Bloodthirster — AD/AP"
+    },
+    {
+     "after": "25%",
+     "before": "30%",
+     "dir": "nerf",
+     "what": "Bloodthirster — Shield HP Ratio"
+    },
+    {
+     "after": "6",
+     "before": "5",
+     "dir": "buff",
+     "what": "Blue Buff — Mana Regen"
+    },
+    {
+     "after": "150",
+     "before": "100",
+     "dir": "buff",
+     "what": "Crownguard — Health"
+    },
+    {
+     "after": "10",
+     "before": "20",
+     "dir": "nerf",
+     "what": "Crownguard — AP"
+    },
+    {
+     "after": "60%",
+     "before": "55%",
+     "dir": "buff",
+     "what": "Deathblade — AD"
+    },
+    {
+     "after": "350",
+     "before": "250",
+     "dir": "buff",
+     "what": "Ionic Spark — HP"
+    },
+    {
+     "after": "60%",
+     "before": "55%",
+     "dir": "buff",
+     "what": "Rabadon's Deathcap — AP"
+    },
+    {
+     "after": "18%",
+     "before": "15%",
+     "dir": "buff",
+     "what": "Spear of Shojin — AD/AP"
+    },
+    {
+     "after": "60 XP",
+     "before": "56 XP",
+     "dir": "nerf",
+     "what": "XP cost, level 7 to 8"
+    },
+    {
+     "after": "650",
+     "before": "550",
+     "dir": "buff",
+     "what": "Training Dummy — HP"
+    }
+   ],
+   "label": "19.1 mid-patch balance update (2 Dec 2026)",
+   "note": "Riot shipped balance changes with the 19.1 mid-patch update, days after launch, to address opening-weekend trends. Only changes with a stated before → after number are listed with numbers; the rest are direction only."
+  }
+ },
+ "prismaticQuests": {
+  "text": "Five of the major origins now have Prismatic Trait Quests as augments to pursue their Prismatic breakpoints. The augments are Prismatic tier — take the quest augment, complete its quest in-game, and the trait can reach its Prismatic breakpoint. Without the quest augment, the Prismatic breakpoint is not reachable.",
+  "howItWorks": "How it works: quest augments only appear in Prismatic augment rounds, so you need a Prismatic round to be offered one — and there is no guarantee the quest you want shows up. Take the augment and the quest starts: field the trait at the strength the quest asks for and do what it asks, and the trait's Prismatic breakpoint unlocks. Emblems alone cannot open a Prismatic breakpoint.",
+  "traits": [
+   "Heartsteel",
+   "K/DA",
+   "Pentakill",
+   "True Damage",
+   "Ionic Spark"
+  ],
+  "quests": [
+   {
+    "trait": "Heartsteel",
+    "tier": "Prismatic 7",
+    "objective": "With 7 Heartsteel active, build up damage dealt, damage blocked and healing from your Heartsteel units.",
+    "rounds": "2-1, 3-2, 4-2"
+   },
+   {
+    "trait": "K/DA",
+    "tier": "Prismatic 21 star levels",
+    "objective": "Have K/DA champions with a combined total of 21 stars.",
+    "rounds": "2-1, 3-2"
+   },
+   {
+    "trait": "Pentakill",
+    "tier": "Prismatic 7",
+    "objective": "With 7 Pentakill active, rack up kills with the Lightbringer and reach player level 10.",
+    "rounds": "2-1, 3-2, 4-2"
+   },
+   {
+    "trait": "True Damage",
+    "tier": "Prismatic 5",
+    "objective": "Complete the required win/loss pattern while 5 True Damage is active.",
+    "rounds": "4-2"
+   },
+   {
+    "trait": "Ionic Spark",
+    "tier": "Prismatic 10",
+    "objective": "Gather album signatures across 10 rounds at 7 Ionic Spark, then activate 10 Ionic Spark.",
+    "rounds": "2-1, 3-2, 4-2"
+   }
+  ],
+  "note": "Quest details are from the Set 19 PBE and can change before or after launch — the exact numbers are shown on the augment in-game, which is the final word."
+ },
+ "set": 19,
+ "setName": "Set 19: Prismatic Tour",
+ "shopOdds": {
+  "levels": [
+   {
+    "level": 2,
+    "odds": [
+     100,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "level": 3,
+    "odds": [
+     75,
+     25,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "level": 4,
+    "odds": [
+     55,
+     30,
+     15,
+     0,
+     0
+    ]
+   },
+   {
+    "level": 5,
+    "odds": [
+     45,
+     33,
+     20,
+     2,
+     0
+    ]
+   },
+   {
+    "level": 6,
+    "odds": [
+     30,
+     40,
+     25,
+     5,
+     0
+    ]
+   },
+   {
+    "level": 7,
+    "odds": [
+     16,
+     30,
+     43,
+     10,
+     1
+    ]
+   },
+   {
+    "level": 8,
+    "odds": [
+     15,
+     20,
+     32,
+     30,
+     3
+    ]
+   },
+   {
+    "level": 9,
+    "odds": [
+     10,
+     17,
+     25,
+     33,
+     15
+    ]
+   },
+   {
+    "level": 10,
+    "odds": [
+     5,
+     10,
+     20,
+     40,
+     25
+    ]
+   },
+   {
+    "level": 11,
+    "odds": [
+     1,
+     2,
+     12,
+     50,
+     35
+    ]
+   }
+  ],
+  "note": "Chance per shop slot of rolling each cost, by player level (Set 19). Each refresh rolls 5 independent slots. 7-cost units are unlockable and do not appear in the standard odds — they appear once unlocked, count as Legendary, and share the 9-copy Legendary pool.",
+  "poolNote": "Copies of each champion in the shared pool. 1-cost: 30, 2-cost: 25, 3-cost: 18, 4-cost: 10, 5-cost and 7-cost (Legendary): 9.",
+  "poolSizes": {
+   "1": 30,
+   "2": 25,
+   "3": 18,
+   "4": 10,
+   "5": 9,
+   "7": 9
+  }
+ },
+ "sources": {
+  "patchDiffs": "Only changes with a stated before/after number are listed with numbers.",
+  "questsCollab": "Prismatic quest augments and the Collab trait, Set 19.",
+  "shopOdds": "Set 19 shop odds, pool sizes and XP table.",
+  "unlocks": "Unlock conditions for the 32 locked champions, with level requirements where one applies.",
+  "beginner": "Set 19 counts (94 champions, 47 traits, 82 items, 216 augments by tier); game rules (shop, stars, carousel, streaks) are the standard TFT rules.",
+  "positioning": "Board geometry (4 rows x 7 columns, frontline top / backline bottom); positioning principles are general TFT play, not set-specific claims."
+ },
+ "unlockRules": "Some Prismatic Tour units stay out of your shop until you meet their unlock condition. Meeting it puts the unit in your shop's right-most slot on your next roll. Unlockable units use the same pool sizes as others of their tier; units costing more than 5 gold count as Legendary, with a gold shop border and a pool of 9. If you leave an unlocked unit unpurchased, it shows up less often — as low as 20% of the usual rate — until you buy one. Selling an unlockable unit puts it back into the shared pool.",
+ "unlocks": [
+  {
+   "condition": "2-star Ziggs with 1 item",
+   "level": null,
+   "name": "Kobuko"
+  },
+  {
+   "condition": "A Beach Pop champion with 2 items.",
+   "level": null,
+   "name": "Ashe"
+  },
+  {
+   "condition": "Have your Hyperpop champions cast 10 times with the trait active.",
+   "level": null,
+   "name": "Lulu"
+  },
+  {
+   "condition": "2 items on a Classical, Renegade, or Trickshot champion.",
+   "level": null,
+   "name": "Samira"
+  },
+  {
+   "condition": "Reroll 4 times before Stage 2 Carousel.",
+   "level": null,
+   "name": "Seraphine"
+  },
+  {
+   "condition": "Get 5 kills with Hyperpop active.",
+   "level": null,
+   "name": "Tristana"
+  },
+  {
+   "condition": "3 unique K/DA or Renegade champions.",
+   "level": null,
+   "name": "Evelynn"
+  },
+  {
+   "condition": "2-star Annie holding 1 item.",
+   "level": null,
+   "name": "Tibbers"
+  },
+  {
+   "condition": "A Chain Vest equipped to a Caster or Marksman.",
+   "level": 7,
+   "name": "Alistar"
+  },
+  {
+   "condition": "4 unique Heartsteel or Prodigy champions.",
+   "level": 7,
+   "name": "Alune"
+  },
+  {
+   "condition": "3 items on an Ionic Spark or Hitmaker champion.",
+   "level": 7,
+   "name": "Jinx"
+  },
+  {
+   "condition": "4 unique Pentakill or Swiftstriker champions.",
+   "level": 7,
+   "name": "Kayle"
+  },
+  {
+   "condition": "Enemies spend 275 seconds Captivated by Classical.",
+   "level": null,
+   "name": "Thresh"
+  },
+  {
+   "condition": "5 unique star levels of Rock or Trickshot.",
+   "level": 7,
+   "name": "Vayne"
+  },
+  {
+   "condition": "Allies deal 25000 damage while fielding Xayah.",
+   "level": null,
+   "name": "Wukong"
+  },
+  {
+   "condition": "6 unique star levels of True Damage or Slayer champions.",
+   "level": 7,
+   "name": "Yasuo"
+  },
+  {
+   "condition": "5 unique Beach Pop or Juggernaut champions.",
+   "level": 7,
+   "name": "Zac"
+  },
+  {
+   "condition": "12 unique star levels of K/DA without True Damage Akali unlocked.",
+   "level": null,
+   "name": "Akali KDA"
+  },
+  {
+   "condition": "Earn 320 True Damage Bling without K/DA Akali unlocked.",
+   "level": null,
+   "name": "Akali True Damage"
+  },
+  {
+   "condition": "2-star Alune or Yone.",
+   "level": null,
+   "name": "Aphelios"
+  },
+  {
+   "condition": "Ionic Spark fans cheer 250 times.",
+   "level": null,
+   "name": "Gwen"
+  },
+  {
+   "condition": "Earn 25 interest while fielding Xayah.",
+   "level": null,
+   "name": "Janna"
+  },
+  {
+   "condition": "Deal 40 player damage while fielding Xayah.",
+   "level": null,
+   "name": "Lee Sin"
+  },
+  {
+   "condition": "9 unique star levels of Pentakill.",
+   "level": null,
+   "name": "Mordekaiser"
+  },
+  {
+   "condition": "Have 85 or more gold at the end of combat.",
+   "level": 7,
+   "name": "Pyke"
+  },
+  {
+   "condition": "A champion of each cost starts in a Beach Pop hex.",
+   "level": null,
+   "name": "Taliyah"
+  },
+  {
+   "condition": "Collect 900 Hyperpop Hype.",
+   "level": null,
+   "name": "Teemo"
+  },
+  {
+   "condition": "Only 1 champion in the 2 front rows of the battlefield.",
+   "level": 8,
+   "name": "Vladimir"
+  },
+  {
+   "condition": "Collect all 5 members of Baron's ensemble. Deal 60000 damage with your strongest Malzahar.",
+   "level": null,
+   "name": "Baron Nashor"
+  },
+  {
+   "condition": "Win 4 combats in a row at Level 8+ or lose 3 combats in a row at Level 8+.",
+   "level": 8,
+   "name": "Rakan"
+  },
+  {
+   "condition": "Activate 9 or more non-unique traits.",
+   "level": 9,
+   "name": "Smeech"
+  },
+  {
+   "condition": "Collab champions are inspired 20 times during player combat.",
+   "level": 10,
+   "name": "Sona"
+  }
+ ],
+ "updatedAt": "2026-12-05",
+ "xpTable": {
+  "levels": [
+   {
+    "level": 2,
+    "xp": 2
+   },
+   {
+    "level": 3,
+    "xp": 2
+   },
+   {
+    "level": 4,
+    "xp": 6
+   },
+   {
+    "level": 5,
+    "xp": 10
+   },
+   {
+    "level": 6,
+    "xp": 20
+   },
+   {
+    "level": 7,
+    "xp": 36
+   },
+   {
+    "level": 8,
+    "xp": 60
+   },
+   {
+    "level": 9,
+    "xp": 68
+   },
+   {
+    "level": 10,
+    "xp": 68
+   }
+  ],
+  "note": "You gain 2 XP free at the end of every round. Buying XP costs 4 gold for 4 XP, so XP costs 1 gold each. Level 10 is the cap; level 11 is only reachable with effects that raise the cap."
+ },
+ "beginner": {
+  "intro": "Teamfight Tactics is an 8-player auto-battler: you buy champions, place them on a 4-row by 7-column board, and they fight on their own. The last player standing wins. Set 19, Prismatic Tour, has 94 champions across 47 traits, 82 items and 216 augments — this guide is only about Set 19.",
+  "sections": [
+   {
+    "h": "Your first game, in five steps",
+    "body": "1. Buy champions from your shop (5 slots, refresh costs 2 gold). 2. Place them on your board — tanks in the front rows, damage dealers behind. 3. Three copies of the same 1-star champion combine into a 2-star; three 2-stars (nine copies) make a 3-star. 4. Win rounds to build a streak and earn bonus gold; lose rounds on purpose and you still earn streak gold — either way, keep your gold working (see the Economy guide). 5. At the carousel rounds, pick a champion — usually for its item, sometimes for the unit itself."
+   },
+   {
+    "h": "Champions cost 1 to 7 gold",
+    "body": "Set 19 has 15 one-cost, 18 two-cost, 16 three-cost, 22 four-cost, 19 five-cost and 4 seven-cost champions. Cheap units appear early; expensive ones only show up once your level is high enough (see the Levelling guide for the shop odds at each level). The four 7-cost champions — Baron Nashor, Sona, Smeech and Rakan — are special: they are unlockable and never appear in your shop until you meet their unlock condition (see the Unlocks guide)."
+   },
+   {
+    "h": "Traits are the team bonus",
+    "body": "Every champion has two or three traits (for example Ahri is K/DA and Choreographer). Fielding several champions that share a trait activates its bonus — the more of that trait you field, the stronger the bonus. A comp is a plan built around two or three traits at once, with a carry champion holding the items. Don't chase every trait: pick the traits your carry wants and build around them."
+   },
+   {
+    "h": "Items: 10 components make everything",
+    "body": "There are 10 base components (B.F. Sword, Chain Vest, Giant's Belt, Needlessly Large Rod, Negatron Cloak, Recurve Bow, Sparring Gloves, Tear of the Goddess, plus Spatula and Frying Pan). Two components combine into a completed item — 82 items in total this set. Slam a completed item early rather than holding components for a perfect item that never comes; the Item Builder in Tools shows what any two components make, and every comp page lists exactly which items its carry wants."
+   },
+   {
+    "h": "Augments: three choices a game",
+    "body": "You are offered augments at set points in the game, one of Silver, Gold or Prismatic tier — 216 in this set (58 Silver, 93 Gold, 65 Prismatic). They can give gold, items, champions, or change how a trait works. Read the full text before picking: an augment that fits your comp is worth far more than a generically strong one. The five Prismatic trait quests are special augments that unlock a trait's Prismatic breakpoint (see the Prismatic Quests guide)."
+   },
+   {
+    "h": "Don't build from scratch — follow a comp",
+    "body": "The fastest way to learn is to play a proven comp: open the Comps page, pick one marked S- or A-tier, and copy its board, items and level plan. The hex board shows exactly where each unit stands (frontline at the top, backline at the bottom), the level guide shows what to field at each stage, and the carousel list tells you what to take. Once you can play one comp cleanly, learn a second — then start adapting."
+   }
+  ],
+  "next": [
+   "#/comps",
+   "#/leveling",
+   "#/econ",
+   "#/unlocks"
+  ]
+ },
+ "positioning": {
+  "intro": "Positioning is where games are won and lost after the board is bought. The board is 4 rows by 7 columns; on this site's hex boards the frontline is at the top and the backline at the bottom — the same way the game shows it to you.",
+  "sections": [
+   {
+    "h": "Tanks in front, carries behind",
+    "body": "Rows 0 and 1 (the top two rows) are where the enemy reaches first — put your tanks there. Rows 2 and 3 are for carries and supports. A carry in the front row dies before it casts; a tank in the back row wastes its health. Every comp page's hex board follows this rule — copy it."
+   },
+   {
+    "h": "Protect the carry",
+    "body": "Your carry should have a tank directly in front of it and a second unit beside it, so a diving enemy has to chew through something else first. If the enemy has backline divers, move the carry to the opposite corner from where they enter, or surround it with bodyguards."
+   },
+   {
+    "h": "Corners are safe — until they aren't",
+    "body": "A carry in a corner can only be attacked from two sides, which is why most comps corner their carry. The counter is area damage and abilities that hit the back corner, so if your carry keeps dying in the corner, move it one hex in and put a tank on the corner instead."
+   },
+   {
+    "h": "Spread out against area damage, clump against divers",
+    "body": "If the enemy has abilities that hit a wide area, spread your units so one cast can't catch three of them. If the enemy dives your backline, clump around the carry so divers land on tanks instead. There is no one right spread — scout the lobby, see what the other seven players are playing, and position for the strongest enemy, not the weakest."
+   },
+   {
+    "h": "Scout every round, move every round",
+    "body": "Positioning is not set-and-forget. Check the next opponent before combat, mirror their carry's side if you need to, and shift your tanks toward their damage. It takes five seconds and it is the cheapest power in the game."
+   },
+   {
+    "h": "Use the comp's board — then adapt it",
+    "body": "Each comp page shows the standard board for that comp, built from the same data as the site's stats. Start from it, then adapt: if you are against heavy area damage, spread a row; if your carry is being dived, swap its corner. The board is a starting point, not a religion."
+   }
+  ],
+  "next": [
+   "#/comps",
+   "#/leveling"
+  ]
+ }
+}

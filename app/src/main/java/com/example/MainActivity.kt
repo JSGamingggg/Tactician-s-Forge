@@ -314,6 +314,17 @@ private fun MainWorkspace(
     // saveable-state key, so their scroll state resets.
     var tabVisitCount by remember { mutableStateOf(0) }
     var favouritesSignal by remember { mutableStateOf(0) }
+    var openCompSignal by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var tabResetCount by remember { mutableStateOf(0) }
+    var lastResetTab by remember { mutableStateOf<AppTab?>(null) }
+    val selectTab: (AppTab) -> Unit = { tab ->
+        if (tab == currentTab) {
+            lastResetTab = tab
+            tabResetCount++
+        } else {
+            currentTab = tab
+        }
+    }
     LaunchedEffect(currentTab) { tabVisitCount++ }
 
     LaunchedEffect(currentTab) {
@@ -436,7 +447,7 @@ private fun MainWorkspace(
                                     val selected = currentTab == tab
                                     NavigationBarItem(
                                         selected = selected,
-                                        onClick = { currentTab = tab },
+                                        onClick = { selectTab(tab) },
                                         colors = navItemColors,
                                         icon = {
                                             val navIcon = if (selected) tab.selectedIcon else tab.unselectedIcon
@@ -491,7 +502,7 @@ private fun MainWorkspace(
                                 val selected = currentTab == tab
                                 NavigationRailItem(
                                     selected = selected,
-                                    onClick = { currentTab = tab },
+                                    onClick = { selectTab(tab) },
                                     colors = railColors,
                                     alwaysShowLabel = compactRailLabels,
                                     icon = {
@@ -551,7 +562,13 @@ private fun MainWorkspace(
                             animationSpec = tween(durationMillis = 135),
                             label = "mainTabCrossfade"
                         ) { tab ->
-                            tabStateHolder.SaveableStateProvider(if (tab == AppTab.META) tab.key else tab.key + "-" + tabVisitCount) {
+                            tabStateHolder.SaveableStateProvider(
+                                when {
+                                    tab == lastResetTab -> tab.key + "-reset-" + tabResetCount
+                                    tab == AppTab.META -> tab.key
+                                    else -> tab.key + "-" + tabVisitCount
+                                }
+                            ) {
                                 when (tab) {
                                      AppTab.HOME -> HomeScreen(
                                         compCount = metaComps.size,
@@ -589,6 +606,7 @@ private fun MainWorkspace(
                                         onCopyCompCode = mainViewModel::copyCompTeamCode,
                                         patches = patchFeed,
                                         favouritesSignal = favouritesSignal,
+                                        openCompSignal = openCompSignal,
                                         onGoHome = { currentTab = AppTab.HOME },
                                         champions = championTiers,
                                         items = itemTiers,
@@ -626,7 +644,11 @@ private fun MainWorkspace(
                                             copiedCompId = copiedCompId,
                                             onCopyCompCode = mainViewModel::copyCompTeamCode,
                                             onOpenComps = { currentTab = AppTab.META },
-                                            onOpenTool = { url -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) },
+                                            onOpenPatches = { currentTab = AppTab.PATCHES },
+                                            onOpenComp = { compId ->
+                                                openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
+                                                currentTab = AppTab.META
+                                            },
                                             modifier = contentModifier
                                         )
                                     }

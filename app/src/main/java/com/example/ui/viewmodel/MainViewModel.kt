@@ -72,22 +72,6 @@ data class EnvironmentSnapshot(
     val cacheStatus: OfflineCacheStatus
 )
 
-data class WebGuideLink(
-    val title: String,
-    val url: String
-)
-
-// Routes verified against the website router (js-tft.co.uk hash routes).
-private val WEB_GUIDE_LINKS = listOf(
-    WebGuideLink("Beginner guide", "https://js-tft.co.uk/#/beginner"),
-    WebGuideLink("Unlocks guide", "https://js-tft.co.uk/#/unlocks"),
-    WebGuideLink("Prismatic Quests", "https://js-tft.co.uk/#/quests"),
-    WebGuideLink("Collab explainer", "https://js-tft.co.uk/#/collab"),
-    WebGuideLink("Roll calculator & item builder", "https://js-tft.co.uk/#/tools"),
-    WebGuideLink("Patch diffs & movers", "https://js-tft.co.uk/#/patches"),
-    WebGuideLink("All guides", "https://js-tft.co.uk/#/guides")
-)
-
 /**
  * Local-only since accounts were removed (7 Dec 2026): favourites,
  * preferences and the saved Riot ID live on this device only. The comp
@@ -201,25 +185,6 @@ class MainViewModel(
     fun removeLinkedRiotAccount() {
         localRiotIdStore.remove()
         _snackbarMessage.value = "Saved Riot ID removed from this device."
-    }
-
-    /** Web guides and tools on js-tft.co.uk, linked out from the app. */
-    val webGuideLinks: List<WebGuideLink> = WEB_GUIDE_LINKS
-
-    fun openWebGuide(link: WebGuideLink) {
-        val ctx = appContext ?: run {
-            _snackbarMessage.value = "Browser unavailable."
-            return
-        }
-        val opened = runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link.url))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            ctx.startActivity(intent)
-            true
-        }.getOrDefault(false)
-        if (!opened) {
-            _snackbarMessage.value = "Unable to open ${link.title} in browser."
-        }
     }
 
     val hasUnreadPatchUpdate: StateFlow<Boolean> = combine(

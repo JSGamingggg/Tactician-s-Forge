@@ -183,6 +183,7 @@ fun MetaSnapshotsScreen(
     champions: List<ChampionTierEntry> = emptyList(),
     items: List<ItemTierEntry> = emptyList(),
     favouritesSignal: Int = 0,
+    openCompSignal: Pair<String, Int>? = null,
     onGoHome: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -198,6 +199,10 @@ fun MetaSnapshotsScreen(
     var showFavoritesOnly by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(favouritesSignal) { if (favouritesSignal > 0) showFavoritesOnly = true }
     var inspectedComp by remember { mutableStateOf<MetaComp?>(null) }
+    LaunchedEffect(openCompSignal, comps) {
+        val compId = openCompSignal?.first ?: return@LaunchedEffect
+        comps.firstOrNull { it.id == compId }?.let { inspectedComp = it }
+    }
     var inspectedChampion by remember { mutableStateOf<Pair<String, Int?>?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var sortMode by rememberSaveable { mutableStateOf("tier") }

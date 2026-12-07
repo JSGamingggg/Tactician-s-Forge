@@ -1,4 +1,4 @@
-/* TFT's Helper — service worker. Offline cache of the current patch's
+/* Tactician's Forge — service worker. Offline cache of the current patch's
    shell + data. Strategy: navigation + data JSONs = network-first with
    cache fallback; icons/assets = cache-first. The cache version is
    derived from a hash of the built shell+data by build.sh, which

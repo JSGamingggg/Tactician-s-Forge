@@ -1,5 +1,5 @@
 #!/bin/bash
-# TFT's Helper — auto-update poller (runs from cron every 5 minutes).
+# Tactician's Forge — auto-update poller (runs from cron every 5 minutes).
 #
 #   */5 * * * * /root/tft-website/poll.sh >> /root/tft-website/update.log 2>&1
 #

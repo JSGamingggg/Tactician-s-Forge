@@ -1,4 +1,4 @@
-/* TFT's Helper — web v2. Dark navy + gold/teal, matching the Android app.
+/* Tactician's Forge — web v2. Dark navy + gold/teal, matching the Android app.
    Mobile-first, but a real PC website at desktop widths: full-width content,
    top header navigation, multi-column layouts. */
 :root{
@@ -318,8 +318,6 @@ button.unit{padding:0; text-align:left; width:100%}
    dark but the opened list can render light. color-scheme: dark on :root
    covers it too; this is belt-and-braces for older browsers. */
 select option{background:var(--bg2); color:var(--text)}
-.donate-block{margin-top:18px; border-top:1px solid var(--line); padding-top:16px}
-.donate-block p{color:var(--muted); font-size:13.5px; margin:0 0 10px}
 
 /* ---------- Patch notes (inline, expandable) ---------- */
 .patch-notes{margin-top:12px; border:1px solid var(--line); border-radius:12px; padding:10px 14px; background:var(--bg2)}

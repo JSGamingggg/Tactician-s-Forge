@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TFT's Helper — shared-catalog ping publisher.
+"""Tactician's Forge — shared-catalog ping publisher.
 
 The shared source of truth for comps is data/set19_comps.json, produced by
 the single pipeline fetch_comps.py. The website and the Android app must

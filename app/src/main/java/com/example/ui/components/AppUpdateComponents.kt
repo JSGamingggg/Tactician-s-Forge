@@ -497,7 +497,7 @@ fun AppUpdatePromptDialog(
                         )
                     } else if (status.needsInstallPermission) {
                         Text(
-                            text = "Download complete! Tap Allow & Install to grant Android permission to install updates from TFT's Helper.",
+                            text = "Download complete! Tap Allow & Install to grant Android permission to install updates from Tactician's Forge.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.secondary
                         )
@@ -758,7 +758,7 @@ fun AppUpdateSettingsCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Automatically notify when a newer version of TFT's Helper is released",
+                        text = "Automatically notify when a newer version of Tactician's Forge is released",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

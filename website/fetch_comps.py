@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TFT's Helper — comp data fetcher.
+"""Tactician's Forge — comp data fetcher.
 
 Fetches Set 19 comp data from the same sources the Android app uses and merges
 them the same way the app does (HybridMetaCompsMerger):
@@ -19,6 +19,7 @@ Usage: python3 fetch_comps.py [website-dir]
   Writes <website-dir>/data/set19_comps.json (default: dir this script lives in).
   Exits non-zero if any fetch fails or validation fails; the old file is kept.
 """
+import hashlib
 import json
 import math
 import os
@@ -270,6 +271,160 @@ def derive_traits(cat, unit_names):
         top = [(n, t) for t, n in ranked][:4]
     return ["%d %s" % (n, t) for n, t in top]
 
+# Guide tips arrive as third-party wording. They are NEVER written to the
+# site verbatim: known tips map (by hash of the source text, so the source
+# wording itself is not stored here) to our own-words rewrites written
+# from the underlying facts on 7 Dec 2026. An unseen tip goes through a
+# generic rewording pass; if any 6-word run still matches the source, a
+# generic own-words stage note is used instead and a warning is printed
+# so the rewrite map can be extended. Facts (units, levels, gold,
+# timings) are preserved; only phrasing changes.
+TIP_REWRITES = {
+    '0831bcb51153df3c0b9e3b333f844a1a06bb5a53b272a21caba4906bba652532': 'As you gain levels, add Arcanists plus a sturdier front line. No 1- or 2-cost unit is needed late, so early items can go on temporary holders you sell afterwards.',
+    '0bf00afac7d2a7d6f6e22149c6b3abf6c7abc51725937351c8e5d1755e934dd2': 'After the three-stars, level for six Juggernauts. Two-star Graves with Renegade and items caps the board.',
+    '0cb834fd9c1c9c1045190bfbfe9ebbb8956ad7cca3584c9ac8c28750f56e417c': 'Before the Stage 2 carousel, reroll four times so Seraphine unlocks, then put her in. Complete Lillia items to win-streak, and spend no gold on XP.',
+    '1807b3b72e28a03847d8fa1b27ed7c9354697ceec142e8c2aaf6f615cb056715': 'Cash out a large True Damage reward (400+) and finish your three-stars. Then level for more front line or Renegades; Akali caps the board.',
+    '1815c4de75e9501846fd82a65cfac2760fa8c3162e757b880903d39f561b1e0b': 'After the three-stars, level for six Bodyguard. A fully itemised three-star Jax makes Vi worth finding for two EDM; Zeri is another way to cap the board.',
+    '183c22bd11648abbadfd3c53de54a499b4c5ca4fda756a4d7221043131a012ea': 'Evelynn can be unlocked in Stage 1 PvE. With early completed items and upgrades, chase a win streak on A-side; without them, lose-streak on B-side instead.',
+    '184a59a5515ed31a3d8ed716fedcf50f4e8c9ebd8bc735b9cf460d11564160cf': 'Stay level 5 and roll slowly above 50 gold for three-star Elise, then level. Finish her three items before turning to tank items.',
+    '1d82380def6ca7d662dcc21a0eb83ffb2bd9d68aa3cc5d114cc5770d929084fa': 'Level for more Rock and front line. There is no rush to unlock Vayne — saving gold for Pyke matters more.',
+    '2214c63e8aaea391e2290d4c97598637bf46156ad2ca88b700d3be5e97324a0f': 'Unlock Vayne and Pyke, then roll hard at level 8 to upgrade Vayne and switch on seven Rock. Afterwards, go to 9 for 5-costs.',
+    '227a344587831fb42956afb3f966d600e1fefe0ee6f9b924f8b2d431dcec523d': 'On A-side, keep win-streaking and play standard. If heavily lose-streaking, go to level 7 at 3-5 and roll to upgrade, cash out, then flip back to A-side.',
+    '23f34801ef44b75bad9f9b85734e94108c9e04d0d4ecd1042b5e19e186a09766': "After the fourth three-star, start levelling for extra front line, adding Choreographer or Arcanist. A two-star Teemo with items is the board's ceiling.",
+    '287b656b8780679e200f8a0f4a2067690e76f3b82c0098da503a7f6b41003d98': 'Complete any useful AP items and play to win-streak. No 1- or 2-cost unit matters late, so any upgraded opener can start the board.',
+    '293bd02a908a9ae959ce68a3d46ea657870b5ed87cb09fa4344f2662b70ff506': 'A Bard opener that can win-streak is ideal. Any upgraded front-line unit can tank until Amumu arrives.',
+    '2c7566442348999e49f8aa72f9af40081282a25a52c511330aa7a714e68827f2': 'Start with Ezreal win-streaking and give him items as soon as possible. With three Heartsteel, favour Ezreal; two-star Sett tanks early.',
+    '2d360da88cd88345fe0547a87f228526726db9931837bcc9606b95bf6be35038': 'Field Xayah as soon as possible to start stacking damage towards Wukong and interest towards Janna. If very rich, Alune can be unlocked early at level 7.',
+    '2de67d9491582e41cf481074a558daea5a7484a83d8911ba1445c2ca432d4e30': 'Complete Elise items to win-streak, spend no gold on XP, and add Ionic Spark and Frontman as you level.',
+    '2edb93a9871fca71b0a765baef1ddd487e318e0a894ae5df1d21a3454de53f0c': 'Level to 6 and roll for two-star Annie with five Ionic Spark. Rebuild economy to 50 gold, then roll slowly for three-stars.',
+    '307123154f75145bc14aeb2ecbbe58406fc456a420ebb57fcc77093fd3ef01a6': 'Roll slowly above 50 gold for three-star Olaf and Taric. If rich and finding many Annie and Karthus copies, chasing and itemising those units is an option.',
+    '35b375720a608545cf64943c61006c652c179fd549a4041cd9246ed09c403434': 'Once the three-stars are finished, level for more Jazz value. At level 7, unlock Zac using Beach Pop with Juggernauts; Vi or 5-costs finish the board.',
+    '37468a0071f35387af7f48dd41fd05d61aa608d268951286882d4d13632abd77': "Avoid completing anything short of Renata Glasc's or your tank's best items. Losing early for carousel priority is acceptable if needed; Jax's items come last.",
+    '3a9cda07db333e34e505efd53d07a6a2ae1908ddd37336be8f76c427f0a4410e': 'At level 8, roll for two-star Ahri, Alune and a front-line unit. Once the board holds, go to 9 for Dr. Mundo; later, swap Viego out for Nidalee or Rakan.',
+    '3d7c919168ac62c41e2231532155aaca021bb837a26ce8a64667e476088d2fc8': 'By 4-1, aim for two-star Bard and Amumu. Then rebuild economy and roll slowly for three-stars; afterwards level for 5-costs.',
+    '3e790ac9fad8ff836d6f7a6b53ccd78024c744741c1dc02809630eacdb10d98e': 'After the three-stars, level towards four Encore. Spare utility or AD items go on Lucian; any four Encore works, though Jhin and Yuumi are best.',
+    '3f620ff9ea7060de3fdbeffd1d268dce2a843b0168cfa4c3ab0365d3dd2613c0': 'After the three-stars, level towards seven Ionic Spark so its stats start scaling. If Tibbers three-star is out of reach, prioritise a Shyvana tank instead.',
+    '40eaefc0dfb2efb52a18586ffd2ed048d1ded2a20c454ba14ee1a32b370024f5': "Put completed items on Annie to win-streak and spend no gold on XP. Add Ionic Spark and Annie's other traits as you level.",
+    '456b2b7a248b0dc312f7635680fe35756abaa9826dc04d68b9915e36997b082a': 'Complete Kennen items to win-streak on A-side True Damage, spending no gold on XP. If a lose streak is needed, play B-side True Damage instead.',
+    '4c1a5129b1150a469982a4408e3b72f33e61fd2950bd30bd8bc5007c7eb9a440': "Stay level 5 and roll slowly above 50 gold for three-star Sett, then level. Finish his three items before tank items; Ezreal can share carrying duties with Aphelios's items.",
+    '517b4619086fe309197a3e1ddbf6cb9f26a9bccd7df3bccfb4c9a5002c293659': 'Before the Stage 2 carousel, reroll four times so Seraphine unlocks, then put her in. Another Arcanist such as Zoe can carry temporarily until Karthus is two-star.',
+    '5431c636a9098db99694cb06eb237f12d728ac1a5cee445774c28ca2b7a5a96c': 'After the fourth three-star, level for more front line — six Juggernauts, Beach Pop or extra Arcanists, as needed.',
+    '54891ab675aba7fcebe3818ed27f4b8431044915cc3ba9fb35e2d2e382080b86': 'Unlocking Pyke comes before the level 8 rolldown. An upgraded tank with two-star Locke and Aurora should stabilise you; then go to 9 for 5-costs.',
+    '5531edb3ec61717975baa0f961b91503e5a0f59405d7d98fa6f7fe4b16f45e85': 'Ashe can be unlocked during Stage 1 PvE. Complete Renekton and tank items early and try to win-streak.',
+    '55b8d168c5d79481f7da6534cf0aba60483d40ef4f4c458c63fb2f7013c13b60': "If three-star Lillia or Kennen looks too difficult, give up Seraphine's fourth three-star and reach six Bodyguard as soon as possible. Find Vi for two EDM; Zeri caps the board.",
+    '56b8377ae9be1f5a73746e4a8373e0f677907db9b836e56036bf9c8b93986ca0': 'If healthy, sacrifice Stage 4 and push to level 9 by 5-1 or 5-2, with roughly 70+ gold for the rolldown. Look for nine traits to unlock Smeech.',
+    '57b8253f09a321d79e3e8f993357e3420b717b6d1752ae76d9e05e4b42d84e36': 'Any upgraded AP opening works; play to win-streak, with Zoe as one possible item holder. Apart from Blue Buff, do not hold out too long for perfect items.',
+    '5a8dd1032747e983667d8f8ecddb6f95fc31cc53dcd9e37db96ba56ca8356d0d': 'Before the Stage 2 carousel, reroll four times so Seraphine unlocks, then put her in. Keep as many Hyperpop units in as possible to build Hype, and complete Ziggs and Kobuko items early.',
+    '5b2974df9d515c9b3fc7b83e0700834cef4dbb77edfc5fee1ce332a6f67ff5a5': 'Level while adding front-line units to buy time, and build your economy hard. Ideally Thresh is unlocked around mid-Stage 3; give him items as soon as he arrives.',
+    '5b7db0ddc00f4724073ca4de13b66d0f65dee467803bb05a86aa1a0baac3ea45': 'While levelling, flex in other front-line traits such as Frontman and Bodyguard. If ahead, Alune can be unlocked early at level 7.',
+    '5d845b6fcc62671bc73d38ec75f0d108d63dcb41b926710824a62b8e46c841a0': "Add Jazz and front line as you go, finishing Bard's items by the end of the stage. If very rich, an early level 7 on 3-5, rolling for upgrades, is an option.",
+    '5dcbaf95ce9262a09cb9d6aef7528d468adee4184ba24d728d899b13fa447c7e': 'Start from any two-star AP opener and complete Ahri or Mel items straight away. A strong Ahri or Mel Collab option is worth playing with a later Sona unlock in mind.',
+    '5ed1a6b6bf4afb3823fd271299a2ed30996acabb2e85615d1f937bb310119395': 'At level 8, roll for two-star Ahri and Leona and unlock Akali. If you are not chasing a three-star 3-cost, push to 9 for 5-costs.',
+    '5fc28635cefbe0fbe8d030e7a1011f004a520ed0810cfb70226dd64476105077': 'Win-streaking around upgraded two-star units is ideal. Complete anything usable, with a strong preference for B.F. Sword components.',
+    '63c159c0f4ef7f384934090ab4562bf96a0e62988d5e5ce40e589734d51454d6': 'Add K/DA and front-line units as you level. Only chase a three-star 3-cost if you naturally find many copies or already have their items.',
+    '687812e4fbeebfa711e8e5c4f20ce00fde1736607658dbc588b47ac2fce669d4': 'Level into more Beach Pop and front-line cover. If you are ahead, an early level 7 can unlock Zac; a lucky early 5-cost can also open Taliyah.',
+    '6942daa281c9aa3c48337b0bc8f62ac3890cf6481676d8c8d0948ed35130301e': "Start around a Pentakill opener and complete Olaf's items. Spend no gold on levelling; build economy and hold only relevant cheap units.",
+    '6b2e050692b20f56cc3bc6d502964008300bc79d54110f35683fdedba26d98f5': "Open with upgraded Pentakill and complete Kayle items early; Gnar or Karthus can hold them. Even two Guinsoo's Rageblades are fine, as Mordekaiser wants one later.",
+    '6ce138dfeb0e52119d7bb7e8f668a5eea9e7e1a577d073d833aa9788da73e5a3': 'Play a Heartsteel opener that can win-streak, with Kayn or Ezreal holding items. Complete items freely — almost anything is usable here.',
+    '6daf5ef1c6d5ed626b0a2b74ec6ce70eb327bd6efdc7743cda65d5f060a7192a': 'Stay level 5 and roll slowly above 50 gold for three-star Kennen, then level. A smaller cash-out for gold or duplicate copies may be worthwhile.',
+    '73cb45729e0b24265149e66a901ef9d771fb1329e918c5cdedba142ce0d23e22': 'At level 5, roll slowly above 50 gold for the K/DA units and Seraphine. Once the 1-cost three-stars are done, move up to level 6 and hunt the 2-costs.',
+    '74ed9de06b677bcc8433e562adb15414b2bbec9e94a3ff86efa4d864ca43a7c3': 'Build the opening around Beach Pop with a win streak in mind. Complete useful items immediately: AP for Zoe, tank gear for Taric, spare AD on a flexible unit.',
+    '7556772d2db86b4ee011dfea9fb3f116d56165808a7be244e2108b2e97e2c2e7': 'Keep the streak going and keep Collab generating resources. Five Collab is an option for even more generation if the board stays strong.',
+    '76bac997967e6011adb156c7e815154d945bf3e3b5531f8592c9031289d7a8cd': 'Aim for two-star Malzahar and a two-star front-line tank by 4-1, then rebuild economy and roll slowly for three-stars. Afterwards level for Managers or Baron Nashor.',
+    '7c1b233570a744b3c723038d9a1a4631f82d5341def1bf60213b54e3b3cd69c1': 'By 4-1, aim for two-star Viego and Draven with a two-star front-line tank. Then rebuild economy and roll slowly for three-stars; afterwards level for four Trickshot and Choreographer.',
+    '8a1d84cf7630ec97dfa844a991f21a743afdce61e6e22a063c3425717606d9f5': "Kobuko and Ashe can both be unlocked in Stage 1 PvE. Lulu's items come before Ashe's tank items.",
+    '9378725d003c05e9f5573f4b94f8bef2fce8ac764ef9e54ca78acb2eba02cc5f': 'Add Slayers and front-line units as the game develops. Complete items for either Viego or Briar first, alongside your tank, before gearing the second carry.',
+    '950b9b0d59162ecbd4ac5e26661c0d08120656a077a052a78d334b8d33a300ea': "Reroll four times before the carousel so Seraphine unlocks, and prioritise Jax's best items. An early Annie start can also unlock Tibbers.",
+    '96cea3b87b7484ece603aaec2a9f7835371b9eb3b6089db77ef621cd642df4e3': 'Ideally win-streak on True Damage first, then flip to a B-side lose streak once the lobby gets stronger; starting on a lose streak is also fine if needed.',
+    '998c9a02243e59062f9ffb5573ddb497e059cb22bededd7279f1ee015b4da36d': 'Complete Sett items to win-streak, spend no gold on XP, and add Heartsteel and Frontman as you level.',
+    '9c05570eba7691bd44aac092796fe39096dd6cc3bd3ec12dee671d8a819c0591': 'Two-star Senna with a two-star tank by 4-1 at the latest. Cash out as soon as possible — the whole lobby wants to be strong now. Then chase more three-stars or level for 5-costs.',
+    '9c335740d774ca05c71e2fa50db6c652cced2bb29702b884ebb630a3728218fd': 'Save gold towards unlocking Pyke. Alistar can also be unlocked on PvE rounds if the Chain Vest unlock is awkward during player combat.',
+    '9c807a3db09a94d4e3270245c436186e02d192dc3a1e5b3e0b48f00828baff1f': 'Go to level 6 and roll for two-star Renekton with three Beach Pop, Frontman and Swiftstriker active. Rebuild to 50 gold, then roll slowly for three-stars.',
+    '9d355c6890ff4a635820bcfecd225ddcbca81e0bb888520cb8283ef9fa2fe60c': "Get Classical active as soon as you can, ideally built around Renata Glasc and Nasus. Samira may carry Jhin's items, though before two stars a stronger overall board matters more.",
+    '9ecc7932f7118f2350e6a5475cad9c41f350f855230fd63db8cf2654c8a87130': 'Only angle for this board with an early Xayah while ahead or win-streaking. Avoid the line entirely on a lose streak.',
+    '9f4c63cc27bcaa550db06be53489f7f6bf12926f62ebc43fc811e62bad0d8899': 'By 4-1 you want Viego, Briar and Amumu all at two stars. After that, rebuild economy and roll slowly above interest for three-stars.',
+    'a009262b05857ed9cee6c980933fe5a38eae80314eea614915a0719a31db5a51': "Open with upgraded Ionic Spark and complete items on Yunara for Jinx. With Guinsoo's Rageblade, prioritise two Frontman at level 4, then two Swiftstriker at level 5.",
+    'a21a4b1384d7bae2dea842fc6cdb161f72fd8cbcb5ac6070e8b920bb6e836476': 'Play this with plenty of early Kayn, Katarina or Sett copies and a good 2-1 augment. Win-streak if possible, and spend no gold on XP.',
+    'a3f5420e39c4d10f5490b393f91c01ac56ac41c4c37d3a3a15a8189c224e0943': 'Level and roll until Jinx and the front line are two-star. Build around whichever of Yuumi or Mel upgrades first; once stable, go to 9 for 5-costs.',
+    'a740e5904a125626c258abac2bb05120a1bbad4b9aea2831c6553fb3a586d3fb': 'While win-streaking, level to 7 early for Yasuo and five True Damage. When the board starts falling behind, switch to B-side lose streak.',
+    'acf6c6da41863da4edd0d9a679a8e29567ec315b40f5cdc3ca37ec2dc1008b56': "Fit in extra Arcanists and front-line units. Economy and item completion are the priorities here — finish Mel's items and your tank's.",
+    'ada751e05cf0af83c7fa67c6775f910a93afea1782f50da6d7247a9d33f72496': 'Protect the win streak. The plan is to reach Stage 4 healthy, trade health there and skip level 8; look for economy augments to level early, or item augments.',
+    'b29fdc0fae79297049d5da9cdbffa68aea3387c0a8df7cc18f0ff204fd30a0bd': 'Level to 8 and roll until Xayah and Wukong are two-star, then push to 9. In a very high-cap lobby, Scroll of Prayer is the safe pick.',
+    'b87d4fb0a7a8fa92bcd29bd67ea51bf6c10a12880522115ebd8b4a0c7c51026e': 'At level 8, roll for seven Pentakill to unlock Mordekaiser. Once stable, go to 9 for 5-costs or Choreographers.',
+    'b8b22c85b4531c404e487cb8b4f24e7a08c0fdd5d291cf3b4081aecbce0e5441': 'Go to level 6 and roll for two-star upgrades to stabilise and win-streak through Stage 3. Then rebuild economy and roll slowly above 50 gold for three-stars.',
+    'ba2a7fec7d49cc36c267ca1ec51efefe1d16f62586b8b537794970364b752b80': 'After the fourth three-star, level for more front line and push towards 15 K/DA. Two-star Akali with items caps the board.',
+    'bb959080d0dbdc136d3c7297543a7d871c6cbbcde22b092bc409723c73cd00f0': 'A Malzahar opening that can win-streak is ideal. The board needs many Needlessly Large Rods, so favour Rod augments and carousel picks.',
+    'be49b480e44b2a9f519e26780c7b89c12ee10581cb6183aa684299deed73daee': 'Open with a strong AD board, ideally Gnar with Juggernauts. Make general AD and tank items early to chase a win streak.',
+    'bf635b99dd92ff65a8b8098424240c56aa1f1410279ab74973ec0cb022a748dd': 'On level 8, roll for seven Beach Pop and Yuumi. Two-star your 4-cost item holders before spending on more levels, and keep gold aside for Pyke while heading to 9.',
+    'c43c864d8597febf8e6e2629d866ec5f5d30a7a135a08843994b3ef23dca0572': "Start with upgraded Rock units and put completed items on Varus for Jinx. Vayne's items can take slight priority because Infernal can tank early.",
+    'c6407d068cd8871bac199209f4ca32ca5559bf43c9cba8eb7783212d8c99e6b2': "Add Prodigy and front-line units as you go, finishing Malzahar's items by the end of the stage. If very rich, an early level 7 on 3-5, rolling for upgrades, is an option.",
+    'c76c97c4cbc5d9b8e1a838debdfed5dcebeea6bb06b4bb215e0be90149e3e497': 'Level and roll for two-star Vayne and four Trickshot. Push to 9 once item holders are upgraded; spare AD items can go on Pyke or Draven.',
+    'c7b54b4c78a24657d5bcd90dcc5cf10ed407a78526d6697e83660f097ac74a1b': 'Start giving up some rounds while preparing to rush level 9. You will probably need to roll a little at 9 to stabilise before going to 10.',
+    'd00f65348ef684ff555ddb8375b7fb788beabc8c888271ea03bb6f67ceefc4c5': 'A Viego start that can win-streak is ideal, since wins grow his swords. The board needs many B.F. Swords, so favour Sword augments and carousel picks.',
+    'd48307e9af2e2a57241b097a2da008af357648a05d3d26d2618acd9e8e696fb9': 'Get three True Damage active as soon as possible. A-side win-streaking is preferable, but B-side lose-streaking works without completed items or upgrades.',
+    'd973e73faf232bdeae5f441c84185f9f8909adb9c410a0174470ca31ffd94f1e': 'At level 8, look for two-star Jinx and Shyvana. Aurora holds items until Gwen is unlocked, and Miss Fortune caps the board at 9.',
+    'dea70540567d95047c2286c32e0c3514e8c6b1de84ba573ca5768d973717bcf0': 'Once three-stars are done, level for extra front line or Beach Pop. Spare carry items go on Taliyah.',
+    'df5aef4fbc03343c7e02e47ee58dff137b33a295af96d533405c3ba66e670a63': 'After the three-stars, level for more Slayers or front line. Yone can be added towards five Heartsteel, or slot in valuable 5-costs.',
+    'e144324be175787c456c96248b227bc0e902c8cc20010ac1250ba614c01c6a47': 'Stage 1 PvE can unlock Evelynn. Start from upgraded K/DA units and complete items on Neeko for Ahri; a good K/DA Collab option may be worth fielding for a later Sona.',
+    'e82f8bdd841354948cf5bbe71537f515ccf5a34acbd8fa1fba3ecca4340400f7': 'At level 4 on 3-1, roll down to 30 gold for extra 1-cost copies. Then roll slowly at level 5 until the carries and Sett are three-star; a three-star Elise tank is the fallback if Sett does not arrive.',
+    'eaaf31881b100a1a74f92923d3c0e91b7222956c21409faf861b11e05cc40a7b': 'Open with Collab early and aim to win-streak — reaching level 10 takes a lot of health. More than four Collab is fine, provided you keep winning.',
+    'ec88b9e26b9b4bd1098d4569e82997e9780be6695e575b5e0c5ce207b2b11886': 'Seven Heartsteel plus Manager is the default level 8 board to rush towards. Extra items go on Aphelios, with spare AP on Alune.',
+    'ecce432038fce27ac42b70c9b2c17dd5f9de1442b313bc73b80774e90c9f0666': 'Reach level 8 on 4-1 or 4-2 with Thresh already unlocked, and set up positioning for the Vladimir unlock. Find two-star Jhin and Thresh plus Mel, then level to 9 for Smeech or other 5-costs.',
+    'f1ed66d9c7abb20a07e4b8c8fcbe5f252d898d1d8ae08c13f7ab963b100298ac': 'Level to 8 and roll for two-star Yone and Alune to unlock Aphelios.',
+    'f2fa1234572a8950e1f1293234bfd82f6a80d0021c6e0f2eefb713723743f5e5': 'Before the Stage 2 carousel, reroll four times so Seraphine unlocks, then put her in. Put completed items on Neeko and Lillia to win-streak, and spend no gold on XP.',
+    'f71ac6db7509cf1f7b2b832dbc16e2b91c06a8274213abc0fbd62afae38d21d0': 'Add Trickshot and front-line units as you go. Complete items for either Draven or Viego first, alongside your tank, before gearing the other carry.',
+    'f862d376d3cf1541bb0ea36f7cb9b6d7d42a35ade4a76eb9fdf8e391cdb81931': 'Seven Ionic Spark plus Swain is the default level 8 board to rush towards. Move items onto Gwen once unlocked; spare AD goes to Jinx and spare AP to Aurora.',
+    'f9239c15a7a855ae8ce2958794dd339e446f559c19816db38154763884e771a4': 'If well ahead, level to 7 early to unlock Jinx. Seven Ionic Spark at level 7 is another option, for its consumables.',
+    'f9743ba4a0e2aa9181dafd06db55eb905024078e2bfe2dd40f29e2400881d4df': 'Level into more Pentakill and front line. If ahead, reaching level 7 early unlocks Kayle.',
+    'fc1b08504a4326b9e6ccbb70fbc68a844ada178560c431cad88d3bdc9bd36687': 'Six Bodyguards is the default level 8 board to rush towards, with Akali ideally capping it. At level 9, look for Vi or EDM.',
+    'fdc2752988242c34649f92d207931278959119947c1ead9455f7d20e58bdd7d7': 'Stay level 5 and roll slowly while keeping 50 gold, hunting Ziggs, Kobuko, Seraphine and Lulu. Get three items onto both Ziggs and Kobuko.',
+    'ff003d361057e9c7346ada4d4291dcb9a6a1e3f76cec9b7e310aec08f5b15ee2': 'Start holding extra Juggernauts to sit alongside the Pentakill opening. If ahead, level to 7 early so Vayne can be unlocked.',
+}
+
+_TIP_SUBS = [
+    (r"\bslam(s|med|ming)?\b", "complete items"),
+    (r"\bitemize\b", "give items to"),
+    (r"\bitemized\b", "itemised"),
+    (r"\becon up\b", "rebuild economy"),
+    (r"\bslow roll\b", "roll slowly"),
+    (r"\bpush levels\b", "level"),
+    (r"\bfrontline\b", "front line"),
+    (r"\bwin streak\b", "win-streak"),
+    (r"\blose streak\b", "lose-streak"),
+    (r"\bASAP\b", "as soon as possible"),
+    (r"\bBIS\b", "best items"),
+    (r"\bstabilize\b", "stabilise"),
+    (r"\bprioritize\b", "prioritise"),
+    (r"\bleveling\b", "levelling"),
+    (r"\b(\d+)g\b", r"\1 gold"),
+    (r"\b(\d+)\*", r"\1-star"),
+]
+
+
+def _word_grams(text, n=6):
+    words = re.findall(r"[a-z0-9/]+", text.lower())
+    return {" ".join(words[i:i + n]) for i in range(len(words) - n + 1)}
+
+
+def rewrite_tip(tip):
+    """Third-party guide tip -> our own words (see TIP_REWRITES note)."""
+    text = re.sub(r"\s+", " ", str(tip or "")).strip()
+    if not text:
+        return ""
+    known = TIP_REWRITES.get(hashlib.sha256(text.encode("utf-8")).hexdigest())
+    if known:
+        return known
+    out = text
+    for pat, repl in _TIP_SUBS:
+        out = re.sub(pat, repl, out, flags=re.I)
+    if out == text or (_word_grams(text) & _word_grams(out)):
+        print("WARNING: unseen guide tip needs a rewrite-map entry; "
+              "using generic stage note", file=sys.stderr)
+        return ("Follow this comp's board, item and level plan for this "
+                "stage, adapting to what your shop and items offer.")
+    return out
+
+
 # ---------------------------------------------------------------- guides
 
 def guide_units(cat, entries):
@@ -294,7 +449,7 @@ def guide_level_guide(cat, guide, final_units, early_units):
     """Early/Mid/Final stages from the guide's own tips + boards."""
     tips = {}
     for t in guide.get("tips") or []:
-        tips[str(t.get("stage", "")).strip()] = str(t.get("tip", "")).strip()
+        tips[str(t.get("stage", "")).strip()] = rewrite_tip(t.get("tip", ""))
     stages = []
     early_names = list(dict.fromkeys(u["unit"] for u in early_units))
     if early_names:
@@ -397,7 +552,7 @@ def build_guide_comp(cat, guide):
         "early": [{"unit": u["unit"], "items": u["items"], "stars": u["stars"]} for u in early],
         "levelUps": [cat.champ(u.get("apiName", "")) for u in guide.get("levelUpUnits") or []
                      if cat.champ(u.get("apiName", ""))],
-        "tips": [{"stage": str(t.get("stage", "")), "tip": str(t.get("tip", ""))}
+        "tips": [{"stage": str(t.get("stage", "")), "tip": rewrite_tip(t.get("tip", ""))}
                  for t in guide.get("tips") or []],
         "augments": augments[:8],
         "carousel": [cat.item(c.get("apiName", "")) for c in guide.get("carousel") or []

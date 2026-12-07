@@ -1,5 +1,5 @@
 /* ============================================================================
-   TFT's Helper — Firebase web config.
+   Tactician's Forge — Firebase web config.
    ----------------------------------------------------------------------------
    LIVE values from the Firebase console (4 Dec 23:35, verified):
      Project: gen-lang-client-0508736528 ("Default Gemini Project")

@@ -351,7 +351,7 @@ fun AboutScreen(
                     )
                 }
                 Text(
-                    text = "Shows a draggable TFT's Helper bubble over TFT Mobile that expands into your pinned favorites, unit items & level guides.",
+                    text = "Shows a draggable Tactician's Forge bubble over TFT Mobile that expands into your pinned favorites, unit items & level guides.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -455,7 +455,7 @@ fun AboutScreen(
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_tfts_helper_emblem),
-                            contentDescription = "TFT's Helper Emblem",
+                            contentDescription = "Tactician's Forge Emblem",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(52.dp)

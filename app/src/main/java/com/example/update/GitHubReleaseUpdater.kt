@@ -537,7 +537,7 @@ object GitHubReleaseParser {
             GitHubReleaseInfo(
                 releaseId = syntheticId,
                 tagName = tagName,
-                releaseTitle = "TFT's Helper ${parsedVersionName?.let { "v$it" } ?: tagName}",
+                releaseTitle = "Tactician's Forge ${parsedVersionName?.let { "v$it" } ?: tagName}",
                 body = bodyText,
                 htmlUrl = "https://github.com/$repoSlug/releases/tag/$tagName",
                 publishedAtIso = "",
@@ -1628,7 +1628,7 @@ object AppUpdateCoordinator {
                 val (validApk, sigMismatch) = verifyDownloadedApk(appContext, targetFile)
                 if (!validApk) {
                     runCatching { targetFile.delete() }
-                    throw IllegalStateException("Downloaded file is not a valid TFT's Helper APK package.")
+                    throw IllegalStateException("Downloaded file is not a valid Tactician's Forge APK package.")
                 }
                 targetFile to sigMismatch
             }

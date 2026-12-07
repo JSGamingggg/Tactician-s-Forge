@@ -1,5 +1,5 @@
 #!/bin/bash
-# TFT's Helper — site build.
+# Tactician's Forge — site build.
 # Builds the static site into a staging directory, validates it, then swaps it
 # into the live Caddy directory ATOMICALLY. If any validation fails, the live
 # site is left untouched and the build exits non-zero.

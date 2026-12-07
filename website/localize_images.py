@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TFT's Helper — localize externally-hosted icons.
+"""Tactician's Forge — localize externally-hosted icons.
 
 Downloads every icon URL in the data JSON's icon dicts
 (championIcons, traitIcons, itemIcons, augmentIcons) into a local
@@ -141,7 +141,7 @@ def download(url, dest):
     try:
         r = subprocess.run(
             ["curl", "-fsSL", "--retry", "2", "--max-time", "30",
-             "-A", "TFTs-Helper-site-build/1.0", "-o", tmp, url],
+             "-A", "Tacticians-Forge-site-build/1.0", "-o", tmp, url],
             capture_output=True, timeout=60,
         )
         if r.returncode != 0:

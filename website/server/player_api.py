@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TFT's Helper — player lookup backend (js-tft.co.uk).
+"""Tactician's Forge — player lookup backend (js-tft.co.uk).
 
 Server-side proxy for the official Riot Games API. The Riot API key lives
 only in a server-side env file (see server/README.md) — it is never shipped

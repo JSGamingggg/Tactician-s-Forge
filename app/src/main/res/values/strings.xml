@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">TFT\'s Helper</string>
+    <string name="app_name">Tactician\'s Forge</string>
     <string name="app_tagline">Unofficial Auto-Battler Meta &amp; Board Companion</string>
     <string name="nav_meta">Meta</string>
     <string name="nav_tiers">Tiers</string>
@@ -19,7 +19,7 @@
     <string name="channel_overlay_name">Live Match Overlay</string>
     <string name="channel_overlay_desc">Persistent control notification while the in-game favorites overlay bubble is active.</string>
     <string name="channel_app_updates_name">App Releases &amp; Updates</string>
-    <string name="channel_app_updates_desc">Notifications when a new version of TFT\'s Helper is available to update.</string>
+    <string name="channel_app_updates_desc">Notifications when a new version of Tactician\'s Forge is available to update.</string>
     <string name="overlay_action_stop">Close Overlay</string>
     <string name="overlay_drag_to_close">Drag here to close</string>
     <string name="overlay_release_to_close">Release to close</string>
@@ -37,7 +37,7 @@
     <string name="checking_for_comp_updates">Checking Comps…</string>
     <string name="check_for_app_updates">Check for App Updates</string>
     <string name="checking_for_app_updates">Checking App…</string>
-    <string name="riot_legal_disclaimer">TFT\'s Helper isn\'t endorsed by Riot Games and doesn\'t reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</string>
+    <string name="riot_legal_disclaimer">Tactician\'s Forge isn\'t endorsed by Riot Games and doesn\'t reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</string>
     <string name="riot_tos_fair_play_title">Riot Terms of Service &amp; Fair Play</string>
     <string name="riot_tos_fair_play_summary">Read-only reference companion built strictly under Riot Games Legal Jibber Jabber and TFT Third-Party Policies: zero memory reading, zero game hooks, zero screen scraping, zero input automation, and no banned augment win-rate overlays. Team codes use standard manual clipboard paste into Riot\'s built-in Team Planner.</string>
     <string name="privacy_data_title">Privacy &amp; Account Data</string>

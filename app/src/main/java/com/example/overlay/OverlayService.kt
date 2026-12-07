@@ -1683,9 +1683,9 @@ private fun OverlayFloatingBauble(
         }
     )
     val actionLabel = if (isDrawerOpen) {
-        "Collapse TFT's Helper Live Match Overlay or drag to bottom to close"
+        "Collapse Tactician's Forge Live Match Overlay or drag to bottom to close"
     } else {
-        "Open TFT's Helper Live Match Overlay or drag to bottom to close"
+        "Open Tactician's Forge Live Match Overlay or drag to bottom to close"
     }
 
     Box(

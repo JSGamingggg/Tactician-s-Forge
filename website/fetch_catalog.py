@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TFT's Helper — automatic set catalog updater.
+"""Tactician's Forge — automatic set catalog updater.
 
 Detects when Riot / MetaTFT / CommunityDragon transitions to a newer TFT set
 (e.g., Set 19 -> Set 20 -> Set 21) and builds a fresh, current-set-ONLY

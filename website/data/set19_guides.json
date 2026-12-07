@@ -529,7 +529,7 @@
   "beginner": "Set 19 counts (94 champions, 47 traits, 82 items, 216 augments by tier); game rules (shop, stars, carousel, streaks) are the standard TFT rules.",
   "positioning": "Board geometry (4 rows x 7 columns, frontline top / backline bottom); positioning principles are general TFT play, not set-specific claims."
  },
- "unlockRules": "In Prismatic Tour, certain units need to be unlocked to appear in your shop. Once unlocked, a unit appears in the furthest right slot of your shop on your next roll. Unlocked units have the same number of copies as other units of their tier. Units above 5 gold count as Legendary (gold shop border) with the same pool sizes (9 for Legendary units). If you unlock a unit and do not buy it, it appears less often — down to 20% of its normal rate — until you buy a copy. Selling an unlockable unit returns it to its shared pool.",
+ "unlockRules": "Some Prismatic Tour units stay out of your shop until you meet their unlock condition. Meeting it puts the unit in your shop's right-most slot on your next roll. Unlockable units use the same pool sizes as others of their tier; units costing more than 5 gold count as Legendary, with a gold shop border and a pool of 9. If you leave an unlocked unit unpurchased, it shows up less often — as low as 20% of the usual rate — until you buy one. Selling an unlockable unit puts it back into the shared pool.",
  "unlocks": [
   {
    "condition": "2-star Ziggs with 1 item",

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TFT's Helper — fetch official Riot TFT patch notes at build time.
+"""Tactician's Forge — fetch official Riot TFT patch notes at build time.
 
 Automatically discovers the active TFT set's live and PBE patch-notes
 articles from Riot's TFT game-updates index AND probes the current/next

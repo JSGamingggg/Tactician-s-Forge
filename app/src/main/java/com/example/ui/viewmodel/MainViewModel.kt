@@ -792,7 +792,7 @@ class MainViewModel(
             } else if (!outcome.updateAvailable && userInitiated) {
                 val repo = AppUpdateCoordinator.uiState.value.configuredRepo
                 if (repo != null && AppUpdateCoordinator.uiState.value.status !is com.example.update.AppUpdateStatus.Error) {
-                    _snackbarMessage.value = "TFT's Helper is up to date."
+                    _snackbarMessage.value = "Tactician's Forge is up to date."
                 }
             }
         }
@@ -830,7 +830,7 @@ class MainViewModel(
             if (!started && status is com.example.update.AppUpdateStatus.Error) {
                 _snackbarMessage.value = status.message
             } else if (status is com.example.update.AppUpdateStatus.ReadyToInstall && status.needsInstallPermission) {
-                _snackbarMessage.value = "Allow 'Install unknown apps' for TFT's Helper, then return to finish installing."
+                _snackbarMessage.value = "Allow 'Install unknown apps' for Tactician's Forge, then return to finish installing."
             }
         }
     }

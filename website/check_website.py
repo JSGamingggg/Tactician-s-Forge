@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline website checks for TFT's Helper (no network).
+"""Offline website checks for Tactician's Forge (no network).
 
 Usage: python3 check_website.py [site-dir]   (default: this script's dir)
 Works on the source tree and on a staged build directory. Fails (exit 1)

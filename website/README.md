@@ -1,6 +1,6 @@
-# TFT's Helper — website
+# Tactician's Forge — website
 
-Unofficial Teamfight Tactics companion, rebuilt as a website from Jordon's
+Unofficial companion for Teamfight Tactics, rebuilt as a website from Jordon's
 **Tactician's Forge** Android app (repo: https://github.com/JSGamingggg/Tactician-s-Forge).
 The APK itself is native Kotlin/Compose and can't convert to a website — this
 is a web rebuild using the app's own data and look (dark navy, gold + teal,
@@ -50,10 +50,9 @@ mobile-app UI. Phones keep the bottom nav plus a back button (see below).
   message as a JSON line in `CONTACT_MESSAGES_FILE` (default
   `contact-messages.jsonl` in the player-API cache dir) for Jordon to
   read on the server. No email address is assembled or exposed anywhere
-  in served code. Plus a **Donate to Jordon**
-  button linking to his Buy Me a Coffee page (https://buymeacoffee.com/jsgamingg, verified 5 Dec
-  2026 — shows "Jordon"; opens in a new tab, no amount hardcoded, the
-  supporter chooses the amount there).
+  in served code. No donations or tip jar are solicited (removed
+  7 Dec 2026 — monetisation is only permitted for an
+  Approved/Acknowledged Riot API product, and approval is pending).
 - **Favourites** — star anything; saved in the browser (localStorage).
   Signed-in users sync **all** favourites (comps, champions, items,
   augments) via Firebase (see Sign-in below), with local fallback.

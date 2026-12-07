@@ -211,7 +211,7 @@ private fun AuthHeroBanner(bannerHeight: Dp) {
     ) {
         Image(
             painter = painterResource(id = R.drawable.img_hextech_banner),
-            contentDescription = "TFT's Helper Tactical Arena",
+            contentDescription = "Tactician's Forge Tactical Arena",
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
@@ -235,7 +235,7 @@ private fun AuthHeroBanner(bannerHeight: Dp) {
         ) {
             Image(
                 painter = painterResource(id = R.drawable.ic_tfts_helper_emblem),
-                contentDescription = "TFT's Helper Emblem",
+                contentDescription = "Tactician's Forge Emblem",
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)

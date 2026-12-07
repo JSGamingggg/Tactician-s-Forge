@@ -1,4 +1,4 @@
-/* TFT's Helper — web v2. Static SPA. Data: data/*.json.
+/* Tactician's Forge — web v2. Static SPA. Data: data/*.json.
    LIVE set/patch labels come from the data files at runtime (never a
    hardcoded fallback: unknown stays unknown). A patch whose notes publish
    before its scheduled go-live date does not become LIVE early.
@@ -696,7 +696,7 @@ function renderHome() {
       <img class="home-logo" src="icon-512.png" alt="Tactician's Forge logo" onerror="this.remove()">
       <div class="home-banner-text">
         <h1 class="home-title">Tactician's Forge</h1>
-        <p class="home-sub">TFT's Helper · ${esc(LIVE_SET_LABEL)} · LIVE patch ${esc(livePatchLabel())}</p>
+        <p class="home-sub">Unofficial companion for Teamfight Tactics · ${esc(LIVE_SET_LABEL)} · LIVE patch ${esc(livePatchLabel())}</p>
       </div>
       <span class="pill gold home-count">${d19Champs().length} champions · ${liveN} live comps · ${pbeN} PBE comps</span>
     </div>
@@ -1633,7 +1633,7 @@ function renderContact() {
     <p><a href="#/">← Home</a></p>
     <h1>Contact us</h1>
     <p class="sub">Questions, feedback, or a comp you want featured — send it straight to Jordon.</p>
-    <p><a href="#/about">About this site</a> — what TFT's Helper is and the Riot disclaimer. · <a href="#/privacy">Privacy policy</a> · <a href="#/terms">Terms of use</a></p>
+    <p><a href="#/about">About this site</a> — what Tactician's Forge is and the Riot disclaimer. · <a href="#/privacy">Privacy policy</a> · <a href="#/terms">Terms of use</a></p>
     <div class="card contact-card">
       <form id="contactForm" class="contact-form">
         <label>Your name
@@ -1647,7 +1647,7 @@ function renderContact() {
         <p class="muted small" id="contactStatus">Your message is stored on this site's server for Jordon to read. Please do not include passwords or payment details.</p>
       </form>
     </div>
-    <div class="notice">TFT's Helper is an unofficial companion, made by Jordon.</div>
+    <div class="notice">Tactician's Forge is an unofficial companion for Teamfight Tactics, made by Jordon.</div>
   </section>`;
   $("#contactForm").addEventListener("submit", async e => {
     e.preventDefault();
@@ -1706,9 +1706,9 @@ function renderAbout() {
     <h1>About</h1>
     <div id="syncCard"></div>
     <div class="card">
-      <h3>TFT's Helper — web v2</h3>
-      <p class="meta">Unofficial Teamfight Tactics companion.</p>
-      <p class="kv" style="margin-top:10px">TFT's Helper isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. TFT's Helper was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
+      <h3>Tactician's Forge — web v2</h3>
+      <p class="meta">Unofficial companion for Teamfight Tactics.</p>
+      <p class="kv" style="margin-top:10px">Tactician's Forge isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. Tactician's Forge was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
       <p class="kv" style="margin-top:10px">Read-only reference companion: zero memory reading, zero game hooks, zero screen scraping, zero input automation.</p>
     </div>
     <h2 class="teal">What's in v2 — and what isn't</h2>
@@ -1720,7 +1720,7 @@ function renderAbout() {
     <div class="card">
       <p class="kv">No ads, no tracking scripts, self-hosted icons. The site is a PWA: install it from your browser (Add to Home screen / Install) and the current patch's champions, items, comps and guides keep working offline. <button class="btn gold" data-install-app type="button">Install the app</button></p>
     </div>
-    <div class="footer">TFT's Helper web v2 · Set ${LIVE_SET_NUM} live (patch ${esc(livePatchLabel())}) · <a href="#/privacy">Privacy</a> · <a href="#/terms">Terms</a> · <a href="#/contact">Contact</a></div>
+    <div class="footer">Tactician's Forge web v2 · Set ${LIVE_SET_NUM} live (patch ${esc(livePatchLabel())}) · <a href="#/privacy">Privacy</a> · <a href="#/terms">Terms</a> · <a href="#/contact">Contact</a></div>
   </section>`;
   if (window.TFHAuth) window.TFHAuth.paintSyncCard();
 }
@@ -2335,7 +2335,7 @@ function renderPrivacy() {
   <section>
     <p><a href="#/">← Home</a> · <a href="#/terms">Terms of use</a> · <a href="#/contact">Contact</a></p>
     <h1>Privacy policy</h1>
-    <p class="sub">Last updated 7 December 2026. TFT's Helper is run by Jordon as an unofficial fan project. Use the <a href="#/contact">contact form</a> for any privacy question or request.</p>
+    <p class="sub">Last updated 7 December 2026. Tactician's Forge is run by Jordon as an unofficial fan project. Use the <a href="#/contact">contact form</a> for any privacy question or request.</p>
     <div class="card">
       <h3>What we collect and why</h3>
       <p class="kv"><b>Browsing:</b> no account is needed. The site sets no advertising or tracking cookies and runs no analytics. It stores settings on your device only (favourites, team-builder boards, finder choices, saved player searches, live/PBE choice) using local storage, and caches pages/data in a service worker so the site works offline. This storage is strictly necessary for those features; clearing your browser data removes it, and the profile page has a clear-device-data option.</p>
@@ -2358,7 +2358,7 @@ function renderTerms() {
     <h1>Terms of use</h1>
     <p class="sub">Last updated 7 December 2026.</p>
     <div class="card">
-      <p class="kv">TFT's Helper is a free, unofficial fan-made companion. It is not endorsed by or affiliated with Riot Games. Teamfight Tactics, League of Legends, Riot Games and all associated properties, champion/item artwork and names are trademarks or copyrighted material of Riot Games, Inc. TFT's Helper was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
+      <p class="kv">Tactician's Forge is a free, unofficial fan-made companion for Teamfight Tactics. It is not endorsed by or affiliated with Riot Games. Teamfight Tactics, League of Legends, Riot Games and all associated properties, champion/item artwork and names are trademarks or copyrighted material of Riot Games, Inc. Tactician's Forge was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
       <p class="kv"><b>Use of the site:</b> for personal, non-commercial reference only. Do not scrape, resell, or present this site's content as your own or as official. Statistics and guides are provided as-is, may be out of date, and are not guaranteed accurate.</p>
       <p class="kv"><b>Accounts:</b> sign-in is optional and provided through Google. You are responsible for your Google account. You can delete your account and synced data at any time from the profile page.</p>
       <p class="kv"><b>Copyright / takedown:</b> if you believe anything here infringes your rights, use the <a href="#/contact">contact form</a> with details of the material and where it appears, and it will be reviewed and removed promptly if appropriate.</p>

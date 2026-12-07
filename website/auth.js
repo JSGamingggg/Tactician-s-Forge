@@ -1,4 +1,4 @@
-/* TFT's Helper — Google sign-in (web equivalent of the app's GoogleAuthHelper).
+/* Tactician's Forge — Google sign-in (web equivalent of the app's GoogleAuthHelper).
    Firebase Auth (JS SDK) + Google provider, SAME Firebase project as the app,
    so the same Google account works on app and website. Comp favourites sync
    via Firestore users/{uid}/favorites (collection name kept for app
@@ -428,7 +428,7 @@
 
   /* ---------- clear data / delete account ---------- */
   function clearDeviceData() {
-    if (!window.confirm("Clear TFT's Helper data stored on this device? Favourites and saved searches on this device will be removed. Your account and cloud data are not affected.")) return;
+    if (!window.confirm("Clear Tactician's Forge data stored on this device? Favourites and saved searches on this device will be removed. Your account and cloud data are not affected.")) return;
     if (window.TFH && window.TFH.clearLocalData) window.TFH.clearLocalData();
     toast("Data on this device cleared.");
     if (window.TFH && window.TFH.route) window.TFH.route();
@@ -528,7 +528,7 @@
     }
     if (!user) {
       el.innerHTML = '<div class="card gold-border"><h3>☁️ Sync favourites with the app</h3>' +
-        '<p class="meta">Sign in with the same Google account you use in TFT\'s Helper. All favourites — comps, champions, items and augments — sync across devices.</p>' +
+        '<p class="meta">Sign in with the same Google account you use in the companion app. All favourites — comps, champions, items and augments — sync across devices.</p>' +
         '<div class="btn-row"><button class="btn gold" id="syncSignIn">Sign in with Google</button></div>' +
         accountButtonsHtml(false) + "</div>";
       var s = document.getElementById("syncSignIn");

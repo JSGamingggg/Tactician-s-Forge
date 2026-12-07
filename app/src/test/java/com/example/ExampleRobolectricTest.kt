@@ -3718,9 +3718,9 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `tfts helper rebrand split update button labels and riot legal disclaimer strings are configured`() {
+    fun `tacticians forge branding split update button labels and riot legal disclaimer strings are configured`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        assertEquals("TFT's Helper", context.getString(R.string.app_name))
+        assertEquals("Tactician's Forge", context.getString(R.string.app_name))
         assertEquals("Check for Comp Updates", context.getString(R.string.check_for_comp_updates))
         assertEquals("Check for App Updates", context.getString(R.string.check_for_app_updates))
         val disclaimer = context.getString(R.string.riot_legal_disclaimer)
@@ -3814,8 +3814,16 @@ class ExampleRobolectricTest {
         )
         val requestedPerms = pkgInfo.requestedPermissions?.toList().orEmpty()
         assertTrue(requestedPerms.contains(android.Manifest.permission.REQUEST_INSTALL_PACKAGES))
+        // Live-match overlay is a shipped, user-activated feature (OverlayService
+        // TYPE_APPLICATION_OVERLAY behind the canDrawOverlays gate), so the
+        // overlay permission is declared; no location/contacts/camera/mic.
+        assertTrue(requestedPerms.contains(android.Manifest.permission.SYSTEM_ALERT_WINDOW))
         assertFalse(requestedPerms.contains(android.Manifest.permission.READ_EXTERNAL_STORAGE))
         assertFalse(requestedPerms.contains(android.Manifest.permission.WRITE_EXTERNAL_STORAGE))
+        assertFalse(requestedPerms.contains(android.Manifest.permission.ACCESS_FINE_LOCATION))
+        assertFalse(requestedPerms.contains(android.Manifest.permission.READ_CONTACTS))
+        assertFalse(requestedPerms.contains(android.Manifest.permission.CAMERA))
+        assertFalse(requestedPerms.contains(android.Manifest.permission.RECORD_AUDIO))
 
         // 3. Play-compliant update intent uses ACTION_VIEW to market:// or https:// (never APK installer MIME type)
         val marketIntent = com.example.update.AppUpdateCoordinator.buildPlayStoreUpdateIntent(
@@ -5941,27 +5949,29 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun sharedCatalogSyncKeepsArmiesIdenticalAdoptsFutureSetsAndPrunesOldSets() = kotlinx.coroutines.runBlocking {
+    fun sharedCatalogSyncAcceptsOnlySet19AndGatesOnVersionAndSha() = kotlinx.coroutines.runBlocking {
+        // Current behaviour (45aa05c reverted the future-set catalog API):
+        // SharedCatalogSync is Set 19 ONLY.
+        // fetchIfNewer returns (live, pbe) comps for a newer, SHA-verified
+        // catalog version, and null on any failure / no newer version, so
+        // MetaRepository falls back to its own scrapers + offline cache.
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
-        com.example.data.repository.SharedCatalogSync.clearStoredState(ctx)
+        // Mirror of SharedCatalogSync's private PREFS_NAME; clear so the
+        // version gate below is deterministic across test runs.
+        ctx.getSharedPreferences("tft_shared_catalog", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        assertEquals(-1, com.example.data.repository.SharedCatalogSync.storedVersion(ctx))
+        assertFalse(com.example.data.repository.SharedCatalogSync.isNewerVersion(ctx, null))
+        assertFalse(com.example.data.repository.SharedCatalogSync.isNewerVersion(ctx, 0))
+        assertTrue(com.example.data.repository.SharedCatalogSync.isNewerVersion(ctx, 42))
 
-        val set18Json = """{"set":18,"setName":"Set 18","live":[{"id":"old","title":"Old Comp","tier":"S","hex":[{"unit":"Ahri","row":3,"col":0,"cost":4},{"unit":"Garen","row":0,"col":3,"cost":4},{"unit":"Lux","row":3,"col":6,"cost":3}]}],"pbe":[]}"""
-        org.junit.Assert.assertNull(
-            "Old Set 18 payload must be rejected",
-            com.example.data.repository.SharedCatalogSync.parseSharedPayload(set18Json, "19.1", "19.2-PBE", minSetNumber = 19)
-        )
-
-        val set20Json = """
+        fun payload(set: Int) = """
             {
-              "set": 20,
-              "pbeSet": 20,
-              "setName": "Set 20: Astral Horizon",
-              "livePatch": "20.1",
-              "pbePatch": "20.2-PBE",
+              "set": $set,
               "live": [
                 {
-                  "id": "set20_star_ahri",
-                  "title": "Astral Ahri",
+                  "id": "shared_ahri",
+                  "title": "Shared Ahri",
                   "tier": "S",
                   "playstyle": "Fast 8",
                   "avgPlacement": 3.85,
@@ -5970,7 +5980,6 @@ class ExampleRobolectricTest {
                   "pickRate": 1.4,
                   "carryName": "Ahri",
                   "traits": ["4 Astral", "2 Spellweaver"],
-                  "teamPlannerCode": "02010020030000000000000000000000TFTSet20",
                   "hex": [
                     {"unit": "Ahri", "row": 3, "col": 0, "cost": 4, "carry": true, "items": ["Spear of Shojin"]},
                     {"unit": "Garen", "row": 0, "col": 3, "cost": 4},
@@ -5980,8 +5989,8 @@ class ExampleRobolectricTest {
               ],
               "pbe": [
                 {
-                  "id": "set20_pbe_yone",
-                  "title": "Astral Yone",
+                  "id": "shared_pbe_yone",
+                  "title": "Shared PBE Yone",
                   "tier": "A",
                   "hex": [
                     {"unit": "Yone", "row": 0, "col": 2, "cost": 4, "carry": true},
@@ -5993,12 +6002,35 @@ class ExampleRobolectricTest {
             }
         """.trimIndent()
 
-        val validSha = com.example.data.repository.SharedCatalogSync.sha256Hex(set20Json)
-        val versionJson = """{"version":42,"compsSha256":"$validSha"}"""
-        val mockClient = okhttp3.OkHttpClient.Builder()
+        // Old and future sets are both rejected: an old set's catalog can
+        // never leak in, and a future set is not adopted until the app
+        // itself is updated for it.
+        org.junit.Assert.assertNull(
+            "Set 18 payload must be rejected",
+            com.example.data.repository.SharedCatalogSync.parseSharedComps(payload(18), "19.1", "19.2-PBE")
+        )
+        org.junit.Assert.assertNull(
+            "Set 20 payload must be rejected by the Set 19-only sync",
+            com.example.data.repository.SharedCatalogSync.parseSharedComps(payload(20), "19.1", "19.2-PBE")
+        )
+        val parsed = com.example.data.repository.SharedCatalogSync.parseSharedComps(payload(19), "19.1", "19.2-PBE")
+        assertNotNull(parsed)
+        assertEquals(1, parsed!!.first.size)
+        assertEquals("Shared Ahri", parsed.first.first().title)
+        assertEquals("19.1", parsed.first.first().patchTag)
+        assertEquals(3.85, parsed.first.first().avgPlacement, 0.001)
+        assertEquals(1, parsed.second.size)
+        assertEquals("19.2-PBE", parsed.second.first().patchTag)
+
+        fun sha256Hex(text: String): String =
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest(text.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+
+        fun mockClient(versionJson: String, compsJson: String) = okhttp3.OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val url = chain.request().url.toString()
-                val body = if (url.contains("catalog_version.json")) versionJson else set20Json
+                val body = if (url.contains("catalog_version.json")) versionJson else compsJson
                 okhttp3.Response.Builder()
                     .request(chain.request())
                     .protocol(okhttp3.Protocol.HTTP_1_1)
@@ -6009,62 +6041,42 @@ class ExampleRobolectricTest {
             }
             .build()
 
-        // 1. First fetch downloads, verifies SHA-256, and adopts future Set 20 automatically
-        val first = com.example.data.repository.SharedCatalogSync.fetchLatest(
-            client = mockClient,
-            context = ctx,
-            minSetNumber = 19
-        )
-        assertTrue("Expected Updated result, got $first", first is com.example.data.repository.SharedCatalogFetchResult.Updated)
-        val updated = first as com.example.data.repository.SharedCatalogFetchResult.Updated
-        assertEquals(20, updated.payload.setNumber)
-        assertEquals("Set 20: Astral Horizon", updated.payload.setName)
-        assertEquals("20.1", updated.payload.livePatch)
-        assertEquals("20.2-PBE", updated.payload.pbePatch)
-        assertEquals(1, updated.payload.liveComps.size)
-        assertEquals("Astral Ahri", updated.payload.liveComps.first().title)
-        assertEquals("20.1", updated.payload.liveComps.first().patchTag)
+        val set19Json = payload(19)
 
-        // 2. Second fetch with same version + SHA returns UpToDate (NOT Unavailable), keeping website armies intact
-        val second = com.example.data.repository.SharedCatalogSync.fetchLatest(
-            client = mockClient,
+        // SHA mismatch: announced file is not the file served -> refuse it,
+        // and do not record the version as applied.
+        val badSha = com.example.data.repository.SharedCatalogSync.fetchIfNewer(
+            client = mockClient("""{"version":42,"compsSha256":"deadbeef"}""", set19Json),
             context = ctx,
-            minSetNumber = 20
+            livePatchVersion = "19.1",
+            pbePatchVersion = "19.2-PBE"
         )
-        assertTrue("Expected UpToDate on unchanged version, got $second", second is com.example.data.repository.SharedCatalogFetchResult.UpToDate)
+        org.junit.Assert.assertNull("SHA mismatch must be refused", badSha)
+        assertEquals(-1, com.example.data.repository.SharedCatalogSync.storedVersion(ctx))
 
-        // 3. Old-set patches (19.x) are pruned automatically once Set 20 patches exist
-        val repo = MetaRepository(ctx)
-        val mixedPatches = listOf(
-            com.example.data.model.PatchUpdateRecord(
-                id = "riot_20_1",
-                environment = TftEnvironment.LIVE,
-                version = "20.1",
-                title = "TFT Patch 20.1",
-                releaseDate = "2027-03-01",
-                isMajorPatch = true,
-                headline = "Set 20 Launch",
-                highlights = listOf("Set 20"),
-                balanceChanges = emptyList(),
-                trendingCompIds = emptyList(),
-                sourceUrl = "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-20-1/"
-            ),
-            com.example.data.model.PatchUpdateRecord(
-                id = "riot_19_1",
-                environment = TftEnvironment.LIVE,
-                version = "19.1",
-                title = "TFT Patch 19.1",
-                releaseDate = "2026-12-02",
-                isMajorPatch = true,
-                headline = "Set 19 Launch",
-                highlights = listOf("Set 19"),
-                balanceChanges = emptyList(),
-                trendingCompIds = emptyList(),
-                sourceUrl = "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-19-1/"
-            )
+        // Newer version + matching SHA: downloaded, verified, applied.
+        val versionJson = """{"version":42,"compsSha256":"${sha256Hex(set19Json)}"}"""
+        val first = com.example.data.repository.SharedCatalogSync.fetchIfNewer(
+            client = mockClient(versionJson, set19Json),
+            context = ctx,
+            livePatchVersion = "19.1",
+            pbePatchVersion = "19.2-PBE"
         )
-        val pruned = repo.pruneOldSetPatches(mixedPatches, activeSetNumber = 20)
-        assertEquals(listOf("20.1"), pruned.map { it.version })
+        assertNotNull("Expected shared comps for a newer verified catalog", first)
+        assertEquals("Shared Ahri", first!!.first.first().title)
+        assertEquals(42, com.example.data.repository.SharedCatalogSync.storedVersion(ctx))
+        assertFalse(com.example.data.repository.SharedCatalogSync.isNewerVersion(ctx, 42))
+        assertTrue(com.example.data.repository.SharedCatalogSync.isNewerVersion(ctx, 43))
+
+        // Same version again: nothing newer -> null (caller keeps its
+        // existing comps; this is not an error state).
+        val second = com.example.data.repository.SharedCatalogSync.fetchIfNewer(
+            client = mockClient(versionJson, set19Json),
+            context = ctx,
+            livePatchVersion = "19.1",
+            pbePatchVersion = "19.2-PBE"
+        )
+        org.junit.Assert.assertNull("Unchanged version must return null", second)
     }
 
     @Test
@@ -6145,11 +6157,10 @@ class ExampleRobolectricTest {
             refreshed.champions.any { it.name.equals("Ahri", ignoreCase = true) } && refreshed.champions.size >= 80
         )
 
-        // 3. Mismatched CDragon setName labels (like Riot's 'Set10' on Set 18) are rejected
-        val repo = MetaRepository(ctx)
-        assertTrue(repo.hasMismatchedSetNumberLabel("Set10", expectedSetNumber = 19))
-        assertTrue(repo.hasMismatchedSetNumberLabel("Set 18", expectedSetNumber = 19))
-        assertFalse(repo.hasMismatchedSetNumberLabel("Set 19: Prismatic Tour", expectedSetNumber = 19))
+        // 3. Seeded bundle is labelled with the active set (mismatched
+        // set-name labels are sanitised internally when a cached bundle is
+        // loaded; there is no public label-check API to call here).
+        assertTrue(seeded.liveVersionInfo.liveSetName.contains("Set 19"))
         assertTrue(OfflineMetaBundle.CURRENT_CACHE_VERSION >= 37)
     }
 

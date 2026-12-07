@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TFT's Helper — build-time icon check.
+"""Tactician's Forge — build-time icon check.
 
 Loads the STAGED (localized) data JSONs + comps JSON and asserts every icon
 reference resolves to a local file under assets/ that exists on disk.

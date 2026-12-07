@@ -1,5 +1,5 @@
 #!/bin/bash
-# TFT's Helper — 5-minute automatic refresh (cron).
+# Tactician's Forge — 5-minute automatic refresh (cron).
 #
 #   */5 * * * * /root/tft-website/refresh_comps.sh >> /root/tft-website/update.log 2>&1
 #

@@ -1,4 +1,4 @@
-# TFT's Helper — player lookup backend
+# Tactician's Forge — player lookup backend
 
 Server-side proxy for the official Riot Games API. The browser never
 talks to Riot directly and never sees the API key.

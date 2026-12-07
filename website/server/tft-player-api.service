@@ -1,5 +1,5 @@
 [Unit]
-Description=TFT's Helper player lookup backend (Riot API proxy)
+Description=Tactician's Forge player lookup backend (Riot API proxy)
 After=network-online.target
 Wants=network-online.target
 

@@ -10,12 +10,24 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
-    <!-- Live-match floating composition overlay and compliant foreground service -->
+    <!-- Live-match floating composition overlay and compliant foreground service.
+         SYSTEM_ALERT_WINDOW is genuinely used: OverlayService draws a
+         TYPE_APPLICATION_OVERLAY window, only after the user taps to start
+         it and grants 'Display over other apps' (Settings.canDrawOverlays
+         gate in MainActivity/PatchAlertsScreen). Play: declare this as a
+         core, user-activated feature in the permissions declaration. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
-    <!-- In-app GitHub Releases APK update installation (Android 8+ package installer prompt) -->
+    <!-- In-app GitHub Releases APK update installation (Android 8+ package
+         installer prompt). Genuinely used by the direct/GitHub build:
+         GitHubReleaseUpdater downloads the release APK and launches the
+         package installer (canRequestPackageInstalls gate). PLAY BUILD
+         MUST NOT SHIP THIS: Play-distributed builds must strip this
+         permission (manifest merger tools:node="remove") and disable the
+         in-app APK installer path, routing updates to Google Play instead
+         (buildPlayStoreUpdateIntent already exists for that). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application

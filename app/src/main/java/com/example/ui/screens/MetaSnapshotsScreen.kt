@@ -180,6 +180,12 @@ fun MetaSnapshotsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        val saved = context.getSharedPreferences("tft_ui_prefs", android.content.Context.MODE_PRIVATE)
+            .getBoolean("show_champion_skins", true)
+        TftAssetIconResolver.setShowChampionSkins(saved)
+    }
+    val showSkins = TftAssetIconResolver.showChampionSkins
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf("ALL") }
     var showFavoritesOnly by rememberSaveable { mutableStateOf(false) }
@@ -328,7 +334,7 @@ fun MetaSnapshotsScreen(
                     } else {
                         Modifier.fillMaxSize()
                     },
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (favorites.isNotEmpty()) {
@@ -436,7 +442,7 @@ fun MetaSnapshotsScreen(
                                     }
                                 },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("meta_search_input")
@@ -469,6 +475,25 @@ fun MetaSnapshotsScreen(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = showSkins,
+                                        onClick = {
+                                            val next = !showSkins
+                                            TftAssetIconResolver.setShowChampionSkins(next)
+                                            context.getSharedPreferences("tft_ui_prefs", android.content.Context.MODE_PRIVATE)
+                                                .edit().putBoolean("show_champion_skins", next).apply()
+                                        },
+                                        colors = chipColors,
+                                        label = {
+                                            Text(
+                                                text = if (showSkins) "Skins on" else "Skins off",
+                                                fontWeight = if (showSkins) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("skins_toggle_chip")
                                     )
                                 }
                                 items(META_FILTER_OPTIONS, key = { it.first }) { (key, label) ->

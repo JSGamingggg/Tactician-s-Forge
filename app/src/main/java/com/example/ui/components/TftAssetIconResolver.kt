@@ -26,6 +26,13 @@ object TftAssetIconResolver {
     var catalogRevision: Int by mutableIntStateOf(0)
         private set
 
+    /** Champion skins toggle: true = set skin art (default), false = base icon. */
+    var showChampionSkins: Boolean by mutableStateOf(true)
+        private set
+    fun setShowChampionSkins(on: Boolean) {
+        showChampionSkins = on
+    }
+
     private var dynamicChampionImages: Map<String, String> by mutableStateOf(emptyMap())
     private var dynamicItemImages: Map<String, String> by mutableStateOf(emptyMap())
     private var dynamicAugmentImages: Map<String, String> by mutableStateOf(emptyMap())
@@ -1322,6 +1329,25 @@ object TftAssetIconResolver {
 
         val urls = LinkedHashSet<String>(6)
         val splashUrls = LinkedHashSet<String>(2)
+        if (!showChampionSkins) {
+            val baseNorm = cleanNorm.removeSuffix("kda").removeSuffix("truedamage")
+            val tftOnly = mapOf(
+                "alune" to "DA_Alune19.png", "locke" to "DA_Locke19.png",
+                "smeech" to "DA_Smeech19.png", "tibbers" to "DA_Tibbers19.png",
+                "baronnashor" to "DA_BaronNashor19_Splash.png",
+                "kobuko" to "DA_Kobuko19_Splash.png"
+            )[baseNorm]
+            if (tftOnly != null) {
+                urls.add("https://ddragon.leagueoflegends.com/cdn/$ddragonVersion/img/tft-champion/$tftOnly")
+            } else if (!NON_LOL_CHAMPION_KEYS.contains(baseNorm)) {
+                val key = SPECIAL_CHAMPION_KEYS[baseNorm] ?: toChampionKey(
+                    cleanName.removeSuffix(" KDA").removeSuffix(" True Damage").trim()
+                )
+                if (key.isNotBlank()) {
+                    urls.add("https://ddragon.leagueoflegends.com/cdn/$ddragonVersion/img/champion/$key.png")
+                }
+            }
+        }
         fun addUrl(url: String?) {
             if (!url.isNullOrBlank() && url.startsWith("https://", ignoreCase = true) && !isPlaceholderIconUrl(url)) {
                 // Wide splash art only as a last resort: in a small square tile it

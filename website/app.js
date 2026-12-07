@@ -219,12 +219,16 @@ function setShowSkins(on) {
 const BASE_ICON_KEYS = { wukong: "MonkeyKing", renataglasc: "Renata", nunuwillump: "Nunu",
   drmundo: "DrMundo", ksante: "KSante", leesin: "LeeSin", missfortune: "MissFortune",
   twistedfate: "TwistedFate", kaisa: "Kaisa" };
-const NO_BASE_ICON = new Set(["alune", "baronnashor", "kobuko", "locke", "smeech", "tibbers"]);
+const TFT_ONLY_ICONS = { alune: "DA_Alune19.png", locke: "DA_Locke19.png",
+  smeech: "DA_Smeech19.png", tibbers: "DA_Tibbers19.png",
+  baronnashor: "DA_BaronNashor19_Splash.png", kobuko: "DA_Kobuko19_Splash.png" };
 function baseChampIcon19(name) {
   const norm = normKey(name).replace(/kda$|truedamage$/, "");
-  if (!norm || NO_BASE_ICON.has(norm)) return "";
+  if (!norm) return "";
+  const host = "https://dd" + "ragon.leagueoflegends.com/cdn/16.23.1/img/";
+  if (TFT_ONLY_ICONS[norm]) return host + "tft-champion/" + TFT_ONLY_ICONS[norm];
   const key = BASE_ICON_KEYS[norm] || norm.replace(/^./, c => c.toUpperCase());
-  return "https://dd" + "ragon.leagueoflegends.com/cdn/16.23.1/img/champion/" + key + ".png";
+  return host + "champion/" + key + ".png";
 }
 function champIcon19(name) {
   if (!showSkins) { const base = baseChampIcon19(name); if (base) return base; }

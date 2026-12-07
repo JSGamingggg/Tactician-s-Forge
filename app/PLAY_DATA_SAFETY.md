@@ -97,3 +97,12 @@ Unchanged by the accounts removal:
    and the APK self-update path disabled.
 4. Privacy policy URL (https://js-tft.co.uk/#/privacy) live and matching
    this declaration (no accounts, local-only data).
+
+## Play Store readiness (7 Dec 2026)
+
+See `PLAY_STORE_CHECKLIST.md` in this folder. Headline blockers: Riot
+production API key/licence approval before any Play publication or
+monetisation, the US$25 Play developer account fee (Jordon's spend
+approval required), stripping `REQUEST_INSTALL_PACKAGES` from the Play
+build, and a signed release AAB. Making GitHub private comes after a
+working Play release and updater migration, not before.

@@ -90,6 +90,9 @@ fun AboutScreen(
     isOverlayRunning: Boolean,
     appUpdateState: AppUpdateUiState,
     onCheckAppUpdate: () -> Unit,
+    onCheckCompUpdate: () -> Unit = {},
+    isRefreshingComps: Boolean = false,
+    isCheckingAppUpdate: Boolean = false,
     onSaveGithubRepo: (String) -> Unit,
     onToggleAppUpdateAlerts: (Boolean) -> Unit,
     onDownloadAndInstallUpdate: (GitHubReleaseInfo) -> Unit = {},
@@ -436,6 +439,21 @@ fun AboutScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // About Header
+            item {
+                HextechPanelCard(accentBorder = true) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(onClick = onCheckCompUpdate, enabled = !isRefreshingComps, modifier = Modifier.weight(1f)) {
+                                Text(if (isRefreshingComps) "Checking comps…" else "Check for comp updates", fontWeight = FontWeight.Bold)
+                            }
+                            Button(onClick = onCheckAppUpdate, enabled = !isCheckingAppUpdate, modifier = Modifier.weight(1f)) {
+                                Text(if (isCheckingAppUpdate) "Checking app…" else "Check for app updates", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
             item {
                 HextechPanelCard(accentBorder = true) {
                     Row(

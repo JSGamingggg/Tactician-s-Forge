@@ -289,12 +289,6 @@ fun MetaSnapshotsScreen(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         val hextechTop = LocalHextechColors.current
-                        IconButton(onClick = onRefreshSync, enabled = !isRefreshing, modifier = Modifier.testTag("check_for_comp_updates_button")) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Check for comp updates")
-                        }
-                        IconButton(onClick = onCheckAppUpdates, enabled = !isCheckingAppUpdate, modifier = Modifier.testTag("check_for_app_updates_button")) {
-                            Icon(Icons.Default.SystemUpdate, contentDescription = "Check for app updates")
-                        }
                         FilledTonalButton(
                             onClick = { showCreateDialog = true },
                             shape = RoundedCornerShape(12.dp),

@@ -1813,6 +1813,8 @@ function renderAbout() {
       </div>
     </div>
 
+    <div class="card"><div class="btn-row"><button class="btn ghost" data-check-comp-update type="button">Check for comp updates</button> <button class="btn ghost" data-check-app-update type="button"${window.TacticiansForgeApp && window.TacticiansForgeApp.checkForUpdates ? "" : " hidden"}>Check for app updates</button></div></div>
+
     <h2 class="teal">What you can do here</h2>
     <div class="about-grid">
       ${feature("Meta comps", "LIVE and PBE compositions with tiers, hex boards, early and final boards, level guides, augments, carousel picks and tips.")}
@@ -1825,7 +1827,7 @@ function renderAbout() {
 
     <h2 class="teal">Private by design</h2>
     <div class="card">
-      <p class="kv">No accounts, no contact form, no ads, no analytics and no tracking cookies. Favourites, saved boards and settings are stored on your device only. The site is a PWA: install it from your browser (Add to Home screen / Install) and the current patch keeps working offline. <button class="btn gold" data-install-app type="button">Install the app</button> <button class="btn ghost" data-check-comp-update type="button">Check for comp updates</button> <button class="btn ghost" data-check-app-update type="button"${window.TacticiansForgeApp && window.TacticiansForgeApp.checkForUpdates ? "" : " hidden"}>Check for app updates</button></p>
+      <p class="kv">No accounts, no contact form, no ads, no analytics and no tracking cookies. Favourites, saved boards and settings are stored on your device only. The site is a PWA: install it from your browser (Add to Home screen / Install) and the current patch keeps working offline. <button class="btn gold" data-install-app type="button">Install the app</button></p>
       <p class="kv" style="margin-top:10px">Read-only reference companion: zero memory reading, zero game hooks, zero screen scraping, zero input automation.</p>
     </div>
 

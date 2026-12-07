@@ -981,3 +981,5 @@ main>section>.card:last-child{margin-top:0}
 .actionbar .icon-btn{pointer-events:auto; width:auto; height:42px; border-radius:21px; padding:0 14px; gap:7px; font-size:16px; box-shadow:0 4px 16px rgba(0,0,0,.45)}
 .actionbar .icon-btn span{font-size:13px; font-weight:700}
 @media (min-width:900px){.actionbar{bottom:16px} body{padding-bottom:84px}}
+
+header:has(.mobile-back:not(.show)){display:none}

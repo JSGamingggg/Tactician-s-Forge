@@ -642,6 +642,9 @@ private fun MainWorkspace(
                                         isOverlayRunning = isOverlayRunning,
                                         appUpdateState = appUpdateState,
                                          onCheckAppUpdate = { mainViewModel.checkForAppUpdate(userInitiated = true) },
+                                         onCheckCompUpdate = { mainViewModel.refreshPatchVersions(notifyIfUpdated = true) },
+                                         isRefreshingComps = isRefreshingVersions,
+                                         isCheckingAppUpdate = appUpdateState.status is AppUpdateStatus.Checking,
                                          onSaveGithubRepo = mainViewModel::saveGithubRepo,
                                          onToggleAppUpdateAlerts = mainViewModel::setAppUpdateAlertsEnabled,
                                          onDownloadAndInstallUpdate = mainViewModel::downloadAndInstallAppUpdate,
@@ -725,15 +728,6 @@ private fun HomeScreen(
         modifier = modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Text("Tactician's Forge", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    "Unofficial companion for Teamfight Tactics · Set 19: Prismatic Tour",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
         HomeCard("BROWSE", "Champions · Items · Augments", "$championCount champions · $itemCount items · $augmentCount augments", Modifier.weight(1f), onBrowse)
         HomeCard("COMPOSITIONS", "Meta comps with tiers, hex boards and level guides", "$compCount comps", Modifier.weight(1f), onComps)
         HomeCard("PATCHES", "Patch notes and balance updates", "", Modifier.weight(0.6f), onPatches)

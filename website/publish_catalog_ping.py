@@ -90,6 +90,8 @@ def build_payload(site_dir):
         "liveCount": len(live),
         "pbeCount": len(pbe),
         "gamesTotal": int(comps.get("gamesTotal") or 0),
+        "livePatch": str(comps.get("livePatch") or ""),
+        "pbePatch": str(comps.get("pbePatch") or ""),
         "patchNotesSha256": sha256_file(notes_path),
         "catalogSha256": catalog_sha256(catalog_path),
         "compsUrl": COMPS_URL,
@@ -112,7 +114,7 @@ def write_version(site_dir, payload):
     changed = True
     if prev:
         changed = any(prev.get(k) != payload[k] for k in
-                      ("compsSha256", "liveCount", "pbeCount", "gamesTotal",
+                      ("compsSha256", "liveCount", "pbeCount", "gamesTotal", "livePatch", "pbePatch",
                        "patchNotesSha256", "catalogSha256"))
         payload["version"] = int(prev.get("version") or 0) + (1 if changed else 0)
     else:

@@ -204,20 +204,30 @@ class MetaRepository(
             // are skipped this run. On any failure (offline, no newer
             // version, SHA mismatch, bad shape) fetchIfNewer returns null
             // and the app's own merger + offline cache run as before.
-            val sharedComps = runCatching {
-                SharedCatalogSync.fetchIfNewer(
+            val sharedResult = runCatching {
+                SharedCatalogSync.fetchShared(
                     client = publicClient,
                     context = appContext,
                     livePatchVersion = prevLiveVer,
                     pbePatchVersion = prevPbeVer
                 )
             }.getOrNull()
+            val sharedComps = sharedResult?.comps
+            // Keep the website's comps whenever we have them: UPDATED and
+            // UP_TO_DATE both mean the cache already follows the website,
+            // and even a FAILED check must not overwrite previously synced
+            // website comps with the app merger's different tiers. The
+            // scrapers are only a first-run/offline fallback for a device
+            // that has never synced the shared catalog.
+            val keepSharedComps = sharedResult != null &&
+                (sharedResult.state != SharedCatalogSync.FetchState.FAILED ||
+                    SharedCatalogSync.storedVersion(appContext) > 0)
 
             // Launch ALL independent scrapes concurrently:
             // LIVE comps: MetaTFT (Data) + TFTAcademy (Guides) ONLY
             // PBE comps:  MetaTFT (Data) + Mobalytics (Guides) ONLY
             // (Skipped entirely when the shared catalog arrived above.)
-            val metaTftLiveDeferred = if (sharedComps == null) async {
+            val metaTftLiveDeferred = if (!keepSharedComps) async {
                 runCatching {
                     metaTftScraper.fetchLiveComps(
                         livePatchVersion = prevLiveVer,
@@ -225,12 +235,12 @@ class MetaRepository(
                     )
                 }.getOrNull()
             } else null
-            val tftAcademyLiveDeferred = if (sharedComps == null) async {
+            val tftAcademyLiveDeferred = if (!keepSharedComps) async {
                 runCatching {
                     tftAcademyScraper.fetchLiveTeamComps(livePatchVersion = prevLiveVer)
                 }.getOrNull()
             } else null
-            val metaTftPbeDeferred = if (sharedComps == null) async {
+            val metaTftPbeDeferred = if (!keepSharedComps) async {
                 runCatching {
                     metaTftScraper.fetchPbeComps(
                         pbePatchVersion = prevPbeVer,
@@ -238,7 +248,7 @@ class MetaRepository(
                     )
                 }.getOrNull()
             } else null
-            val mobalyticsPbeDeferred = if (sharedComps == null) async {
+            val mobalyticsPbeDeferred = if (!keepSharedComps) async {
                 runCatching {
                     mobalyticsPbeScraper.fetchPbeComps(
                         pbePatchVersion = prevPbeVer,
@@ -393,11 +403,13 @@ class MetaRepository(
                 return v.startsWith("19.") && !v.contains("PBE", ignoreCase = true)
             }
             val liveVersion = listOf(
+                sharedResult?.livePatch?.takeIf { isLiveSet19Patch(it) },
                 incomingLivePatchesCombined.firstOrNull { isLiveSet19Patch(it.version) }?.version,
                 tftipsResult?.livePatchVersion?.takeIf { isLiveSet19Patch(it) },
                 prevLiveVer.takeIf { isLiveSet19Patch(it) }
             ).firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
             val pbeVersion = listOf(
+                sharedResult?.pbePatch?.takeIf { it.trim().startsWith("19.") },
                 incomingPbePatchesCombined.firstOrNull { it.version.trim().startsWith("19.") }?.version,
                 tftipsResult?.pbePatchVersion?.takeIf { it.trim().startsWith("19.") },
                 prevPbeVer.takeIf { it.trim().startsWith("19.") }

@@ -92,6 +92,75 @@ object SharedCatalogSync {
         return digest.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
     }
 
+    enum class FetchState { UPDATED, UP_TO_DATE, FAILED }
+
+    data class FetchResult(
+        val state: FetchState,
+        val comps: Pair<List<MetaComp>, List<MetaComp>>? = null,
+        val livePatch: String = "",
+        val pbePatch: String = ""
+    )
+
+    /**
+     * Full shared-catalog check distinguishing UPDATED / UP_TO_DATE /
+     * FAILED. UP_TO_DATE must NOT fall through to the app's own scrapers:
+     * doing so overwrote the website's comps with the app merger's
+     * different tiers between catalog versions (7 Dec 2026). Patch labels
+     * come from the website data (catalog_version / comps file), so the
+     * app shows the same patch as the website. SHA mismatch is retried
+     * once: the version file and comps file can change between the two
+     * downloads when the site refresh lands mid-fetch.
+     */
+    suspend fun fetchShared(
+        client: OkHttpClient,
+        context: Context?,
+        livePatchVersion: String = "",
+        pbePatchVersion: String = ""
+    ): FetchResult = withContext(Dispatchers.IO) {
+        for (attempt in 0..1) {
+            try {
+                val http = shortTimeoutClient(client)
+                val versionJson = http.newCall(
+                    Request.Builder().url(VERSION_URL).get().build()
+                ).execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext FetchResult(FetchState.FAILED)
+                    resp.body?.string() ?: return@withContext FetchResult(FetchState.FAILED)
+                }
+                val versionObj = JSONObject(versionJson)
+                val version = versionObj.optInt("version", -1)
+                if (version <= 0) return@withContext FetchResult(FetchState.FAILED)
+                var livePatch = versionObj.optString("livePatch", "").trim()
+                var pbePatch = versionObj.optString("pbePatch", "").trim()
+                if (version <= storedVersion(context)) {
+                    return@withContext FetchResult(FetchState.UP_TO_DATE, livePatch = livePatch, pbePatch = pbePatch)
+                }
+                val announcedSha = versionObj.optString("compsSha256", "").lowercase(Locale.US)
+                val compsJson = http.newCall(
+                    Request.Builder().url(COMPS_URL).get().build()
+                ).execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext FetchResult(FetchState.FAILED)
+                    resp.body?.string() ?: return@withContext FetchResult(FetchState.FAILED)
+                }
+                if (announcedSha.isNotBlank() && sha256Hex(compsJson) != announcedSha) {
+                    continue // files changed mid-fetch: re-check once
+                }
+                val root = JSONObject(compsJson)
+                if (livePatch.isBlank()) livePatch = root.optString("livePatch", "").trim()
+                if (pbePatch.isBlank()) pbePatch = root.optString("pbePatch", "").trim()
+                val parsed = parseSharedComps(
+                    compsJson,
+                    livePatch.ifBlank { livePatchVersion },
+                    pbePatch.ifBlank { pbePatchVersion }
+                ) ?: return@withContext FetchResult(FetchState.FAILED)
+                storeVersion(context, version, announcedSha)
+                return@withContext FetchResult(FetchState.UPDATED, parsed, livePatch, pbePatch)
+            } catch (_: Exception) {
+                return@withContext FetchResult(FetchState.FAILED)
+            }
+        }
+        FetchResult(FetchState.FAILED)
+    }
+
     /**
      * Returns (liveComps, pbeComps) from the shared catalog when a newer
      * version exists, or null when there is nothing new / anything fails.

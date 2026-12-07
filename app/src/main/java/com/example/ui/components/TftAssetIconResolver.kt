@@ -143,7 +143,7 @@ object TftAssetIconResolver {
 
     /**
      * Catalog icon values must be loadable HTTPS URLs. The bundled Set 19
-     * preload catalog carries website-relative paths (assets/champions/*.png)
+     * preload catalog carries website-relative paths (assets/champions/Name.png)
      * which the app cannot load; treating them as valid blocked every real
      * fallback (Data Dragon square icon, older-set portrait) behind them.
      */

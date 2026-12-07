@@ -424,16 +424,18 @@ class MetaRepository(
                 cdragonLive?.fetchedFromNetwork == true ||
                 cdragonPbe?.fetchedFromNetwork == true
 
-            val detectedLiveSet = listOfNotNull(
+            // Floor at the hint (>=19): a stale Set 18 catalog must never
+            // regress detection below Set 19 (140 champs / Set 18 label bug).
+            val detectedLiveSet = maxOf(liveSetHint, listOfNotNull(
                 cdragonLive?.setNumber,
                 metaTftLiveResult?.detectedSet,
                 academyLiveSetNum
-            ).maxOrNull() ?: liveSetHint
-            val detectedPbeSet = listOfNotNull(
+            ).maxOrNull() ?: liveSetHint)
+            val detectedPbeSet = maxOf(pbeSetHint, listOfNotNull(
                 cdragonPbe?.setNumber,
                 metaTftPbeResult?.detectedSet,
                 mobalyticsPbeResult?.detectedPbeSet
-            ).maxOrNull() ?: pbeSetHint
+            ).maxOrNull() ?: pbeSetHint)
 
             // Guard: CommunityDragon's catalog only covers sets up to 18, so a
             // stale Set 18 catalog must never merge into the live Set 19
@@ -669,7 +671,7 @@ class MetaRepository(
                         academyTiers = tftAcademyCatalog,
                         ninjaChampRecommendations = liveChampRecs,
                         previousSetNumber = liveSetHint,
-                        cdragonCatalog = cdragonLive,
+                        cdragonCatalog = cdragonLiveForMerge,
                         latestPatch = mergedLivePatches.firstOrNull(),
                         existingTraits = currentBundle.liveTraits,
                         ddragonTraitJson = ddragonTraitJson,
@@ -688,7 +690,7 @@ class MetaRepository(
                         ninjaChampRecommendations = pbeChampRecs,
                         pbeSetNumber = detectedPbeSet,
                         previousPbeSetNumber = pbeSetHint,
-                        cdragonCatalog = cdragonPbe,
+                        cdragonCatalog = cdragonPbeForMerge,
                         latestPatch = mergedPbePatches.firstOrNull(),
                         existingTraits = currentBundle.pbeTraits,
                         metaTftCatalogStats = metaTftPbeCatalogStats

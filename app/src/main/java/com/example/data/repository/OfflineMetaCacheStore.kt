@@ -134,7 +134,9 @@ data class OfflineMetaBundle(
         // a hardcoded version. Seed entries are now unrated (TierRank.X,
         // 0.0 = no data) and the patch starts unknown. Bumping purges
         // caches holding the invented ratings.
-        const val CURRENT_CACHE_VERSION = 38
+        // Bumped 38 -> 39 on 7 Dec 2026: detected set regressed 19->18 again,
+        // merging Set 18 catalog (140/227/378 counts). Purge poisoned caches.
+        const val CURRENT_CACHE_VERSION = 39
     }
 }
 

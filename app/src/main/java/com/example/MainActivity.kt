@@ -16,6 +16,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,7 +75,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import coil.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -688,25 +694,25 @@ private fun BottomActionBar(
     onToggleOverlay: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.Center,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FilledTonalButton(onClick = onSearch, modifier = Modifier.padding(end = 8.dp)) {
-            Icon(Icons.Filled.Search, contentDescription = "Search", modifier = Modifier.height(18.dp))
-            Text(" Search")
-        }
-        FilledTonalButton(onClick = onDiscord, modifier = Modifier.padding(end = 8.dp)) {
-            Icon(Icons.Filled.Forum, contentDescription = "Discord", modifier = Modifier.height(18.dp))
-            Text(" Discord")
-        }
-        FilledTonalButton(onClick = onFavourites, modifier = Modifier.padding(end = 8.dp)) {
-            Icon(Icons.Filled.Star, contentDescription = "Favourites", modifier = Modifier.height(18.dp))
-            Text(" Favourites")
-        }
-        FilledTonalButton(onClick = onToggleOverlay) {
-            Icon(Icons.Filled.Layers, contentDescription = "Overlay", modifier = Modifier.height(18.dp))
-            Text(if (isOverlayRunning) " Overlay on" else " Overlay")
+        val items = listOf(
+            Triple(Icons.Filled.Search, "Search", onSearch),
+            Triple(Icons.Filled.Forum, "Discord", onDiscord),
+            Triple(Icons.Filled.Star, "Favourites", onFavourites),
+            Triple(Icons.Filled.Layers, if (isOverlayRunning) "Overlay on" else "Overlay", onToggleOverlay)
+        )
+        items.forEach { (icon, label, action) ->
+            FilledTonalButton(
+                onClick = action,
+                modifier = Modifier.weight(1f).height(44.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 0.dp)
+            ) {
+                Icon(icon, contentDescription = label, modifier = Modifier.height(16.dp))
+                Text(" $label", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+            }
         }
     }
 }
@@ -726,25 +732,38 @@ private fun HomeScreen(
         modifier = modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        HomeCard("BROWSE", "Champions · Items · Augments", "$championCount champions · $itemCount items · $augmentCount augments", Modifier.weight(1f), onBrowse)
-        HomeCard("COMPOSITIONS", "Meta comps with tiers, hex boards and level guides", "$compCount comps", Modifier.weight(1f), onComps)
-        HomeCard("PATCHES", "Patch notes and balance updates", "", Modifier.weight(0.6f), onPatches)
+        HomeCard("BROWSE", "Champions · Items · Augments", "$championCount champions · $itemCount items · $augmentCount augments", "https://js-tft.co.uk/assets/home/Ahri_0.jpg", Modifier.weight(1f), onBrowse)
+        HomeCard("COMPOSITIONS", "Meta comps with tiers, hex boards and level guides", "$compCount comps", "https://js-tft.co.uk/assets/home/Yone_0.jpg", Modifier.weight(1f), onComps)
+        HomeCard("PATCHES", "Patch notes and balance updates", "", "https://js-tft.co.uk/assets/home/Jinx_0.jpg", Modifier.weight(0.6f), onPatches)
     }
 }
 
 @Composable
-private fun HomeCard(title: String, subtitle: String, detail: String, modifier: Modifier, onClick: () -> Unit) {
+private fun HomeCard(title: String, subtitle: String, detail: String, artworkUrl: String, modifier: Modifier, onClick: () -> Unit) {
     Card(
         modifier = modifier.fillMaxWidth().clickable { onClick() },
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(20.dp),
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (detail.isNotBlank()) Text(detail, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+        Box(modifier = Modifier.fillMaxSize()) {
+            AsyncImage(
+                model = artworkUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier.fillMaxSize().background(
+                    Brush.horizontalGradient(listOf(Color(0xE60A1226), Color(0x660A1226)))
+                )
+            )
+            Column(
+                modifier = Modifier.fillMaxSize().padding(20.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(subtitle, color = Color(0xFFD6DEEE))
+                if (detail.isNotBlank()) Text(detail, color = Color(0xFFFFC94D), fontWeight = FontWeight.Bold)
+            }
         }
     }
 }

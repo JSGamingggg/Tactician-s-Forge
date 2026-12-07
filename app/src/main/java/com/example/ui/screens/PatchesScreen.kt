@@ -71,8 +71,15 @@ fun PatchesScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val uniquePatches = remember(patches) {
-        patches.distinctBy { it.id.trim().lowercase().ifBlank { "${it.environment.name}_${it.version.lowercase()}" } }
+    // LIVE shows only live patches, PBE only PBE patches, whatever a
+    // stale cache or misclassified record claims.
+    val uniquePatches = remember(patches, environment) {
+        patches.filter { patch ->
+            val isPbe = patch.version.contains("PBE", ignoreCase = true) ||
+                patch.sourceUrl.contains("-pbe", ignoreCase = true)
+            patch.sourceUrl.contains("leagueoflegends.com", ignoreCase = true) &&
+                if (environment == TftEnvironment.PBE) isPbe else !isPbe
+        }.distinctBy { it.id.trim().lowercase().ifBlank { "${it.environment.name}_${it.version.lowercase()}" } }
     }
     val chunkedPatches = remember(uniquePatches) { uniquePatches.chunked(2) }
     val latestPatch = uniquePatches.firstOrNull()
@@ -284,7 +291,7 @@ internal fun PatchUpdateCard(
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Text(
-                        text = "${patch.environment.label} ${patch.version}",
+                        text = "${patch.environment.label} ${patch.version.removeSuffix("-PBE")}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         fontWeight = FontWeight.Bold,
@@ -480,9 +487,9 @@ internal fun PatchUpdateCard(
                 ) {
                     Text(
                         text = if (patch.balanceChanges.isNotEmpty()) {
-                            "Read Full Patch Notes (${patch.balanceChanges.size} changes)"
+                            "Read the full notes on Riot's site"
                         } else {
-                            "Read Full Patch Notes"
+                            "Read the full notes on Riot's site"
                         },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold

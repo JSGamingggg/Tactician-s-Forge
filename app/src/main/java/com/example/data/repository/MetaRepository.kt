@@ -22,7 +22,6 @@ import com.example.data.network.RiotApiClientFactory
 import com.example.data.network.RiotTftPatchNotesFetcher
 import com.example.data.network.TftAcademyCompsScraper
 import com.example.data.network.TftNinjaCompsScraper
-import com.example.data.network.TftipsPatchScraper
 import com.example.data.teamplanner.TftTeamPlannerCodeEncoder
 import com.example.ui.components.TftAssetIconResolver
 import okhttp3.OkHttpClient
@@ -48,7 +47,6 @@ object MetaCacheUpdates {
 
 class MetaRepository(
     private val cacheStore: OfflineMetaCacheStore,
-    private val tftipsScraper: TftipsPatchScraper = TftipsPatchScraper(),
     private val tftAcademyScraper: TftAcademyCompsScraper = TftAcademyCompsScraper(),
     @Suppress("UNUSED_PARAMETER")
     private val tftNinjaScraper: TftNinjaCompsScraper = TftNinjaCompsScraper(),
@@ -174,7 +172,7 @@ class MetaRepository(
     /**
      * Fetches LIVE team compositions exclusively from MetaTFT + TFTAcademy (Hybrid),
      * PBE team compositions exclusively from MetaTFT (Data) + Mobalytics (Guides),
-     * and LIVE/PBE patch notes from Riot official news + tftips.app,
+     * and LIVE/PBE patch notes from Riot official pages only,
      * then persists updates offline automatically.
      */
     suspend fun refreshAndPersistMeta(forceReplaceComps: Boolean = false): MetaSyncResult = withContext(Dispatchers.IO) {
@@ -256,7 +254,6 @@ class MetaRepository(
                     )
                 }.getOrNull()
             } else null
-            val tftipsDeferred = async { runCatching { tftipsScraper.fetchPatchesFromTftips() }.getOrNull() }
             val riotPatchesDeferred = async { runCatching { riotPatchFetcher.fetchOfficialPatchNotes() }.getOrNull() }
             val ddragonDeferred = async {
                 runCatching { ddragonApi.getVersions() }.getOrNull()
@@ -382,16 +379,14 @@ class MetaRepository(
                 MetaCacheUpdates.notifyUpdated()
             }
 
-            // Phase 2: Complete patch notes (tftips + official Riot TFT news), CommunityDragon live/PBE set catalogs, Data Dragon icons, TFTAcademy catalog tiers, and Team Planner codes
-            val tftipsResult = tftipsDeferred.await()
+            // Phase 2: Complete patch notes (official Riot LIVE + -pbe pages only), CommunityDragon live/PBE set catalogs, Data Dragon icons, TFTAcademy catalog tiers, and Team Planner codes
             val riotPatchesResult = riotPatchesDeferred.await()
             val cdragonLive = cdragonLiveDeferred.await()
             val cdragonPbe = cdragonPbeDeferred.await()
-            val incomingLivePatchesCombined = mergeIncomingPatchSources(
-                primary = tftipsResult?.livePatchRecords.orEmpty(),
-                secondary = riotPatchesResult?.livePatchRecords.orEmpty()
-            )
-            val incomingPbePatchesCombined = tftipsResult?.pbePatchRecords.orEmpty()
+            val incomingLivePatchesCombined = riotPatchesResult?.livePatchRecords.orEmpty()
+                .filter { it.environment == TftEnvironment.LIVE && !it.version.contains("PBE", ignoreCase = true) }
+            val incomingPbePatchesCombined = riotPatchesResult?.pbePatchRecords.orEmpty()
+                .filter { it.environment == TftEnvironment.PBE }
             // LIVE flip gating (Set 19 only, same as the website): a
             // patch only becomes the LIVE label when a fetched patch
             // record actually carries a Set 19 version with no PBE
@@ -405,17 +400,16 @@ class MetaRepository(
             val liveVersion = listOf(
                 sharedResult?.livePatch?.takeIf { isLiveSet19Patch(it) },
                 incomingLivePatchesCombined.firstOrNull { isLiveSet19Patch(it.version) }?.version,
-                tftipsResult?.livePatchVersion?.takeIf { isLiveSet19Patch(it) },
+                riotPatchesResult?.livePatchVersion?.takeIf { isLiveSet19Patch(it) },
                 prevLiveVer.takeIf { isLiveSet19Patch(it) }
             ).firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
             val pbeVersion = listOf(
                 sharedResult?.pbePatch?.takeIf { it.trim().startsWith("19.") },
                 incomingPbePatchesCombined.firstOrNull { it.version.trim().startsWith("19.") }?.version,
-                tftipsResult?.pbePatchVersion?.takeIf { it.trim().startsWith("19.") },
+                riotPatchesResult?.pbePatchVersion?.takeIf { it.trim().startsWith("19.") },
                 prevPbeVer.takeIf { it.trim().startsWith("19.") }
             ).firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
             var syncedFromNetwork = sharedComps != null ||
-                tftipsResult?.fetchedFromNetwork == true ||
                 riotPatchesResult?.fetchedFromNetwork == true ||
                 metaTftLiveResult?.fetchedFromNetwork == true ||
                 tftAcademyLiveResult?.fetchedFromNetwork == true ||
@@ -754,8 +748,7 @@ class MetaRepository(
                 (resolvedLiveComps.isNotEmpty() || resolvedPbeComps.isNotEmpty())
             val newlyAddedComps = (resolvedLiveComps + resolvedPbeComps).filter { it.id !in existingCompIds }
 
-            val patchesFetchedFromNetwork = tftipsResult?.fetchedFromNetwork == true ||
-                riotPatchesResult?.fetchedFromNetwork == true
+            val patchesFetchedFromNetwork = riotPatchesResult?.fetchedFromNetwork == true
             val prevTopLive = currentBundle.livePatches.firstOrNull()
             val incomingTopLive = mergedLivePatches.firstOrNull()
             val newLivePatchDetected = patchesFetchedFromNetwork && incomingLivePatchesCombined.isNotEmpty() && (
@@ -773,7 +766,7 @@ class MetaRepository(
 
             val prevTopPbe = currentBundle.pbePatches.firstOrNull()
             val incomingTopPbe = mergedPbePatches.firstOrNull()
-            val newPbePatchDetected = tftipsResult?.fetchedFromNetwork == true && incomingPbePatchesCombined.isNotEmpty() && (
+            val newPbePatchDetected = riotPatchesResult?.fetchedFromNetwork == true && incomingPbePatchesCombined.isNotEmpty() && (
                 !pbeVersion.equals(prevPbeVer, ignoreCase = true) ||
                     (incomingTopPbe != null &&
                         incomingTopPbe.id != prevTopPbe?.id &&
@@ -954,47 +947,6 @@ class MetaRepository(
         MetaCacheUpdates.notifyUpdated()
     }
 
-    internal fun mergeIncomingPatchSources(
-        primary: List<PatchUpdateRecord>,
-        secondary: List<PatchUpdateRecord>
-    ): List<PatchUpdateRecord> {
-        if (secondary.isEmpty()) return sortPatchesNewestFirst(primary)
-        if (primary.isEmpty()) return sortPatchesNewestFirst(secondary)
-        val mergedByVer = LinkedHashMap<String, PatchUpdateRecord>()
-        primary.forEach { rec ->
-            val key = "${rec.environment.name}_${RiotTftPatchNotesFetcher.normalizePatchVersionKey(rec.version)}"
-            mergedByVer[key] = rec
-        }
-        secondary.forEach { sec ->
-            val key = "${sec.environment.name}_${RiotTftPatchNotesFetcher.normalizePatchVersionKey(sec.version)}"
-            val existing = mergedByVer[key]
-            if (existing == null) {
-                mergedByVer[key] = sec
-            } else {
-                // Enrich existing patch card with official Riot highlights/changes if richer
-                val mergedChanges = if (existing.balanceChanges.size >= sec.balanceChanges.size) {
-                    val existingTargets = existing.balanceChanges.map { it.targetName.lowercase() }.toSet()
-                    val extraFromRiot = sec.balanceChanges.filter { it.targetName.lowercase() !in existingTargets }
-                    existing.balanceChanges + extraFromRiot
-                } else {
-                    val secTargets = sec.balanceChanges.map { it.targetName.lowercase() }.toSet()
-                    val extraFromPrimary = existing.balanceChanges.filter { it.targetName.lowercase() !in secTargets }
-                    sec.balanceChanges + extraFromPrimary
-                }
-                val mergedHighlights = (existing.highlights + sec.highlights).distinct().take(8)
-                mergedByVer[key] = existing.copy(
-                    releaseDate = if (existing.releaseDate.isBlank() || existing.releaseDate == "Live Release") sec.releaseDate else existing.releaseDate,
-                    headline = if (existing.headline.length >= sec.headline.length) existing.headline else sec.headline,
-                    highlights = mergedHighlights,
-                    balanceChanges = mergedChanges,
-                    sourceUrl = sec.sourceUrl.takeIf { it.contains("leagueoflegends.com", ignoreCase = true) }
-                        ?: existing.sourceUrl
-                )
-            }
-        }
-        return sortPatchesNewestFirst(mergedByVer.values.toList())
-    }
-
     internal fun sortPatchesNewestFirst(patches: List<PatchUpdateRecord>): List<PatchUpdateRecord> {
         return patches.sortedWith(
             compareByDescending<PatchUpdateRecord> { RiotTftPatchNotesFetcher.parsePatchSortKey(it.version) }
@@ -1011,8 +963,16 @@ class MetaRepository(
 
         val byVersionKey = LinkedHashMap<String, PatchUpdateRecord>()
         val seenIds = HashSet<String>()
+        // Only Riot official patch records survive a merge; anything
+        // cached from a retired source is dropped here.
+        val riotExisting = existing.filter {
+            it.sourceUrl.contains("leagueoflegends.com", ignoreCase = true) &&
+                (it.environment == TftEnvironment.PBE) ==
+                    (it.version.contains("PBE", ignoreCase = true) ||
+                        it.sourceUrl.contains("-pbe", ignoreCase = true))
+        }
         if (incoming.isEmpty()) {
-            existing.forEach { rec ->
+            riotExisting.forEach { rec ->
                 val verKey = normVersionKey(rec)
                 val idKey = rec.id.trim().lowercase()
                 if (!byVersionKey.containsKey(verKey) && (idKey.isEmpty() || seenIds.add(idKey))) {
@@ -1028,13 +988,7 @@ class MetaRepository(
                 byVersionKey[verKey] = rec
             }
         }
-        existing
-            .filter {
-                it.id.startsWith("tftips_") ||
-                    it.id.startsWith("riot_") ||
-                    it.sourceUrl.contains("tftips.app", ignoreCase = true) ||
-                    it.sourceUrl.contains("leagueoflegends.com", ignoreCase = true)
-            }
+        riotExisting
             .forEach { old ->
                 val verKey = normVersionKey(old)
                 val idKey = old.id.trim().lowercase()

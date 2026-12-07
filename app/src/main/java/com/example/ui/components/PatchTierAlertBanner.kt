@@ -249,7 +249,9 @@ fun PatchTierDetailsDialog(
     }
 
     val officialSourceUrl = androidx.compose.runtime.remember(patch.sourceUrl) {
-        patch.sourceUrl.trim().takeIf { it.startsWith("https://", ignoreCase = true) }
+        patch.sourceUrl.trim().takeIf {
+            it.startsWith("https://teamfighttactics.leagueoflegends.com/", ignoreCase = true)
+        }
     }
 
     AlertDialog(
@@ -425,7 +427,7 @@ fun PatchTierDetailsDialog(
                         }
                     }
                 ) {
-                    Text("Source Page")
+                    Text("Read on Riot's site")
                 }
             }
         } else null,

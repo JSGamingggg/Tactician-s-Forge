@@ -243,15 +243,17 @@ class OfflineMetaCacheStore(context: Context) {
                     )
                     val cleanLivePatches = parsed.livePatches
                         .filter {
-                            it.id.startsWith("tftips_") ||
-                                it.id.startsWith("riot_") ||
-                                it.sourceUrl.contains("tftips.app", ignoreCase = true) ||
+                            it.environment == TftEnvironment.LIVE &&
+                                !it.version.contains("PBE", ignoreCase = true) &&
                                 it.sourceUrl.contains("leagueoflegends.com", ignoreCase = true)
                         }
                         .distinctBy { it.id.trim().lowercase().ifBlank { "${it.environment.name}_${it.version.lowercase()}" } }
                         .ifEmpty { MetaCatalogData.livePatches }
                     val cleanPbePatches = parsed.pbePatches
-                        .filter { it.id.startsWith("tftips_") || it.sourceUrl.contains("tftips.app", ignoreCase = true) }
+                        .filter {
+                            it.environment == TftEnvironment.PBE &&
+                                it.sourceUrl.contains("leagueoflegends.com", ignoreCase = true)
+                        }
                         .distinctBy { it.id.trim().lowercase().ifBlank { "${it.environment.name}_${it.version.lowercase()}" } }
                         .ifEmpty { MetaCatalogData.pbePatches }
                     val liveSetNum = (Regex("""Set\s*(\d+)""", RegexOption.IGNORE_CASE)

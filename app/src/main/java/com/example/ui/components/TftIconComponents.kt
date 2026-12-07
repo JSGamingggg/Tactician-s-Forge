@@ -419,10 +419,10 @@ fun sortCompUnitsByCostAscending(comp: MetaComp): List<String> {
 }
 
 private val EXTERNAL_SOURCE_SENTENCE_REGEX = Regex(
-    """(?i)(?:\s*•\s*)?(?:sourced|synced|tracked(?:\s+live)?)\s+(?:live\s+)?(?:from|on|via)\s+(?:https?://)?(?:tftacademy\.com|tftactics\.gg|tftips\.app)[^\n•.]*\.?"""
+    """(?i)(?:\s*•\s*)?(?:sourced|synced|tracked(?:\s+live)?)\s+(?:live\s+)?(?:from|on|via)\s+(?:https?://)?(?:tftacademy\.com|tftactics\.gg)[^\n•.]*\.?"""
 )
 private val EXTERNAL_SOURCE_BRAND_REGEX = Regex(
-    """(?i)\b(?:TFTAcademy|TFTactics|TFTips|tftacademy\.com(?:/tierlist/comps(?:/set\d+)?)?|tftactics\.gg(?:/tierlist/team-comps/?)?|tftips\.app(?:/en/patches)?|Data\s*Dragon)\b\s*"""
+    """(?i)\b(?:TFTAcademy|TFTactics|tftacademy\.com(?:/tierlist/comps(?:/set\d+)?)?|tftactics\.gg(?:/tierlist/team-comps/?)?|Data\s*Dragon)\b\s*"""
 )
 
 fun sanitizeExternalSourceMentions(raw: String): String {

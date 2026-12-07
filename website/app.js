@@ -1705,18 +1705,15 @@ function renderPatches() {
   const isPbe = env === "pbe";
   const pbeKey = String(PBE_PATCH || (NEXT_PATCH_KEY + "-pbe")).toLowerCase();
   const champCount = d19Champs().length;
+  /* LIVE shows only live patches, PBE only PBE patches: a "-pbe" key
+     must never render under LIVE (and vice versa). */
   const extraPublished = Object.keys((PATCH_NOTES && PATCH_NOTES.patches) || {})
     .filter(k => k !== LIVE_PATCH && k !== NEXT_PATCH_KEY && k !== pbeKey &&
-      PATCH_NOTES.patches[k] && PATCH_NOTES.patches[k].status === "published")
+      PATCH_NOTES.patches[k] && PATCH_NOTES.patches[k].status === "published" &&
+      (/-pbe$/i.test(k) === isPbe))
     .sort().reverse();
-  $("#view").innerHTML = `
-  <section>
-    <p><a href="#/">← Home</a></p>
-    <h1>Patches — ${isPbe ? "PBE" : "LIVE"}</h1>
-    <p class="sub">Live and upcoming patch status for ${esc(LIVE_SET_LABEL)} — official notes linked, updated automatically</p>
-    ${envToggleHtml()}
-    <div class="meta-grid">
-      <div class="card ${isPbe ? "" : "gold-border"}">
+  const liveCards = isPbe ? "" : `
+      <div class="card gold-border">
         <div class="tag-row"><span class="pill gold">LIVE · ${esc(livePatchLabel())}</span>${LIVE_LAUNCH ? `<span class="pill">Published ${esc(LIVE_LAUNCH)}</span>` : ""}</div>
         <p class="meta" style="margin-top:8px">${esc(LIVE_SET_LABEL)} is live — ${champCount} champions in the current set catalog. Older sets are automatically removed.</p>
         ${patchNotesHtml(LIVE_PATCH, LIVE_PATCH, riotPatchUrlFor(LIVE_PATCH))}
@@ -1725,16 +1722,24 @@ function renderPatches() {
         <div class="tag-row"><span class="pill teal">NEXT · ${esc(NEXT_PATCH_KEY || "to be confirmed")}</span><span class="pill">Upcoming ${esc(NEXT_PATCH_LABEL)}</span></div>
         <p class="meta" style="margin-top:8px">Next scheduled live balance patch for ${esc(LIVE_SET_LABEL)}. Full notes appear here automatically once Riot publishes them.</p>
         ${patchNotesHtml(NEXT_PATCH_KEY, NEXT_PATCH_KEY, riotPatchUrlFor(NEXT_PATCH_KEY))}
-      </div>
-      <div class="card ${isPbe ? "gold-border" : "teal-border"}">
-        <div class="tag-row"><span class="pill teal">PBE · ${esc(pbePatchLabel())}</span><span class="pill">Upcoming ${esc(NEXT_PATCH_LABEL)}</span></div>
+      </div>`;
+  const pbeCards = !isPbe ? "" : `
+      <div class="card gold-border">
+        <div class="tag-row"><span class="pill teal">PBE · ${esc(pbePatchLabel().replace(/-PBE$/i, ""))}</span><span class="pill">Upcoming ${esc(NEXT_PATCH_LABEL)}</span></div>
         <p class="meta" style="margin-top:8px">Preview patch on the Public Beta Environment for ${esc(LIVE_SET_LABEL)}.</p>
         <p class="meta">PBE comps: <a href="#/comps">Meta comps — PBE</a> (${(COMPS && COMPS.pbe || []).length} comps with PBE stats).</p>
         ${patchNotesHtml(pbeKey, PBE_PATCH, riotPatchUrlFor(pbeKey))}
-      </div>
+      </div>`;
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/">← Home</a></p>
+    <h1>Patches — ${isPbe ? "PBE" : "LIVE"}</h1>
+    <p class="sub">Live and upcoming patch status for ${esc(LIVE_SET_LABEL)} — official notes linked, updated automatically</p>
+    ${envToggleHtml()}
+    <div class="meta-grid">${liveCards}${pbeCards}
       ${extraPublished.map(k => `<div class="card">
-        <div class="tag-row"><span class="pill">${esc(k.toUpperCase())}</span><span class="pill">Set ${LIVE_SET_NUM}</span></div>
-        ${patchNotesHtml(k, k.toUpperCase(), riotPatchUrlFor(k))}
+        <div class="tag-row"><span class="pill">${isPbe ? "PBE" : "LIVE"} · ${esc(k.replace(/-pbe$/i, ""))}</span><span class="pill">Set ${LIVE_SET_NUM}</span></div>
+        ${patchNotesHtml(k, k.replace(/-pbe$/i, ""), riotPatchUrlFor(k))}
       </div>`).join("")}
     </div>
     <div class="notice">Patch alerts (push notifications when a new patch ships) are an Android-only feature in the app. Patch notes and comps here refresh automatically alongside the app.</div>

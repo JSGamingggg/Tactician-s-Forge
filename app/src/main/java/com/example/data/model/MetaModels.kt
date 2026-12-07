@@ -107,7 +107,7 @@ data class PatchUpdateRecord(
     val highlights: List<String>,
     val balanceChanges: List<BalanceChangeEntry>,
     val trendingCompIds: List<String>,
-    val sourceUrl: String = "https://tftips.app/en/patches"
+    val sourceUrl: String = "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/"
 )
 
 data class LiveVersionInfo(

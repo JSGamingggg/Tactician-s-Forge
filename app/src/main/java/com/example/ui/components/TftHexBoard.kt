@@ -849,24 +849,20 @@ private fun TftHexUnitBadgesOverlay(
 
         // Carry symbol badge, top-right of the hex (border stays cost colour)
         if (unit.isCarry) {
-            Box(
+            Text(
+                text = "⚔",
+                fontSize = if (compact) 8.sp else 10.sp,
+                lineHeight = if (compact) 9.sp else 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color(0xFF1A1200),
+                textAlign = TextAlign.Center,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = -(if (compact) 4.dp else 6.dp), y = if (compact) 2.dp else 4.dp)
-                    .size(if (compact) 13.dp else 16.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFFF2B01E))
-                    .border(1.dp, Color(0xCC060C18), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "⚔",
-                    fontSize = if (compact) 7.sp else 9.sp,
-                    lineHeight = if (compact) 8.sp else 10.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Color(0xFF1A1200)
-                )
-            }
+                    .offset(x = (-6).dp, y = 3.dp)
+                    .size(if (compact) 14.dp else 17.dp)
+                    .background(Color(0xFFF2B01E), CircleShape)
+                    .border(1.dp, Color(0xCC060C18), CircleShape)
+            )
         }
 
         // High-contrast dark capsule name pill directly below the hex / item tray

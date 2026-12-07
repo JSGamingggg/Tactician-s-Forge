@@ -311,7 +311,7 @@ def compute_patch_summary(target_set, patches):
     # Pick matching PBE key (prefer next minor's PBE)
     pbe_key = "%d.%d-pbe" % (target_set, live_min + 1)
     if pbe_keys:
-        published_pbes = [p for p in pbe_keys if p[3] and p[0] >= live_min]
+        published_pbes = [p for p in pbe_keys if p[3] and p[0] > live_min]  # PBE is the NEXT patch; after go-live the old <live>-pbe must not linger
         if published_pbes:
             published_pbes.sort()
             pbe_key = published_pbes[-1][2]

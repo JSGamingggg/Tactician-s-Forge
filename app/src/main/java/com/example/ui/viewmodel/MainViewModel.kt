@@ -614,7 +614,7 @@ class MainViewModel(
      */
     private fun startSharedCatalogListener() {
         val ctx = appContext ?: return
-        if (!autoSyncOnInit) return
+        if (!autoSyncCompsOnInitEnabled) return
         if (sharedCatalogJob?.isActive == true) return
         sharedCatalogJob = viewModelScope.launch {
             firestoreRepo.observeSharedCatalogVersion()

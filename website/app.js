@@ -82,6 +82,11 @@ function syncActiveSetMeta() {
   const pnPbe = (PATCH_NOTES && typeof PATCH_NOTES.pbePatch === "string" && PATCH_NOTES.pbePatch.startsWith(LIVE_SET_NUM + ".")) ? PATCH_NOTES.pbePatch : "";
   const cPbe = (COMPS && typeof COMPS.pbePatch === "string" && COMPS.pbePatch.startsWith(LIVE_SET_NUM + ".")) ? COMPS.pbePatch : "";
   PBE_PATCH = pnPbe || cPbe || (NEXT_PATCH_KEY ? NEXT_PATCH_KEY + "-PBE" : "");
+  /* After a patch goes live, a stale "<live>-PBE" label in the data must
+     not linger: PBE is the next patch. (19.2 dry run, 7 Dec 2026.) */
+  if (LIVE_PATCH && PBE_PATCH && parseFloat(PBE_PATCH) <= parseFloat(LIVE_PATCH) && NEXT_PATCH_KEY) {
+    PBE_PATCH = NEXT_PATCH_KEY + "-PBE";
+  }
 
   const liveObj = PATCH_NOTES && PATCH_NOTES.patches && PATCH_NOTES.patches[LIVE_PATCH];
   if (liveObj && liveObj.published) {
@@ -358,7 +363,7 @@ function goMobileBack() {
 }
 
 /* ---------- router ---------- */
-const NAVPAGE = { home: "home", browse: "browse", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", comp: "comps", builder: "comps", finder: "comps", patches: "patches", contact: "contact" };
+const NAVPAGE = { home: "home", browse: "browse", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", comp: "comps", builder: "comps", finder: "comps", patches: "patches", contact: "contact", search: "browse" };
 function route() {
   const h = (location.hash || "#/").replace(/^#/, "");
   const parts = h.split("/").filter(Boolean);
@@ -414,6 +419,7 @@ function route() {
   if (page === "tools") return renderTools();
   if (page === "builder") return renderBuilder(parts.slice(1));
   if (page === "finder") return renderFinder();
+  if (page === "search") return renderSearch();
   if (page === "player") return renderPlayer();
   if (page === "profile") return renderProfile();
   renderHome();
@@ -2324,6 +2330,50 @@ function renderTools(root) {
   haveCalc();
   calc();
   wireCalculators();
+}
+
+
+/* ---------- GLOBAL SEARCH (#/search) ----------
+   One box across champions, items, augments and comps. Matches names
+   first, then traits (champions), bonus text (items/augments) and
+   carry/core units (comps). Results open the same pop-ups and comp
+   pages as everywhere else; nothing new is invented. */
+let globalSearchQ = "";
+function globalSearchResultsHtml() {
+  const q = globalSearchQ.trim().toLowerCase();
+  if (!q) return `<p class="muted">Start typing to search ${d19Champs().length} champions, ${(D19.items || []).length} items, ${(D19.augments || []).length} augments and ${compsForEnv().length} comps.</p>`;
+  const hit = (...fields) => fields.some(f => String(f || "").toLowerCase().includes(q));
+  const champs = d19Champs().filter(c => hit(c.name, ...(c.traits || []).map(traitDisplayName)))
+    .sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name)).slice(0, 12);
+  const items = (D19.items || []).filter(i => hit(i.name, ...(i.bonus || []))).slice(0, 12);
+  const augs = (D19.augments || []).filter(a => hit(a.name, a.bonus)).slice(0, 12);
+  const comps = compsForEnv().filter(c => hit(c.title, c.carryName, ...(c.coreUnits || []))).slice(0, 12);
+  if (!champs.length && !items.length && !augs.length && !comps.length) {
+    return `<div class="empty">Nothing matches “${esc(globalSearchQ.trim())}”. Try a champion, item, augment or comp name.</div>`;
+  }
+  let html = "";
+  if (champs.length) html += `<h2>Champions</h2>${champs.map(c => `<button type="button" class="row" data-pop="champ:${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name, COST[c.cost] || "c1")}<span class="body"><b>${esc(c.name)}</b><span>${c.cost} cost · ${esc((c.traits || []).map(traitDisplayName).join(" · "))}</span></span><span class="chev">›</span></button>`).join("")}`;
+  if (items.length) html += `<h2>Items</h2>${items.map(i => `<button type="button" class="row" data-pop="item:${esc(i.name)}">${thumbHtml(itemIcon19(i.name), i.name)}<span class="body"><b>${esc(i.name)}</b><span>${esc((i.bonus || [])[0] || "")}</span></span><span class="chev">›</span></button>`).join("")}`;
+  if (augs.length) html += `<h2>Augments</h2>${augs.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>${esc(a.tier || "")} · ${esc(String(a.bonus || "").slice(0, 70))}</span></span><span class="chev">›</span></button>`).join("")}`;
+  if (comps.length) html += `<h2>Comps</h2>${comps.map(c => `<a class="row" href="#/comp/${encodeURIComponent(c.id)}">${faceHtml(champIcon19(c.carryName || (c.coreUnits || [])[0]), c.title)}<span class="body"><b>${esc(c.title)}</b><span>${esc(c.tier)}-tier · ${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) : "stats forming"}</span></span><span class="chev">›</span></a>`).join("")}`;
+  return html;
+}
+function renderSearch() {
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/">← Home</a></p>
+    <h1>Search</h1>
+    <p class="sub">Champions, items, augments and comps in one box.</p>
+    <input class="search" id="globalSearchQ" type="search" placeholder="Search champions, items, augments, comps…" value="${esc(globalSearchQ)}" autocomplete="off" aria-label="Search champions, items, augments and comps">
+    <div id="globalSearchResults">${globalSearchResultsHtml()}</div>
+  </section>`;
+  const input = $("#globalSearchQ");
+  input.addEventListener("input", e => {
+    globalSearchQ = e.target.value;
+    const box = $("#globalSearchResults");
+    if (box) box.innerHTML = globalSearchResultsHtml();
+  });
+  input.focus();
 }
 
 /* ---------- TEAM BUILDER (#/builder) + COMP FINDER (#/finder) ----------

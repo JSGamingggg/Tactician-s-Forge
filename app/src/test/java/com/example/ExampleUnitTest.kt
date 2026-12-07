@@ -1325,6 +1325,6 @@ class ExampleUnitTest {
         assertTrue("Set 19 Sona must remain", "Sona" in names)
         assertTrue("Set 19 Ahri must remain", "Ahri" in names)
         assertTrue("Set 19 Lux must remain", "Lux" in names)
-        assertEquals(35, OfflineMetaBundle.CURRENT_CACHE_VERSION)
+        assertEquals(38, OfflineMetaBundle.CURRENT_CACHE_VERSION)
     }
 }

@@ -639,9 +639,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 /* Builder board: same .board geometry as comp boards, but cells are
    buttons. Item icons sit in a strip along the cell's bottom edge. */
-.builder-board .builder-cell{padding:0; cursor:pointer}
-.builder-board .builder-cell:hover{border-color:var(--teal)}
-.builder-board .builder-cell.sel{border-color:var(--teal); box-shadow:0 0 0 2px var(--teal) inset}
+/* Hexagon tiles: flat-top hex clip on every builder cell. The clip
+   also clips borders/shadows, so empty cells read from their fill and
+   the selected cell gets a teal fill behind its face plus a scale
+   nudge; layout and tap targets are unchanged. */
+.builder-board .builder-cell{padding:0; cursor:pointer; border:none; border-radius:0; clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
+.builder-board .builder-cell:not(.filled){background:var(--line)}
+.builder-board .builder-cell.filled{background:var(--gold)}
+.builder-board .builder-cell .face{clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%); transform:scale(.92)}
+.builder-board .builder-cell:hover{background:var(--teal)}
+.builder-board .builder-cell.sel{background:var(--teal)}
 .builder-board .cell-items{position:absolute; left:2px; right:2px; bottom:2px; z-index:2; display:flex; gap:2px; justify-content:center}
 .builder-board .cell-items img{width:16px; height:16px; border-radius:4px; border:1px solid rgba(0,0,0,.55)}
 .builder-grid{grid-template-columns:repeat(4,1fr)}

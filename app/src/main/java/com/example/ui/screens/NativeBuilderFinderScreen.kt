@@ -770,10 +770,14 @@ private fun FinderSelector(data: NativeCatalog, kind: String, title: String, des
             Option(it, data.traitDisplay(it), data.traitBreakpoints(it), data.icon("trait", it))
         }
     }
+    var open by rememberSaveable(kind) { mutableStateOf(false) }
     WebCard {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().clickable { open = !open }) {
+            Text(if (open) "▾" else "▸", color = WebGold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             WebCardTitle(title); WebPill("${selected.size} selected")
         }
+        if (!open) return@WebCard
         WebCardMeta(desc)
         Spacer(Modifier.height(10.dp))
         WebSearch(q, placeholder, { q = it })

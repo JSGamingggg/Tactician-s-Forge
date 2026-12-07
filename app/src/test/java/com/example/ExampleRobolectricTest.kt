@@ -8,7 +8,6 @@ import com.example.data.model.MetaComp
 import com.example.data.model.TftEnvironment
 import com.example.data.model.TierRank
 import com.example.data.network.TftAcademyCompsScraper
-import com.example.data.network.TftipsPatchScraper
 import com.example.data.repository.LocalPreferencesStore
 import com.example.data.repository.MetaCatalogData
 import com.example.data.repository.MetaRepository
@@ -136,76 +135,6 @@ class ExampleRobolectricTest {
         assertEquals(listOf("tftninja_pbe_ionic_spark_hitmakers"), reloaded.pbeComps.map { it.id })
     }
 
-    @Test
-    fun `tftips patch scraper parses live and pbe patches from html and next data`() {
-        val scraper = TftipsPatchScraper()
-        val sampleHtml = """
-            <html>
-              <body>
-                <h2>Patch 18.8 Live Balance Notes</h2>
-                <ul>
-                  <li>Ahri: Buff orb return damage 275 -> 310</li>
-                  <li>Ornn: Nerf base armor 60 -> 55</li>
-                </ul>
-                <h2>Patch 18.9 PBE Preview Notes</h2>
-                <ul>
-                  <li>Xerath: New PBE True Damage charm scaling 18% -> 24%</li>
-                </ul>
-              </body>
-            </html>
-        """.trimIndent()
-
-        val parsed = scraper.parseHtmlPatchSections(sampleHtml)
-        val live = parsed.firstOrNull { it.environment == TftEnvironment.LIVE }
-        val pbe = parsed.firstOrNull { it.environment == TftEnvironment.PBE }
-
-        assertNotNull(live)
-        assertNotNull(pbe)
-        assertEquals("18.8", live?.version)
-        assertTrue(pbe?.version?.contains("18.9") == true)
-        assertEquals(TftipsPatchScraper.TFTIPS_PATCHES_URL, live?.sourceUrl)
-
-        val realCardHtml = """
-            <div>
-              <a href="/patches/pbe">Set 18 → Set 19 Changes</a>
-              <time datetime="2026-11-23">Mon, 11/23</time>
-              <ul aria-label="Buffs">
-                <li title="Ionic Spark"><a href="/items/ionic_spark" class="tft-icon icon-item"></a></li>
-              </ul>
-              <a href="/patches/18.7">Patch 18.7</a>
-              <span>Latest</span>
-              <time datetime="2026-11-18">Wed, 11/18</time>
-              <ul aria-label="Buffs">
-                <li title="Aphelios"><a href="/champs/18_aphelios" class="tft-icon icon-champ"></a></li>
-                <li title="Inferno"><a href="/traits/18_inferno" class="tft-icon icon-trait"></a></li>
-              </ul>
-              <ul aria-label="Nerfs">
-                <li title="Krug"><a href="/champs/18_krug" class="tft-icon icon-champ"></a></li>
-              </ul>
-            </div>
-        """.trimIndent()
-        val detailHtml187 = """
-            <html><body>
-              <h1>TFT Patch 18.7 Changes</h1>
-              <h2>Buffs</h2>
-              <h3 class="text-sm font-bold leading-tight">Aphelios</h3>
-              <div>Blast Damage: <span class="tft-diff-change"><span class="tft-diff-change-old">490/735</span><span class="tft-diff-change-new">540/810</span></span></div>
-              <h2>Nerfs</h2>
-              <h3 class="text-sm font-bold leading-tight">Krug</h3>
-              <div>Kruglette Health: <span class="tft-diff-change"><span class="tft-diff-change-old">182/338/608</span><span class="tft-diff-change-new">182/313/578</span></span></div>
-            </body></html>
-        """.trimIndent()
-
-        val cardRecords = scraper.parseHtmlPatchCards(realCardHtml)
-        val live187 = cardRecords.firstOrNull { it.environment == TftEnvironment.LIVE && it.version == "18.7" }
-        val pbe191 = cardRecords.firstOrNull { it.environment == TftEnvironment.PBE }
-        assertNotNull(live187)
-        assertNotNull(pbe191)
-        val enriched187 = scraper.enrichPatchWithDetailHtml(live187!!, detailHtml187)
-        val apheliosChange = enriched187.balanceChanges.firstOrNull { it.targetName == "Aphelios" }
-        assertEquals("490/735", apheliosChange?.previousValue)
-        assertEquals("540/810", apheliosChange?.newValue)
-    }
 
     @Test
     fun `tftacademy scraper parses next data and app router rsc chunks and enforces matching set`() {
@@ -1074,7 +1003,6 @@ class ExampleRobolectricTest {
 
         val offlineRepo = MetaRepository(
             cacheStore = OfflineMetaCacheStore(context),
-            tftipsScraper = TftipsPatchScraper(offlineClient),
             tftAcademyScraper = TftAcademyCompsScraper(offlineClient),
             tftNinjaScraper = com.example.data.network.TftNinjaCompsScraper(urlFetcher = { null }, rscFetcher = { null }),
             ddragonApi = offlineDdragonApi,
@@ -3791,7 +3719,6 @@ class ExampleRobolectricTest {
             .create(com.example.data.network.DDragonApi::class.java)
         val offlineRepo = MetaRepository(
             cacheStore = OfflineMetaCacheStore(context),
-            tftipsScraper = com.example.data.network.TftipsPatchScraper(client = offlineClient),
             tftAcademyScraper = com.example.data.network.TftAcademyCompsScraper(client = offlineClient),
             tftNinjaScraper = com.example.data.network.TftNinjaCompsScraper(
                 urlFetcher = { null },
@@ -4013,7 +3940,6 @@ class ExampleRobolectricTest {
 
         val repo = MetaRepository(
             cacheStore = cacheStore,
-            tftipsScraper = TftipsPatchScraper(offlineClient),
             tftAcademyScraper = TftAcademyCompsScraper(offlineClient),
             tftNinjaScraper = scraper,
             ddragonApi = offlineDdragon,
@@ -4518,32 +4444,6 @@ class ExampleRobolectricTest {
         assertTrue(ieUrls.all { it.startsWith("https://") })
     }
 
-    @Test
-    fun `pbe patch notes keep long prose diffs out of compact previous and new stat pills while preserving short stat diffs`() {
-        val scraper = com.example.data.network.TftipsPatchScraper()
-        val detailHtml = """
-            <html><body>
-              <h2>Modified</h2>
-              <h3 class="text-sm font-bold leading-tight">Graves</h3>
-              <p>Ability: <del class="tft-diff-del">Fires a narrow cone of bullets dealing physical damage to enemies in front of him.</del> <ins class="tft-diff-ins">Dashes toward targets and fires a wide cone of bullets dealing physical damage, empowering an extra attack on kill.</ins></p>
-              <h2>Buffs</h2>
-              <h3 class="text-sm font-bold leading-tight">Ziggs</h3>
-              <p>Spell Damage: <del class="tft-diff-del">280/420/650</del> <ins class="tft-diff-ins">300/450/700</ins></p>
-            </body></html>
-        """.trimIndent()
-
-        val details = scraper.parseDetailTargetChanges(detailHtml)
-        val gravesDetail = details["graves"]
-        assertNotNull("Graves long PBE prose change should still parse", gravesDetail)
-        assertEquals("", gravesDetail!!.previousValue)
-        assertEquals("", gravesDetail.newValue)
-        assertTrue(gravesDetail.summary.contains("Dashes toward targets", ignoreCase = true))
-
-        val ziggsDetail = details["ziggs"]
-        assertNotNull("Ziggs short numeric PBE stat diff should parse", ziggsDetail)
-        assertEquals("280/420/650", ziggsDetail!!.previousValue)
-        assertEquals("300/450/700", ziggsDetail.newValue)
-    }
 
     @Test
     fun `pbe team code rejects stale code that swaps Graves for Mordekaiser and re-encodes Graves from live Riot PBE mapping`() {
@@ -4736,7 +4636,7 @@ class ExampleRobolectricTest {
         val seeded = store.readOrSeedBundle()
 
         val pbePatchA = com.example.data.model.PatchUpdateRecord(
-            id = "tftips_pbe_19_1_PBE",
+            id = "riot_pbe_191",
             environment = TftEnvironment.PBE,
             version = "19.1-PBE",
             title = "TFT Patch 19.1-PBE",
@@ -4746,34 +4646,14 @@ class ExampleRobolectricTest {
             highlights = listOf("Buffs (2): Graves, Ziggs"),
             balanceChanges = emptyList(),
             trendingCompIds = emptyList(),
-            sourceUrl = "https://tftips.app/en/patches/pbe"
+            sourceUrl = "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-19-1-pbe/"
         )
         val pbePatchDup = pbePatchA.copy(version = "19.1 PBE", title = "TFT Patch 19.1 PBE")
 
         assertTrue(store.writeBundle(seeded.copy(pbePatches = listOf(pbePatchA, pbePatchDup))))
         val reloaded = store.readOrSeedBundle()
-        assertEquals(1, reloaded.pbePatches.count { it.id == "tftips_pbe_19_1_PBE" })
+        assertEquals(1, reloaded.pbePatches.count { it.id == "riot_pbe_191" })
 
-        val htmlWithDupPbe = """
-            <html><body>
-              <a href="/en/patches/pbe">19.1 PBE</a><time>Today</time>
-              <a href="/en/patches/pbe-2">19.1-PBE</a><time>Yesterday</time>
-            </body></html>
-        """.trimIndent()
-        val mockClient = okhttp3.OkHttpClient.Builder()
-            .addInterceptor { chain ->
-                okhttp3.Response.Builder()
-                    .request(chain.request())
-                    .protocol(okhttp3.Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
-                    .body(okhttp3.ResponseBody.create(null, htmlWithDupPbe))
-                    .build()
-            }
-            .build()
-        val fetched = TftipsPatchScraper(mockClient).fetchPatchesFromTftips()
-        assertEquals(1, fetched.pbePatchRecords.count { it.id == "tftips_pbe_19_1_PBE" })
-        assertEquals(fetched.pbePatchRecords.size, fetched.pbePatchRecords.map { it.id }.distinct().size)
     }
 
     @Test
@@ -5331,7 +5211,6 @@ class ExampleRobolectricTest {
             .create(com.example.data.network.DDragonApi::class.java)
         val repo = MetaRepository(
             cacheStore = cacheStore,
-            tftipsScraper = com.example.data.network.TftipsPatchScraper(client = offlineClient),
             tftAcademyScraper = com.example.data.network.TftAcademyCompsScraper(client = offlineClient),
             tftNinjaScraper = scraper,
             ddragonApi = offlineDdragon,

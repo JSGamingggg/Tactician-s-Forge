@@ -3139,12 +3139,13 @@ function finderListHtml(kind) {
     ${list.length > shown.length ? `<p class="muted small">Showing ${shown.length} of ${list.length} — search to narrow the list. Selected ones always come first.</p>` : ""}`;
 }
 function finderSelectorHtml(kind, title, desc, placeholder) {
-  return `<div class="card">
-    <h3>${esc(title)} <span class="pill" id="finderCount-${kind}">${finderUI[kind].length} selected</span></h3>
+  /* Every option section starts collapsed; tap the heading to open it. */
+  return `<details class="card finder-section">
+    <summary>${esc(title)} <span class="pill" id="finderCount-${kind}">${finderUI[kind].length} selected</span></summary>
     <p class="meta">${esc(desc)}</p>
     <input class="search" type="search" data-fq="${kind}" placeholder="${esc(placeholder)}" value="${esc(finderUI.q[kind])}" autocomplete="off" style="margin-top:10px">
     <div id="finderList-${kind}">${finderListHtml(kind)}</div>
-  </div>`;
+  </details>`;
 }
 function finderResultsHtml() {
   const owned = {

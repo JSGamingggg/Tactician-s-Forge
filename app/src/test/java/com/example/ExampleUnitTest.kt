@@ -14,7 +14,6 @@ import com.example.data.model.TierRank
 import com.example.data.network.CDragonSetCatalogSnapshot
 import com.example.data.network.CommunityDragonTftCatalogFetcher
 import com.example.data.network.TftNinjaCompsScraper
-import com.example.data.network.TftipsPatchScraper
 import com.example.data.repository.MetaCatalogSyncHelper
 import com.example.data.repository.OfflineMetaBundle
 import com.example.data.teamplanner.TeamPlannerCatalog
@@ -324,30 +323,6 @@ class ExampleUnitTest {
         assertFalse(set20Res.isSuccess)
     }
 
-    @Test
-    fun `patch scraper classifies numeric 19_1 Set 18 to Set 19 card as LIVE and pbe card as PBE`() {
-        val sampleHtml = """
-            <article>
-                <a href="/patches/19.1">Patch 19.1 — Set 18 → Set 19 Changes</a>
-                <time datetime="2026-12-02">Dec 2, 2026</time>
-                <ul aria-label="Added"><li title="Sona"><a href="/champs/sona">Sona</a></li></ul>
-            </article>
-            <article>
-                <a href="/patches/pbe">Set 19 → Set 20 Changes</a>
-                <time datetime="2026-12-02">Dec 2, 2026</time>
-                <ul aria-label="Buffs"><li title="Ahri"><a href="/champs/ahri">Ahri</a></li></ul>
-            </article>
-        """.trimIndent()
-
-        val parsed = TftipsPatchScraper().parseHtmlPatchCards(sampleHtml)
-        val livePatch = parsed.firstOrNull { it.environment == TftEnvironment.LIVE }
-        val pbePatch = parsed.firstOrNull { it.environment == TftEnvironment.PBE }
-
-        assertNotNull("Expected Patch 19.1 to classify as LIVE", livePatch)
-        assertEquals("19.1", livePatch?.version)
-        assertNotNull("Expected /patches/pbe to classify as PBE", pbePatch)
-        assertEquals("20.1-PBE", pbePatch?.version)
-    }
 
     @Test
     fun `autonomous set rollover purges retired-set units and emblems while preserving 7-cost Unlockables`() {

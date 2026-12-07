@@ -983,3 +983,6 @@ main>section>.card:last-child{margin-top:0}
 @media (min-width:900px){.actionbar{bottom:16px} body{padding-bottom:84px}}
 
 header:has(.mobile-back:not(.show)){display:none}
+
+.finder-section summary{cursor:pointer; font-weight:800; font-size:16px; color:var(--text); padding:2px 0}
+.finder-section summary .pill{margin-left:6px}

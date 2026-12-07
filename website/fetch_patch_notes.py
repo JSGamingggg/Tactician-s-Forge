@@ -376,6 +376,12 @@ def main(argv):
         print("no patch notes could be fetched and no previous copy exists")
         return 1
 
+    # Copyright: never store/serve the full reproduced notes text.
+    # Keep only status/title/date/link; readers go to the original.
+    for _k, _v in list(patches.items()):
+        if isinstance(_v, dict):
+            patches[_k] = {kk: _v[kk] for kk in ("status", "title", "published", "sourceUrl") if kk in _v}
+
     # Ensure the derived nextPatch and pbePatch keys exist in patches
     live_patch, next_patch, pbe_patch = compute_patch_summary(target_set, patches)
     pbe_key = pbe_patch.lower()

@@ -363,7 +363,7 @@ function goMobileBack() {
 }
 
 /* ---------- router ---------- */
-const NAVPAGE = { home: "home", browse: "browse", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", comp: "comps", builder: "comps", finder: "comps", patches: "patches", contact: "contact", search: "browse" };
+const NAVPAGE = { home: "home", browse: "browse", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", comp: "comps", builder: "comps", finder: "comps", patches: "patches", contact: "contact", search: "browse", privacy: "contact", terms: "contact" };
 function route() {
   const h = (location.hash || "#/").replace(/^#/, "");
   const parts = h.split("/").filter(Boolean);
@@ -394,6 +394,8 @@ function route() {
   $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.nav === navPage));
   $("#favBtn").classList.toggle("on", page === "favs");
   browseActive = (page === "browse");
+  if (page === "privacy") return renderPrivacy();
+  if (page === "terms") return renderTerms();
   if (!loaded) { $("#view").innerHTML = loadError ? `<div class="empty">Could not load data.<br><span class="small">${esc(loadError)}</span></div>` : `<div class="loading">Loading Tactician's Forge…</div>`; return; }
   if (page === "home") return renderHome();
   if (page === "browse") return renderBrowse(parts[1] || null);
@@ -1566,19 +1568,10 @@ function patchNotesHtml(key, label, fallbackUrl) {
   if (!p || p.status !== "published") {
     return `<p class="muted small">Full notes for ${esc(label)} aren't published yet — read them on Riot's site when they land: <a href="${esc(url)}" target="_blank" rel="noopener">Riot — TFT patch ${esc(label)}</a>.</p>`;
   }
-  const sections = (p.sections || []).map(s =>
-    `<h3 class="pn-h">${esc(s.heading)}</h3>` +
-    (s.blocks || []).map(b =>
-      (b.title ? `<h4 class="pn-sub">${esc(b.title)}</h4>` : "") +
-      `<div class="pn-block">${b.html || ""}</div>`
-    ).join("")
-  ).join("");
-  return `<details class="patch-notes">
-    <summary>Read the full patch notes — ${esc(p.title || ("TFT patch " + label))}</summary>
-    <p class="muted small pn-src">Published ${esc(p.published || "")}</p>
-    ${p.intro ? `<div class="pn-intro">${p.intro}</div>` : ""}
-    ${sections}
-  </details>`;
+  /* Link out instead of reproducing the full official notes text:
+     the notes are Riot's copyrighted writing, so this site shows the
+     title/date and sends readers to the original. */
+  return `<p class="muted small">${esc(p.title || ("TFT patch " + label))}${p.published ? " · published " + esc(p.published) : ""} — <a href="${esc(url)}" target="_blank" rel="noopener">read the full notes on Riot's site</a>.</p>`;
 }
 function renderPatches() {
   const isPbe = env === "pbe";
@@ -1592,7 +1585,7 @@ function renderPatches() {
   <section>
     <p><a href="#/">← Home</a></p>
     <h1>Patches — ${isPbe ? "PBE" : "LIVE"}</h1>
-    <p class="sub">Live and upcoming patch status for ${esc(LIVE_SET_LABEL)} — full official notes inline, updated automatically</p>
+    <p class="sub">Live and upcoming patch status for ${esc(LIVE_SET_LABEL)} — official notes linked, updated automatically</p>
     ${envToggleHtml()}
     <div class="meta-grid">
       <div class="card ${isPbe ? "" : "gold-border"}">
@@ -1631,15 +1624,16 @@ function renderPatches() {
    The form posts to the site's own server endpoint (/api/contact, see
    server/player_api.py), which stores the message for Jordon to read.
    No email address is assembled or exposed anywhere in served code.
-   The Donate button links to Jordon's Buy Me a Coffee page; no amount
-   is hardcoded — supporters choose the amount there. */
+   No donations/tips are solicited: monetisation is only permitted
+   for an Approved/Acknowledged Riot API product, and approval is
+   still pending (checked 7 Dec 2026). */
 function renderContact() {
   $("#view").innerHTML = `
   <section>
     <p><a href="#/">← Home</a></p>
     <h1>Contact us</h1>
     <p class="sub">Questions, feedback, or a comp you want featured — send it straight to Jordon.</p>
-    <p><a href="#/about">About this site</a> — what TFT's Helper is and the Riot disclaimer.</p>
+    <p><a href="#/about">About this site</a> — what TFT's Helper is and the Riot disclaimer. · <a href="#/privacy">Privacy policy</a> · <a href="#/terms">Terms of use</a></p>
     <div class="card contact-card">
       <form id="contactForm" class="contact-form">
         <label>Your name
@@ -1652,10 +1646,6 @@ function renderContact() {
         <button class="btn gold" type="submit" id="contactSend">Send feedback</button>
         <p class="muted small" id="contactStatus">Your message is stored on this site's server for Jordon to read. Please do not include passwords or payment details.</p>
       </form>
-      <div class="donate-block">
-        <p>Enjoying Tactician's Forge? If you'd like to support Jordon, you can leave a tip — you choose the amount. Donations are voluntary and unlock nothing: everything on the site stays free, and no Riot content is ever for sale.</p>
-        <a class="btn gold" href="https://buymeacoffee.com/jsgamingg" target="_blank" rel="noopener">☕ Donate to Jordon — Buy Me a Coffee</a>
-      </div>
     </div>
     <div class="notice">TFT's Helper is an unofficial companion, made by Jordon.</div>
   </section>`;
@@ -1718,19 +1708,19 @@ function renderAbout() {
     <div class="card">
       <h3>TFT's Helper — web v2</h3>
       <p class="meta">Unofficial Teamfight Tactics companion.</p>
-      <p class="kv" style="margin-top:10px">TFT's Helper isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. TFT's Helper was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games.</p>
+      <p class="kv" style="margin-top:10px">TFT's Helper isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. TFT's Helper was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
       <p class="kv" style="margin-top:10px">Read-only reference companion: zero memory reading, zero game hooks, zero screen scraping, zero input automation.</p>
     </div>
     <h2 class="teal">What's in v2 — and what isn't</h2>
     <div class="card">
-      <p class="kv">In: split-screen homepage (Browse + Compositions), Set ${LIVE_SET_NUM} live (patch ${esc(livePatchLabel())}) and PBE (${esc(pbePatchLabel())}), champion/item/augment/trait browsers, meta comps with tiers, hex boards and level guides, full patch notes on-site, patches, favourites, Google sign-in with cloud-synced favourites, and a proper desktop website layout.<br><br>
+      <p class="kv">In: split-screen homepage (Browse + Compositions), Set ${LIVE_SET_NUM} live (patch ${esc(livePatchLabel())}) and PBE (${esc(pbePatchLabel())}), champion/item/augment/trait browsers, meta comps with tiers, hex boards and level guides, patch status with links to the official notes, favourites, Google sign-in with cloud-synced favourites, and a proper desktop website layout.<br><br>
       Not in v2: the floating live-match overlay (Android-only), push notifications, APK self-updates.</p>
     </div>
     <h2 class="teal">Fast, no ads, works offline</h2>
     <div class="card">
       <p class="kv">No ads, no tracking scripts, self-hosted icons. The site is a PWA: install it from your browser (Add to Home screen / Install) and the current patch's champions, items, comps and guides keep working offline. <button class="btn gold" data-install-app type="button">Install the app</button></p>
     </div>
-    <div class="footer">TFT's Helper web v2 · Set ${LIVE_SET_NUM} live (patch ${esc(livePatchLabel())})</div>
+    <div class="footer">TFT's Helper web v2 · Set ${LIVE_SET_NUM} live (patch ${esc(livePatchLabel())}) · <a href="#/privacy">Privacy</a> · <a href="#/terms">Terms</a> · <a href="#/contact">Contact</a></div>
   </section>`;
   if (window.TFHAuth) window.TFHAuth.paintSyncCard();
 }
@@ -2332,6 +2322,51 @@ function renderTools(root) {
   wireCalculators();
 }
 
+
+
+/* ---------- PRIVACY + TERMS ----------
+   Plain-English pages describing what the site actually does.
+   Checked against the code 7 Dec 2026: Firebase Google sign-in,
+   Firestore favourites/linked Riot ID, contact-form messages stored
+   on the site server, local storage + service-worker cache on the
+   device. No ads, no analytics, no tracking cookies. */
+function renderPrivacy() {
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/">← Home</a> · <a href="#/terms">Terms of use</a> · <a href="#/contact">Contact</a></p>
+    <h1>Privacy policy</h1>
+    <p class="sub">Last updated 7 December 2026. TFT's Helper is run by Jordon as an unofficial fan project. Use the <a href="#/contact">contact form</a> for any privacy question or request.</p>
+    <div class="card">
+      <h3>What we collect and why</h3>
+      <p class="kv"><b>Browsing:</b> no account is needed. The site sets no advertising or tracking cookies and runs no analytics. It stores settings on your device only (favourites, team-builder boards, finder choices, saved player searches, live/PBE choice) using local storage, and caches pages/data in a service worker so the site works offline. This storage is strictly necessary for those features; clearing your browser data removes it, and the profile page has a clear-device-data option.</p>
+      <p class="kv"><b>Google sign-in (optional):</b> if you sign in, Google/Firebase Authentication processes your Google account details (such as name and email address) to sign you in. We then store your synced favourites and, if you save one, your linked Riot ID in Cloud Firestore under your account ID, so they follow you across devices. Other users cannot read them.</p>
+      <p class="kv"><b>Contact form:</b> your name and message are stored on this site's server for Jordon to read and reply to where possible. Please do not include passwords or payment details.</p>
+      <p class="kv"><b>Server logs:</b> the hosting server may keep standard technical logs (such as IP address and pages requested) for security and fault-finding.</p>
+      <h3>Legal basis and retention</h3>
+      <p class="kv">Account data is processed to provide the sync service you asked for; contact messages to respond to you; logs for legitimate security interests. Account data is kept until you delete your account (profile page — this deletes the synced data and the sign-in). Contact messages are kept only as long as needed to deal with them. Device data stays until you clear it.</p>
+      <h3>Sharing</h3>
+      <p class="kv">We do not sell personal data. Google (Firebase Authentication and Cloud Firestore) processes account data as our provider; their privacy terms apply to that processing. Player lookup, when it launches, will send the Riot ID you enter to Riot's API to fetch public match data.</p>
+      <h3>Your rights</h3>
+      <p class="kv">Under UK data protection law you can ask for access to, correction of, or deletion of your personal data, and object to or restrict its use. Use the contact form. You can also complain to the Information Commissioner's Office (ICO) if you are unhappy with how your data is handled.</p>
+    </div>
+  </section>`;
+}
+function renderTerms() {
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/">← Home</a> · <a href="#/privacy">Privacy policy</a> · <a href="#/contact">Contact</a></p>
+    <h1>Terms of use</h1>
+    <p class="sub">Last updated 7 December 2026.</p>
+    <div class="card">
+      <p class="kv">TFT's Helper is a free, unofficial fan-made companion. It is not endorsed by or affiliated with Riot Games. Teamfight Tactics, League of Legends, Riot Games and all associated properties, champion/item artwork and names are trademarks or copyrighted material of Riot Games, Inc. TFT's Helper was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
+      <p class="kv"><b>Use of the site:</b> for personal, non-commercial reference only. Do not scrape, resell, or present this site's content as your own or as official. Statistics and guides are provided as-is, may be out of date, and are not guaranteed accurate.</p>
+      <p class="kv"><b>Accounts:</b> sign-in is optional and provided through Google. You are responsible for your Google account. You can delete your account and synced data at any time from the profile page.</p>
+      <p class="kv"><b>Copyright / takedown:</b> if you believe anything here infringes your rights, use the <a href="#/contact">contact form</a> with details of the material and where it appears, and it will be reviewed and removed promptly if appropriate.</p>
+      <p class="kv"><b>Liability:</b> to the extent permitted by law, the site is provided without warranties and Jordon is not liable for losses from using it. Nothing here limits liability that cannot be limited by law.</p>
+      <p class="kv"><b>Changes:</b> these terms may be updated; the date above shows the current version.</p>
+    </div>
+  </section>`;
+}
 
 /* ---------- GLOBAL SEARCH (#/search) ----------
    One box across champions, items, augments and comps. Matches names

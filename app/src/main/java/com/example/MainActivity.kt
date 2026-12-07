@@ -287,6 +287,11 @@ private fun MainWorkspace(
     var currentTab by rememberSaveable {
         mutableStateOf(AppTab.fromKey(initialTabKey))
     }
+    // Every tab except Meta (compositions) starts scrolled to the top
+    // on each visit: bumping this counter gives non-Meta tabs a fresh
+    // saveable-state key, so their scroll state resets.
+    var tabVisitCount by remember { mutableStateOf(0) }
+    LaunchedEffect(currentTab) { tabVisitCount++ }
 
     LaunchedEffect(currentTab) {
         mainViewModel.onTabSelected(currentTab.key)
@@ -512,7 +517,7 @@ private fun MainWorkspace(
                             animationSpec = tween(durationMillis = 135),
                             label = "mainTabCrossfade"
                         ) { tab ->
-                            tabStateHolder.SaveableStateProvider(tab.key) {
+                            tabStateHolder.SaveableStateProvider(if (tab == AppTab.META) tab.key else tab.key + "-" + tabVisitCount) {
                                 when (tab) {
                                      AppTab.META -> MetaSnapshotsScreen(
                                         environment = environment,

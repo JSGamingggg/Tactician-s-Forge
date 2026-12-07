@@ -437,7 +437,16 @@ function route() {
    Only the hashchange path clears it: route() is also called after a
    favourite toggle, and a sheet's own "Save favourite" button must not
    close the sheet under the user's finger. */
-window.addEventListener("hashchange", () => { clearSheets(); route(); });
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+window.addEventListener("hashchange", () => {
+  clearSheets(); route();
+  /* Every page loads scrolled to the top, except composition pages
+     (#/comps and #/comp/…) which keep their scroll behaviour. */
+  const page = (location.hash || "#/").replace(/^#\//, "").split("/")[0];
+  if (page !== "comps" && page !== "comp") {
+    requestAnimationFrame(() => window.scrollTo(0, 0));
+  }
+});
 
 /* ---------- shared bits ---------- */
 function statStrip(cells) {

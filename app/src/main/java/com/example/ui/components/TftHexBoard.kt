@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -849,20 +850,23 @@ private fun TftHexUnitBadgesOverlay(
 
         // Carry symbol badge, top-right of the hex (border stays cost colour)
         if (unit.isCarry) {
-            Text(
-                text = "⚔",
-                fontSize = if (compact) 8.sp else 10.sp,
-                lineHeight = if (compact) 9.sp else 11.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color(0xFF1A1200),
-                textAlign = TextAlign.Center,
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset(x = (-6).dp, y = 3.dp)
                     .size(if (compact) 14.dp else 17.dp)
-                    .background(Color(0xFFF2B01E), CircleShape)
-                    .border(1.dp, Color(0xCC060C18), CircleShape)
-            )
+                    .clip(CircleShape)
+                    .background(Color(0xFFF2B01E))
+                    .border(1.dp, Color(0xCC060C18), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.WorkspacePremium,
+                    contentDescription = "Main Carry",
+                    tint = Color(0xFF1A1200),
+                    modifier = Modifier.size(if (compact) 9.dp else 11.dp)
+                )
+            }
         }
 
         // High-contrast dark capsule name pill directly below the hex / item tray

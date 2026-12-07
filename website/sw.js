@@ -5,7 +5,7 @@
    replaces __BUILD_HASH__ in the staged copy — never bump it by hand. */
 const CACHE = "tfh-__BUILD_HASH__";
 const CORE = [
-  "./", "index.html", "style.css", "app.js", "auth.js",
+  "./", "index.html", "style.css", "app.js",
   "manifest.webmanifest", "icon-192.png", "icon-512.png",
   "apple-touch-icon.png", "favicon.ico",
   "data/set19_pbe_catalog_preload.json", "data/set19_comps.json",

@@ -1,6 +1,6 @@
 {
   "name": "Tactician's Forge",
-  "description": "Unofficial Teamfight Tactics companion app with LIVE & PBE meta snapshots, champion/item/augment tier lists, champion inspector, patch alerts, cloud-synced favorites, and a Riot ToS-compliant floating live-match overlay.",
+  "description": "Unofficial Teamfight Tactics companion app with LIVE & PBE meta snapshots, champion/item/augment tier lists, champion inspector, patch alerts, local favorites, no account, and a Riot ToS-compliant floating live-match overlay.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

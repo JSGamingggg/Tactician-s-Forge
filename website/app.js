@@ -177,10 +177,13 @@ try { const f = JSON.parse(localStorage.getItem(FAV_KEY) || "null"); if (f) favs
 function saveFavs() { try { localStorage.setItem(FAV_KEY, JSON.stringify(favs)); } catch (e) {} }
 function isFav(kind, id) { return (favs[kind] || []).includes(id); }
 /* Clear everything this site stored on this device (favourites,
-   environment choice, saved player searches). Used by the account
-   clear-data / delete-account flows in auth.js. */
+   environment choice, saved player searches, saved Riot ID, builder
+   and finder choices). Used by the clear-device-data button on the
+   favourites page. There are no user accounts: this device storage
+   is the only place any of it lives. */
 const LOCAL_DATA_KEYS = [FAV_KEY, "tfh-env-v1", "tfh-player-searches-v1",
-  "tfh-builder-teams-v1", "tfh-builder-draft-v1", "tfh-finder-v1"];
+  "tfh-my-riot-id-v1", "tfh-builder-teams-v1", "tfh-builder-draft-v1",
+  "tfh-finder-v1"];
 function clearLocalData() {
   favs = { champs: [], comps: [], items: [], augments: [] };
   LOCAL_DATA_KEYS.forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
@@ -375,6 +378,9 @@ function route() {
   /* The Meta page was removed 5 Dec 2026 — the split-screen homepage is
      the home route now. Old #/meta links land on the homepage. */
   if (page === "meta") { history.replaceState(null, "", "#/"); page = "home"; }
+  /* Accounts were removed 7 Dec 2026 — old #/profile links land on
+     player lookup, where the saved Riot ID now lives on this device. */
+  if (page === "profile") { history.replaceState(null, "", "#/player"); page = "player"; }
   /* Old PBE routes now point at the live Set 19 pages (Set 19 is live). */
   if (page === "champs-pbe") { history.replaceState(null, "", "#/champs"); page = "champs"; }
   if (page === "items-pbe") { history.replaceState(null, "", "#/items"); page = "items"; }
@@ -423,7 +429,6 @@ function route() {
   if (page === "finder") return renderFinder();
   if (page === "search") return renderSearch();
   if (page === "player") return renderPlayer();
-  if (page === "profile") return renderProfile();
   renderHome();
 }
 /* A detail sheet is a modal over the current page: when the user actually
@@ -448,7 +453,6 @@ document.addEventListener("click", e => {
   const [kind, id] = b.dataset.fav.split(/:(.*)/).filter((_, i) => i < 2);
   toggleFav(kind, decodeURIComponent(id));
   toast(isFav(kind, decodeURIComponent(id)) ? "Saved to favourites" : "Removed from favourites");
-  if (window.TFHAuth) window.TFHAuth.onLocalFavChange(kind, decodeURIComponent(id));
   route();
 });
 
@@ -1689,22 +1693,30 @@ function renderFavs() {
   <section>
     <p><a href="#/">← Home</a></p>
     <h1>My favourites</h1>
-    <p class="sub">Sign in with Google to sync all favourites — comps, champions, items and augments — across devices. Signed out, they save on this device only.</p>
-    <div id="syncCard"></div>
+    <p class="sub">Favourites — comps, champions, items and augments — are saved on this device only. There are no user accounts, so they do not follow you to another device or browser.</p>
     ${empty ? `<div class="empty">Nothing saved yet.<br><span class="small">Tap ☆ on any champion, item, augment or comp to save it here.</span></div>` : `
     ${compFavs.length ? `<h2>Comps</h2>${compFavs.map(c => `<a class="row" href="#/comp/${encodeURIComponent(c.id)}">${faceHtml(champIcon19(c.carryName || (c.coreUnits || [])[0]), c.title)}<span class="body"><b>${esc(c.title)}</b><span>${esc(c.tier)}-tier · ${esc(c.playstyle || "")} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")}</span></span><span class="chev">›</span></a>`).join("")}` : ""}
     ${champ19Favs.length ? `<h2>Set ${LIVE_SET_NUM} champions</h2><div class="grid">${champ19Favs.map(c => `<button type="button" class="unit ${COST[c.cost] || "c1"}" data-pop="champ:${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name)}<span class="nm">${esc(c.name)}</span></button>`).join("")}</div>` : ""}
     ${item19Favs.length ? `<h2>Set ${LIVE_SET_NUM} items</h2>${item19Favs.map(i => `<button type="button" class="row" data-pop="item:${esc(i.name)}">${thumbHtml((D19.itemIcons || {})[i.name], i.name)}<span class="body"><b>${esc(i.name)}</b><span>Set ${LIVE_SET_NUM}</span></span></button>`).join("")}` : ""}
     ${aug19Favs.length ? `<h2>Set ${LIVE_SET_NUM} augments</h2>${aug19Favs.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>Set ${LIVE_SET_NUM}</span></span></button>`).join("")}` : ""}`}
+    <div class="card">
+      <h3>Data on this device</h3>
+      <p class="meta">Favourites, saved player searches, your saved Riot ID, team-builder boards and finder choices are stored in this browser only.</p>
+      <div class="btn-row"><button class="btn ghost" id="clearDeviceData">Clear data on this device</button></div>
+    </div>
   </section>`;
-  if (window.TFHAuth) window.TFHAuth.paintSyncCard();
+  $("#clearDeviceData").addEventListener("click", () => {
+    if (!window.confirm("Clear Tactician's Forge data stored on this device? Favourites, saved searches and your saved Riot ID on this device will be removed.")) return;
+    clearLocalData();
+    toast("Data on this device cleared.");
+    route();
+  });
 }
 function renderAbout() {
   $("#view").innerHTML = `
   <section>
     <p><a href="#/">← Home</a></p>
     <h1>About</h1>
-    <div id="syncCard"></div>
     <div class="card">
       <h3>Tactician's Forge — web v2</h3>
       <p class="meta">Unofficial companion for Teamfight Tactics.</p>
@@ -1713,7 +1725,7 @@ function renderAbout() {
     </div>
     <h2 class="teal">What's in v2 — and what isn't</h2>
     <div class="card">
-      <p class="kv">In: split-screen homepage (Browse + Compositions), Set ${LIVE_SET_NUM} live (patch ${esc(livePatchLabel())}) and PBE (${esc(pbePatchLabel())}), champion/item/augment/trait browsers, meta comps with tiers, hex boards and level guides, patch status with links to the official notes, favourites, Google sign-in with cloud-synced favourites, and a proper desktop website layout.<br><br>
+      <p class="kv">In: split-screen homepage (Browse + Compositions), Set ${LIVE_SET_NUM} live (patch ${esc(livePatchLabel())}) and PBE (${esc(pbePatchLabel())}), champion/item/augment/trait browsers, meta comps with tiers, hex boards and level guides, patch status with links to the official notes, favourites and a saved Riot ID kept on this device, and a proper desktop website layout.<br><br>
       Not in v2: the floating live-match overlay (Android-only), push notifications, APK self-updates.</p>
     </div>
     <h2 class="teal">Fast, no ads, works offline</h2>
@@ -1722,7 +1734,6 @@ function renderAbout() {
     </div>
     <div class="footer">Tactician's Forge web v2 · Set ${LIVE_SET_NUM} live (patch ${esc(livePatchLabel())}) · <a href="#/privacy">Privacy</a> · <a href="#/terms">Terms</a> · <a href="#/contact">Contact</a></div>
   </section>`;
-  if (window.TFHAuth) window.TFHAuth.paintSyncCard();
 }
 
 /* ---------- GUIDES (Set 19) ----------
@@ -2326,10 +2337,12 @@ function renderTools(root) {
 
 /* ---------- PRIVACY + TERMS ----------
    Plain-English pages describing what the site actually does.
-   Checked against the code 7 Dec 2026: Firebase Google sign-in,
-   Firestore favourites/linked Riot ID, contact-form messages stored
-   on the site server, local storage + service-worker cache on the
-   device. No ads, no analytics, no tracking cookies. */
+   Checked against the code 7 Dec 2026: there are no user accounts;
+   favourites, the saved Riot ID and other settings live in local
+   storage on the device, pages/data are cached by a service worker,
+   contact-form messages are stored on the site server, and the
+   hosting server may keep standard technical logs. No ads, no
+   analytics, no tracking cookies. */
 function renderPrivacy() {
   $("#view").innerHTML = `
   <section>
@@ -2338,14 +2351,15 @@ function renderPrivacy() {
     <p class="sub">Last updated 7 December 2026. Tactician's Forge is run by Jordon as an unofficial fan project. Use the <a href="#/contact">contact form</a> for any privacy question or request.</p>
     <div class="card">
       <h3>What we collect and why</h3>
-      <p class="kv"><b>Browsing:</b> no account is needed. The site sets no advertising or tracking cookies and runs no analytics. It stores settings on your device only (favourites, team-builder boards, finder choices, saved player searches, live/PBE choice) using local storage, and caches pages/data in a service worker so the site works offline. This storage is strictly necessary for those features; clearing your browser data removes it, and the profile page has a clear-device-data option.</p>
-      <p class="kv"><b>Google sign-in (optional):</b> if you sign in, Google/Firebase Authentication processes your Google account details (such as name and email address) to sign you in. We then store your synced favourites and, if you save one, your linked Riot ID in Cloud Firestore under your account ID, so they follow you across devices. Other users cannot read them.</p>
-      <p class="kv"><b>Contact form:</b> your name and message are stored on this site's server for Jordon to read and reply to where possible. Please do not include passwords or payment details.</p>
+      <p class="kv"><b>No user accounts:</b> there are no user accounts on this site, and nothing you save here is sent to us or stored on our server as part of an account.</p>
+      <p class="kv"><b>Browsing and device storage:</b> the site sets no advertising or tracking cookies and runs no analytics. It stores settings on your device only — favourites, your saved Riot ID, saved player searches, team-builder boards, finder choices and the live/PBE choice — using local storage, and caches pages and data in a service worker so the site works offline. This storage is strictly necessary for those features. Clearing your browser data removes it, and the favourites page has a clear-device-data option.</p>
+      <p class="kv"><b>Contact form:</b> if you send a message, your name and message are stored on this site's server for Jordon to read and reply to where possible. Please do not include passwords or payment details.</p>
+      <p class="kv"><b>Player lookup:</b> if you search for a player, the Riot ID and region you enter are sent to this site's server, which asks Riot's API for that player's public ranked data and may cache the result on the server for a short time so repeat searches are faster. A Riot ID you choose to save is kept in local storage on your device only.</p>
       <p class="kv"><b>Server logs:</b> the hosting server may keep standard technical logs (such as IP address and pages requested) for security and fault-finding.</p>
       <h3>Legal basis and retention</h3>
-      <p class="kv">Account data is processed to provide the sync service you asked for; contact messages to respond to you; logs for legitimate security interests. Account data is kept until you delete your account (profile page — this deletes the synced data and the sign-in). Contact messages are kept only as long as needed to deal with them. Device data stays until you clear it.</p>
+      <p class="kv">Contact messages are processed to respond to you; player lookups to show the data you asked for; logs for legitimate security interests. Contact messages are kept only as long as needed to deal with them. Device data stays on your device until you clear it.</p>
       <h3>Sharing</h3>
-      <p class="kv">We do not sell personal data. Google (Firebase Authentication and Cloud Firestore) processes account data as our provider; their privacy terms apply to that processing. Player lookup, when it launches, will send the Riot ID you enter to Riot's API to fetch public match data.</p>
+      <p class="kv">We do not sell personal data, and the site carries no advertising or analytics. The only outside service involved is Riot's API for player lookup, as described above; the site itself is served from its own server.</p>
       <h3>Your rights</h3>
       <p class="kv">Under UK data protection law you can ask for access to, correction of, or deletion of your personal data, and object to or restrict its use. Use the contact form. You can also complain to the Information Commissioner's Office (ICO) if you are unhappy with how your data is handled.</p>
     </div>
@@ -2360,7 +2374,7 @@ function renderTerms() {
     <div class="card">
       <p class="kv">Tactician's Forge is a free, unofficial fan-made companion for Teamfight Tactics. It is not endorsed by or affiliated with Riot Games. Teamfight Tactics, League of Legends, Riot Games and all associated properties, champion/item artwork and names are trademarks or copyrighted material of Riot Games, Inc. Tactician's Forge was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
       <p class="kv"><b>Use of the site:</b> for personal, non-commercial reference only. Do not scrape, resell, or present this site's content as your own or as official. Statistics and guides are provided as-is, may be out of date, and are not guaranteed accurate.</p>
-      <p class="kv"><b>Accounts:</b> sign-in is optional and provided through Google. You are responsible for your Google account. You can delete your account and synced data at any time from the profile page.</p>
+      <p class="kv"><b>No user accounts:</b> there are no user accounts on this site. Favourites, your saved Riot ID and other settings are stored on your own device only, so clearing your browser data removes them and they do not follow you to another device.</p>
       <p class="kv"><b>Copyright / takedown:</b> if you believe anything here infringes your rights, use the <a href="#/contact">contact form</a> with details of the material and where it appears, and it will be reviewed and removed promptly if appropriate.</p>
       <p class="kv"><b>Liability:</b> to the extent permitted by law, the site is provided without warranties and Jordon is not liable for losses from using it. Nothing here limits liability that cannot be limited by law.</p>
       <p class="kv"><b>Changes:</b> these terms may be updated; the date above shows the current version.</p>
@@ -3252,6 +3266,89 @@ function renderPlayerSaved() {
   const clr = $("#playerClear");
   if (clr) clr.addEventListener("click", () => { try { localStorage.removeItem(PLAYER_KEY); } catch (e) {} renderPlayerSaved(); });
 }
+
+/* Saved Riot ID ("my Riot ID") — local storage on this device only.
+   There are no user accounts, so it never leaves the browser except
+   when the visitor runs a lookup with it. Same validation the old
+   per-account form used: game name 3-16 letters/numbers/spaces,
+   tagline 3-5 letters/numbers, one of the known regions. */
+const MY_RIOT_KEY = "tfh-my-riot-id-v1";
+function myRiotId() {
+  try {
+    const v = JSON.parse(localStorage.getItem(MY_RIOT_KEY) || "null");
+    if (v && v.gameName && v.tagLine && PLAYER_REGIONS.includes(v.region)) return v;
+  } catch (e) {}
+  return null;
+}
+function validateRiotId(gameName, tagLine, region) {
+  const g = String(gameName || "").trim();
+  const tg = String(tagLine || "").trim();
+  const r = String(region || "").trim().toUpperCase();
+  if (g.length < 3 || g.length > 16) return "Game name must be 3–16 characters.";
+  if (!/^[A-Za-z0-9 ]+$/.test(g)) return "Game name may only use letters, numbers and spaces.";
+  if (tg.length < 3 || tg.length > 5 || !/^[A-Za-z0-9]+$/.test(tg)) return "Tagline must be 3–5 letters or numbers (the part after the #).";
+  if (!PLAYER_REGIONS.includes(r)) return "Pick a region.";
+  return null;
+}
+function myRiotFormHtml(acct) {
+  return `<div class="card"><h3>${acct ? "Edit my Riot ID" : "Save my Riot ID"}</h3>
+  <form id="myRiotForm" class="contact-form">
+    <label>Game name
+      <input name="gameName" type="text" placeholder="e.g. Faker" autocomplete="off" required value="${esc(acct ? acct.gameName : "")}">
+    </label>
+    <label>Tagline (after the #)
+      <input name="tag" type="text" placeholder="e.g. EUW" autocomplete="off" required value="${esc(acct ? acct.tagLine : "")}">
+    </label>
+    <label>Region
+      <select name="region" class="sel">${PLAYER_REGIONS.map(r => `<option value="${r}"${(acct ? acct.region === r : r === "EUW") ? " selected" : ""}>${r}</option>`).join("")}</select>
+    </label>
+    <button class="btn gold" type="submit">${acct ? "Save changes" : "Save Riot ID"}</button>
+    ${acct ? `<button class="btn ghost" type="button" id="myRiotCancel">Cancel</button>` : ""}
+    <p class="muted small">Saved on this device only — there are no user accounts, so it does not follow you to another device or browser.</p>
+    <div id="myRiotError"></div>
+  </form></div>`;
+}
+function renderMyRiotId(editing) {
+  const host = $("#myRiotBox");
+  if (!host) return;
+  const acct = myRiotId();
+  if (!acct || editing) {
+    host.innerHTML = myRiotFormHtml(editing ? acct : null);
+    $("#myRiotForm").addEventListener("submit", e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const g = (fd.get("gameName") || "").toString().trim();
+      const tg = (fd.get("tag") || "").toString().trim();
+      const r = (fd.get("region") || "EUW").toString().trim().toUpperCase();
+      const err = validateRiotId(g, tg, r);
+      if (err) { $("#myRiotError").innerHTML = `<div class="notice">${esc(err)}</div>`; return; }
+      try { localStorage.setItem(MY_RIOT_KEY, JSON.stringify({ gameName: g, tagLine: tg, region: r })); } catch (e2) {}
+      toast("Riot ID saved on this device");
+      renderMyRiotId(false);
+    });
+    const cancel = $("#myRiotCancel");
+    if (cancel) cancel.addEventListener("click", () => renderMyRiotId(false));
+    return;
+  }
+  host.innerHTML = `<div class="card teal-border"><h3>🔗 My Riot ID</h3>
+    <p class="kv"><b>${esc(acct.gameName)}#${esc(acct.tagLine)}</b> · ${esc(acct.region)}</p>
+    <p class="meta">Saved on this device only.</p>
+    <div class="btn-row"><button class="btn gold" id="myRiotLookup">Look up my matches</button><button class="btn ghost" id="myRiotEdit">Edit</button><button class="btn ghost" id="myRiotRemove">Remove</button></div></div>`;
+  $("#myRiotLookup").addEventListener("click", () => {
+    const form = $("#playerForm");
+    if (form) { form.gameName.value = acct.gameName; form.tag.value = acct.tagLine; form.region.value = acct.region; }
+    runPlayerLookup(acct.gameName, acct.tagLine, acct.region);
+  });
+  $("#myRiotEdit").addEventListener("click", () => renderMyRiotId(true));
+  let armed = false;
+  const rm = $("#myRiotRemove");
+  rm.addEventListener("click", () => {
+    if (!armed) { armed = true; rm.textContent = "Tap again to confirm removal"; return; }
+    try { localStorage.removeItem(MY_RIOT_KEY); } catch (e) {}
+    toast("Saved Riot ID removed from this device");
+    renderMyRiotId(false);
+  });
+}
 function renderPlayer() {
   $("#view").innerHTML = `
   <section>
@@ -3263,6 +3360,7 @@ function renderPlayer() {
       <p class="meta">Player lookup needs a Riot Games API key, and no key has been added to the server. Until one exists, searches are saved on this device only and no player data is fetched — nothing shown below is real player data, because there is none.</p>
       <p class="meta" style="margin-top:8px">When a key is added, this same search will return: rank + LP, the last 20 placements in order, the comps played in those games, and the augments taken.</p>
     </div>
+    <div id="myRiotBox"></div>
     <div class="card">
       <h3>Search a Riot ID</h3>
       <form id="playerForm" class="contact-form">
@@ -3283,6 +3381,7 @@ function renderPlayer() {
     </div>
   </section>`;
   renderPlayerSaved();
+  renderMyRiotId(false);
   $("#playerForm").addEventListener("submit", e => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -3295,167 +3394,6 @@ function renderPlayer() {
   }).catch(() => {
     const note = $("#playerKeyNotice");
     if (note) note.querySelector("h3").textContent = "⚠️ Player lookup is temporarily unavailable";
-  });
-}
-
-/* ---------- PROFILE (avatar) ----------
-   Tap the top-right avatar: signed in it opens this page; signed out it
-   prompts Google sign-in first. The linked Riot ID is saved per-user in
-   Firebase (users/{uid}/linkedAccount/profile via TFHAuth — never local
-   storage), so it follows the account across devices and survives
-   sign-out. Recent matches come from the player-lookup backend
-   (/api/player, same endpoint + response shape as #/player) — nothing
-   here is ever invented: with no backend or no key the section says so. */
-function linkedFormHtml(acct) {
-  return `<div class="card"><h3>${acct ? "Edit linked LoL account" : "Link your LoL account"}</h3>
-  <form id="linkForm" class="contact-form">
-    <label>Game name
-      <input name="gameName" type="text" placeholder="e.g. Faker" autocomplete="off" required value="${esc(acct ? acct.gameName : "")}">
-    </label>
-    <label>Tagline (after the #)
-      <input name="tag" type="text" placeholder="e.g. EUW" autocomplete="off" required value="${esc(acct ? acct.tagLine : "")}">
-    </label>
-    <label>Region
-      <select name="region" class="sel">${PLAYER_REGIONS.map(r => `<option value="${r}"${(acct ? acct.region === r : r === "EUW") ? " selected" : ""}>${r}</option>`).join("")}</select>
-    </label>
-    <button class="btn gold" type="submit">${acct ? "Save changes" : "Save Riot ID"}</button>
-    ${acct ? `<button class="btn ghost" type="button" id="linkCancel">Cancel</button>` : ""}
-    <p class="muted small">Saved to your account in Firebase — it follows you to the app and any other device you sign in on. Only you can see it on your profile.</p>
-    <div id="linkError"></div>
-  </form></div>`;
-}
-function wireLinkForm(acct) {
-  const form = $("#linkForm");
-  if (!form) return;
-  form.addEventListener("submit", e => {
-    e.preventDefault();
-    const A = window.TFHAuth;
-    const fd = new FormData(form);
-    const g = (fd.get("gameName") || "").toString().trim();
-    const t = (fd.get("tag") || "").toString().trim();
-    const r = (fd.get("region") || "EUW").toString().trim().toUpperCase();
-    const errBox = $("#linkError");
-    const vErr = A && A.validateLinkedAccount ? A.validateLinkedAccount(g, t, r) : null;
-    if (vErr) { errBox.innerHTML = `<div class="notice">${esc(vErr)}</div>`; return; }
-    A.saveLinkedAccount(g, t, r).then(() => {
-      toast("Riot ID saved to your account");
-      renderProfile();
-    }).catch(err => {
-      errBox.innerHTML = err && err.code === "rules-not-published"
-        ? `<div class="notice"><b>Couldn't save — the Firestore rules for linked accounts aren't published yet.</b><br>Publish <b>firestore.rules</b> in the Firebase console (Firestore → Rules), then try again.</div>`
-        : `<div class="notice">Couldn't save your Riot ID — check your connection and try again.</div>`;
-    });
-  });
-  const cancel = $("#linkCancel");
-  if (cancel) cancel.addEventListener("click", () => renderProfile());
-}
-async function loadProfileMatches(acct) {
-  const host = $("#profileMatches");
-  if (!host) return;
-  host.innerHTML = `<div class="card"><h3>Recent matches</h3><p class="muted">Loading ${esc(acct.gameName)}#${esc(acct.tagLine)} (${esc(acct.region)})…</p></div>`;
-  /* The lookup backend may not be deployed yet: check its status first so
-     a missing backend reads as "not ready", never as "no player found". */
-  let status = null;
-  try {
-    const r = await fetch("/api/player/status", { cache: "no-store" });
-    if (r.ok) status = await r.json();
-  } catch (e) { /* no backend route: falls through to the not-deployed note */ }
-  if (!status || status.configured === undefined) {
-    host.innerHTML = `<div class="card"><h3>Recent matches</h3><p class="meta">The player lookup backend isn't deployed yet, so recent matches can't load. Your Riot ID is saved — matches will appear here once the backend is live. <a href="#/player">Full player lookup →</a></p></div>`;
-    return;
-  }
-  if (!status.configured) {
-    host.innerHTML = `<div class="card"><h3>Recent matches</h3><p class="meta">The lookup backend is up but no Riot API key has been added to the server yet. Your Riot ID is saved — matches will appear here once the key is added. <a href="#/player">Full player lookup →</a></p></div>`;
-    return;
-  }
-  try {
-    const url = "/api/player?gameName=" + encodeURIComponent(acct.gameName) + "&tagLine=" + encodeURIComponent(acct.tagLine) + "&region=" + encodeURIComponent(acct.region);
-    const r = await fetch(url, { cache: "no-store" });
-    let data = null;
-    try { data = await r.json(); } catch (e) {}
-    if (r.ok && data) {
-      host.innerHTML = `<div class="card"><h3>Recent matches — ${esc(data.riotId.gameName)}#${esc(data.riotId.tagLine)}</h3>${playerRankHtml(data.rank)}
-      <p class="muted small" style="margin-top:6px">Last ${esc((data.matches || []).length)} ranked Set ${LIVE_SET_NUM} games${data.cached ? " · served from cache" : ""}.</p>
-      <p style="margin-top:8px"><a href="#/player">View full player lookup →</a></p></div>
-      ${(data.matches || []).length ? (data.matches || []).slice(0, 5).map(playerMatchHtml).join("") : `<div class="empty">No ranked Set ${LIVE_SET_NUM} games found for this player yet.</div>`}`;
-    } else if (r.status === 404) {
-      host.innerHTML = `<div class="card"><h3>Recent matches</h3><p class="meta">No player found with the linked Riot ID — check the spelling, tagline and region, then edit the linked account. <a href="#/player">Full player lookup →</a></p></div>`;
-    } else if (r.status === 503 && data && data.error === "rate_limited") {
-      host.innerHTML = `<div class="card"><h3>Recent matches</h3><p class="meta">Riot is rate-limiting lookups right now — try again in ${esc(data.retryAfter || 10)} seconds. <a href="#/player">Full player lookup →</a></p></div>`;
-    } else {
-      host.innerHTML = `<div class="card"><h3>Recent matches</h3><p class="meta">Riot's API did not answer — try again in a moment. <a href="#/player">Full player lookup →</a></p></div>`;
-    }
-  } catch (e) {
-    host.innerHTML = `<div class="card"><h3>Recent matches</h3><p class="meta">Couldn't reach the lookup service — check your connection and try again. <a href="#/player">Full player lookup →</a></p></div>`;
-  }
-}
-function renderProfile() {
-  const A = window.TFHAuth;
-  const view = $("#view");
-  if (!A || !A.configured) {
-    view.innerHTML = `
-    <section>
-      <p><a href="#/">← Home</a></p>
-      <h1>Profile</h1>
-      <div class="notice">Google sign-in is not set up yet — the profile needs it to save your linked LoL account.</div>
-      <div id="syncCard"></div>
-    </section>`;
-    if (window.TFHAuth) window.TFHAuth.paintSyncCard();
-    return;
-  }
-  if (!A.isSignedIn()) {
-    view.innerHTML = `
-    <section>
-      <p><a href="#/">← Home</a></p>
-      <h1>Profile</h1>
-      <div class="card gold-border"><h3>👤 Sign in to link your LoL account</h3>
-      <p class="meta">Your Riot ID is saved to your Google account in Firebase — never only on this device — so it follows you across devices. Signing out never deletes it.</p>
-      <div class="btn-row"><button class="btn gold" id="profileSignIn">Sign in with Google</button></div></div>
-    </section>`;
-    $("#profileSignIn").addEventListener("click", () => A.signIn());
-    return;
-  }
-  const u = A.currentUser() || {};
-  const initial = (u.displayName || "?").trim().charAt(0).toUpperCase();
-  view.innerHTML = `
-  <section>
-    <p><a href="#/">← Home</a></p>
-    <h1>Profile</h1>
-    <div class="card"><h3>${esc(initial)} · ${esc(u.displayName || "Tactician")}</h3>
-    <p class="meta">Signed in with Google. Your linked LoL account is saved to this account, not this device.</p>
-    <div class="btn-row"><button class="btn ghost" id="profileSignOut">Log out</button></div></div>
-    <div id="linkedAccountBox"><div class="loading">Loading your linked account…</div></div>
-    <div id="profileMatches"></div>
-    <div id="syncCard"></div>
-  </section>`;
-  if (window.TFHAuth) window.TFHAuth.paintSyncCard();
-  $("#profileSignOut").addEventListener("click", () => A.signOut());
-  A.getLinkedAccount().then(acct => {
-    const box = $("#linkedAccountBox");
-    if (!box) return; // navigated away while loading
-    if (!acct) {
-      box.innerHTML = linkedFormHtml(null);
-      wireLinkForm(null);
-      return;
-    }
-    box.innerHTML = `<div class="card teal-border"><h3>🔗 Linked LoL account</h3>
-    <p class="kv"><b>${esc(acct.gameName)}#${esc(acct.tagLine)}</b> · ${esc(acct.region)}</p>
-    <p class="meta">Saved to your account. It stays saved if you sign out — sign back in and it's still here.</p>
-    <div class="btn-row"><button class="btn ghost" id="linkEdit">Edit</button><button class="btn ghost" id="linkRemove">Remove</button></div></div>`;
-    $("#linkEdit").addEventListener("click", () => {
-      box.innerHTML = linkedFormHtml(acct);
-      wireLinkForm(acct);
-    });
-    let armed = false;
-    const rm = $("#linkRemove");
-    rm.addEventListener("click", () => {
-      if (!armed) { armed = true; rm.textContent = "Tap again to confirm removal"; return; }
-      A.removeLinkedAccount().then(() => { toast("LoL account removed"); renderProfile(); });
-    });
-    loadProfileMatches(acct);
-  }).catch(() => {
-    const box = $("#linkedAccountBox");
-    if (box) box.innerHTML = `<div class="notice">Couldn't load your linked account — check your connection and try again.</div>`;
   });
 }
 
@@ -3523,27 +3461,21 @@ if ("serviceWorker" in navigator && /^https?:/.test(location.protocol)) {
     navigator.serviceWorker.register("sw.js").catch(() => { /* offline cache is a bonus, not a requirement */ });
   });
 }
-/* ---------- live catalog sync (shared source of truth) ----------
-   The comps on this site and in the Android app come from ONE pipeline
-   (fetch_comps.py -> data/set19_comps.json). When that data changes, this
-   page must pick it up on its own — no reload, no button, no hourly wait.
-   Two legs, either one sufficient:
-   1. Firestore listener on sharedCatalog/set19 (the deploy pipeline
-      pushes the new version there the moment a build deploys — open
-      clients hear about it in seconds). No sign-in needed: the doc is
-      public-read; writes are strictly validated by firestore.rules.
-   2. Fallback poll: data/catalog_version.json every 60s (same-origin,
-      network-first through the service worker), plus an immediate check
-      whenever the tab becomes visible again. This leg also covers the
-      window before the Firestore rules are pasted in the console.
-   The announced version is only a *signal*: the new comps file is
-   re-fetched over HTTPS and its SHA-256 is verified against the
-   announcement before anything is applied, so a bad/forged signal can
-   never inject data — at worst it triggers one wasted re-fetch.
-   Comps + patch notes apply live (current page re-renders). A catalog
-   change (champion/item/augment data — icons ship with the build) shows
-   a reload banner instead: the new icons only exist after the deploy
-   that published the new catalog, so a reload is the honest path. */
+/* ---------- live catalog updates (shared source of truth) ----------
+   The comps on this site come from ONE pipeline (fetch_comps.py ->
+   data/set19_comps.json). When that data changes, this page picks it
+   up on its own — no reload, no button, no hourly wait: it polls
+   data/catalog_version.json every 60s (same-origin, network-first
+   through the service worker), plus an immediate check whenever the
+   tab becomes visible again. The announced version is only a
+   *signal*: the new comps file is re-fetched over HTTPS and its
+   SHA-256 is verified against the announcement before anything is
+   applied, so a bad/forged signal can never inject data — at worst
+   it triggers one wasted re-fetch. Comps + patch notes apply live
+   (current page re-renders). A catalog change (champion/item/
+   augment data — icons ship with the build) shows a reload banner
+   instead: the new icons only exist after the deploy that published
+   the new catalog, so a reload is the honest path. */
 let liveSyncVersion = 0;
 let liveSyncCatalogSha = "";
 let liveSyncStarted = false;
@@ -3625,33 +3557,6 @@ async function pollCatalogVersion() {
     applyCatalogVersion(await r.json());
   } catch (e) { /* offline — the next tick retries */ }
 }
-async function startFirestoreListener() {
-  try {
-    const cfg = window.TFH_FIREBASE_CONFIG || {};
-    if (!cfg.apiKey || !cfg.appId || !cfg.projectId) return false;
-    const [appMod, fsMod] = await Promise.all([
-      import("https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js"),
-      import("https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js")
-    ]);
-    const app = (appMod.getApps && appMod.getApps().length)
-      ? appMod.getApps()[0]
-      : appMod.initializeApp({
-        apiKey: cfg.apiKey, authDomain: cfg.authDomain, projectId: cfg.projectId,
-        storageBucket: cfg.storageBucket, messagingSenderId: cfg.messagingSenderId, appId: cfg.appId
-      });
-    const db = (cfg.databaseId && cfg.databaseId !== "(default)")
-      ? fsMod.getFirestore(app, cfg.databaseId) : fsMod.getFirestore(app);
-    fsMod.onSnapshot(fsMod.doc(db, "sharedCatalog", "set19"), snap => {
-      if (snap.exists()) applyCatalogVersion(snap.data());
-    }, err => {
-      console.warn("[live-sync] Firestore listener failed, using 60s polling", err);
-    });
-    return true;
-  } catch (e) {
-    console.warn("[live-sync] Firestore listener unavailable, using 60s polling", e);
-    return false;
-  }
-}
 async function startLiveSync() {
   if (liveSyncStarted) return;
   liveSyncStarted = true;
@@ -3662,29 +3567,9 @@ async function startLiveSync() {
       if (typeof v.version === "number") liveSyncVersion = v.version;
       if (v.catalogSha256) liveSyncCatalogSha = v.catalogSha256;
     }
-  } catch (e) { /* version file absent on old deploys — listener still works */ }
-  startFirestoreListener();
+  } catch (e) { /* version file absent on old deploys — polling still works */ }
   setInterval(pollCatalogVersion, 60000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) pollCatalogVersion(); });
 }
 window.TFH_READY = loadData().then(() => { startLiveSync(); route(); });
 
-/* Bridge for auth.js (classic scripts: top-level let/const are not on window). */
-window.TFH = {
-  get favs() { return favs; },
-  get guides() {
-    /* Comp list for auth.js cloud sync: LIVE + PBE comps in the new
-       set19_comps.json shape (auth.js guideToDoc reads hex/playstyle/
-       carryName/env from it, falling back to the old guide shape). */
-    return ((COMPS && COMPS.live) || []).concat((COMPS && COMPS.pbe) || []);
-  },
-  get d19() { return D19; },
-  route: route,
-  toast: toast,
-  toggleFav: toggleFav,
-  isFav: isFav,
-  saveFavs: saveFavs,
-  clearLocalData: clearLocalData,
-  get ready() { return window.TFH_READY || Promise.resolve(); },
-  apiNameToDisplay: apiNameToDisplay
-};

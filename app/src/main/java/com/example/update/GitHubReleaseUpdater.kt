@@ -185,7 +185,6 @@ object GitHubReleaseParser {
         Regex("GitHubReleaseUpdater|AppUpdateComponents|build-apk\\.yml", RegexOption.IGNORE_CASE) to "Improved in-app updater & release changelog display",
         Regex("MetaRepository|HybridMetaCompsMerger|Scraper|OfflineMetaCacheStore|MetaModels", RegexOption.IGNORE_CASE) to "Updated Live & PBE comps, champions, items, traits & augments data sync",
         Regex("TeamPlanner", RegexOption.IGNORE_CASE) to "Updated Riot Team Planner code export",
-        Regex("Firestore|Auth", RegexOption.IGNORE_CASE) to "Improved Google Sign-In & cloud favorites sync",
         Regex("Notification|PatchAlerts|UpdateWorker", RegexOption.IGNORE_CASE) to "Updated patch alerts & background update notifications",
         Regex("CompsScreen|CompDetail|MetaHome", RegexOption.IGNORE_CASE) to "Updated team comps list, filters & comp details",
         Regex("ChampionsScreen|ChampionDetail", RegexOption.IGNORE_CASE) to "Updated champions directory, tiers & item builds",

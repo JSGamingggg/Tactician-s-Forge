@@ -167,7 +167,6 @@ import com.example.data.model.MetaComp
 import com.example.data.model.TftEnvironment
 import com.example.data.model.TierRank
 import com.example.data.network.TftNinjaCompsScraper
-import com.example.data.repository.FirestoreUserRepository
 import com.example.data.repository.LocalPreferencesStore
 import com.example.data.repository.MetaCacheUpdates
 import com.example.data.repository.MetaRepository
@@ -211,9 +210,6 @@ import com.example.ui.theme.TierBColor
 import com.example.ui.theme.TierCColor
 import com.example.ui.theme.TierSColor
 import com.example.ui.theme.TierXColor
-import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -224,7 +220,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -653,7 +648,6 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     private var displayManager: DisplayManager? = null
     private lateinit var prefsStore: LocalPreferencesStore
     private lateinit var metaRepository: MetaRepository
-    private lateinit var firestoreRepo: FirestoreUserRepository
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var drawerView: ComposeView? = null
@@ -720,7 +714,6 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         prefsStore = LocalPreferencesStore(this)
         overlayOpacityState.floatValue = prefsStore.readOverlayOpacity()
         metaRepository = MetaRepository(this)
-        firestoreRepo = FirestoreUserRepository(this)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         displayManager = (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.also { dm ->
             dm.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
@@ -882,40 +875,11 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
 
         favoritesObserverJob?.cancel()
         favoritesObserverJob = serviceScope.launch {
-            val uid = runCatching {
-                if (FirebaseApp.getApps(this@OverlayService).isNotEmpty()) Firebase.auth.currentUser?.uid else null
-            }.getOrNull()
-            if (uid.isNullOrBlank()) {
-                prefsStore.localFavoritesFlow.collectLatest { docs ->
-                    favoriteDocsState.value = docs
-                    prefsStore.publishOverlayPinnedComps(docs)
-                }
-            } else {
-                firestoreRepo.observeFavorites(uid)
-                    .catch {
-                        // Fall back to local pinned snapshots on transient error
-                        val pinnedFallback = prefsStore.readOverlayPinnedComps().map { snap ->
-                            FavoriteCompDoc(
-                                id = snap.compId,
-                                userId = uid,
-                                compId = snap.compId,
-                                environment = snap.environment,
-                                title = snap.title,
-                                tier = snap.tier,
-                                playstyle = snap.playstyle,
-                                carryName = snap.carryName,
-                                coreUnits = snap.coreUnits,
-                                hexPositions = snap.hexPositions,
-                                pinnedToOverlay = true,
-                                notes = snap.notes
-                            )
-                        }
-                        emit(pinnedFallback)
-                    }
-                    .collectLatest { docs ->
-                        favoriteDocsState.value = docs
-                        prefsStore.publishOverlayPinnedComps(docs)
-                    }
+            // Favourites are local-only (no accounts): the overlay reads
+            // the same on-device favourites the main app writes.
+            prefsStore.localFavoritesFlow.collectLatest { docs ->
+                favoriteDocsState.value = docs
+                prefsStore.publishOverlayPinnedComps(docs)
             }
         }
     }
@@ -924,36 +888,25 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         val currentFavs = favoriteDocsState.value
         val isFav = currentFavs.any { it.compId == comp.id || it.id == comp.id }
         serviceScope.launch {
-            val uid = runCatching {
-                if (FirebaseApp.getApps(this@OverlayService).isNotEmpty()) Firebase.auth.currentUser?.uid else null
-            }.getOrNull()
-            if (uid.isNullOrBlank()) {
-                if (isFav) {
-                    prefsStore.removeLocalFavorite(comp.id)
-                } else {
-                    prefsStore.saveLocalFavorite(
-                        FavoriteCompDoc(
-                            id = comp.id,
-                            userId = "local",
-                            compId = comp.id,
-                            environment = comp.environment.name,
-                            title = comp.title,
-                            tier = comp.tier.name,
-                            playstyle = comp.playstyle,
-                            carryName = comp.carryName,
-                            coreUnits = comp.coreUnits,
-                            hexPositions = comp.hexPlacements.map { it.encode() },
-                            pinnedToOverlay = true,
-                            notes = comp.notes.takeIf { it.isNotBlank() }
-                        )
-                    )
-                }
+            if (isFav) {
+                prefsStore.removeLocalFavorite(comp.id)
             } else {
-                if (isFav) {
-                    firestoreRepo.removeFavorite(comp.id)
-                } else {
-                    firestoreRepo.saveFavoriteComp(comp, pinnedToOverlay = true)
-                }
+                prefsStore.saveLocalFavorite(
+                    FavoriteCompDoc(
+                        id = comp.id,
+                        userId = "local",
+                        compId = comp.id,
+                        environment = comp.environment.name,
+                        title = comp.title,
+                        tier = comp.tier.name,
+                        playstyle = comp.playstyle,
+                        carryName = comp.carryName,
+                        coreUnits = comp.coreUnits,
+                        hexPositions = comp.hexPlacements.map { it.encode() },
+                        pinnedToOverlay = true,
+                        notes = comp.notes.takeIf { it.isNotBlank() }
+                    )
+                )
             }
         }
     }

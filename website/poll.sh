@@ -17,13 +17,12 @@
 #      (avoids log spam); a newer commit re-triggers the attempt, so a fix
 #      pushed by Jordon heals it automatically.
 #
-# The sync copies website/ over this dir EXCEPT: firebase-config.js (never
-# touched — it holds the Firebase web app config and is not managed by the
-# repo sync), assets/ (the binary icon cache, not in git), the poller's own
-# state (update.log, last-commit.txt, last-failed-commit.txt, poll.lock),
-# and poll.sh itself (a running script must not be replaced under its own
-# feet — a poll.sh change needs a one-time manual copy to the VPS).
-# Everything else — index.html, style.css, app.js, auth.js, build.sh,
+# The sync copies website/ over this dir EXCEPT: assets/ (the binary
+# icon cache, not in git), the poller's own state (update.log,
+# last-commit.txt, last-failed-commit.txt, poll.lock), and poll.sh
+# itself (a running script must not be replaced under its own feet —
+# a poll.sh change needs a one-time manual copy to the VPS).
+# Everything else — index.html, style.css, app.js, build.sh,
 # fetch_*.py, data/*.json, manifest.webmanifest, sw.js — deploys from the
 # repo on every new commit. Verify after any push: served file SHAs must
 # match the local files (see README "Verify a deploy").
@@ -96,13 +95,13 @@ fi
 # repo checkout sat in $REPO_DIR — so a push changed nothing the site
 # served. Sync the checked-out website/ into the source dir FIRST, so the
 # build below runs on the pushed code. Exclusions (see header): the
-# Firebase config, the binary icon cache, poller state, and poll.sh itself.
+# binary icon cache, poller state, and poll.sh itself.
 WEBSITE_DIR="$REPO_DIR/website"
 if [ ! -d "$WEBSITE_DIR" ]; then
   log "ERROR: $WEBSITE_DIR missing after pull — live site untouched"
   exit 1
 fi
-SYNC_EXCLUDES=(firebase-config.js poll.sh assets/ update.log last-commit.txt last-failed-commit.txt poll.lock __pycache__/ .muse-github-snapshot-sync.json data/catalog_version.json)
+SYNC_EXCLUDES=(poll.sh assets/ update.log last-commit.txt last-failed-commit.txt poll.lock __pycache__/ .muse-github-snapshot-sync.json data/catalog_version.json)
 if command -v rsync >/dev/null 2>&1; then
   # --checksum: rsync's default size+mtime quick check once skipped a
   # changed file whose size and mtime happened to match (reproduced in a
@@ -117,7 +116,7 @@ else
   # file removed from the repo stays until rsync is available or it is
   # removed by hand; the build validates what it copies, so a stale file
   # cannot reach the live site unless build.sh copies it).
-  (cd "$WEBSITE_DIR" && tar --exclude='firebase-config.js' --exclude='poll.sh' \
+  (cd "$WEBSITE_DIR" && tar --exclude='poll.sh' \
       --exclude='assets' --exclude='update.log' --exclude='last-commit.txt' \
       --exclude='last-failed-commit.txt' --exclude='poll.lock' \
       --exclude='__pycache__' --exclude='.muse-github-snapshot-sync.json' \

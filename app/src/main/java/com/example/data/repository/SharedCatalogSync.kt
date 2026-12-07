@@ -24,23 +24,22 @@ import java.util.concurrent.TimeUnit
  *
  * How it fits in:
  * - MetaRepository.refreshAndPersistMeta() calls fetchIfNewer() FIRST.
- *   When a newer version exists it is downloaded, SHA-256-verified
+ *   It polls the public version file
+ *   https://js-tft.co.uk/data/catalog_version.json; when a newer
+ *   version exists the catalog is downloaded, SHA-256-verified
  *   against the announced hash, parsed into MetaComp lists and used as
  *   the incoming comps — the per-source scrapers are skipped that run.
  *   On ANY failure (offline, no newer version, SHA mismatch, bad shape)
  *   it returns null and the app's own HybridMetaCompsMerger flow runs
- *   exactly as before, with the offline cache as fallback.
- * - MainViewModel holds a live Firestore listener on
- *   sharedCatalog/set19 (see FirestoreUserRepository
- *   .observeSharedCatalogVersion) so a version published by the website
- *   pipeline triggers a refresh while the app is open, instead of
- *   waiting for the 2-minute foreground loop or the 15-minute
- *   PatchMonitorWorker. The 2-minute loop and the worker stay as the
- *   fallback when the listener is unavailable.
+ *   exactly as before, with the bundled/offline cache as fallback.
+ * - There is no push signal and no account: refreshes are triggered by
+ *   polling — on launch, on resume, on stale tab switches, every
+ *   2 minutes while the app is open, and by the 15-minute
+ *   PatchMonitorWorker in the background (see MainViewModel).
  *
- * The Firestore document is only a *signal* (a version number). The real
- * data always comes over HTTPS from js-tft.co.uk and is SHA-256-verified
- * before it is applied, so a bad signal can never inject data.
+ * The data always comes over HTTPS from js-tft.co.uk and is
+ * SHA-256-verified before it is applied. No user data is sent: these
+ * are plain public file downloads.
  *
  * Set 19 ONLY. The shared file carries set == 19 and is rejected
  * otherwise — an old set's catalog can never leak in here.

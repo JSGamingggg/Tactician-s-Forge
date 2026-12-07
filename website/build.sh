@@ -6,8 +6,8 @@
 #
 # Layout on the VPS:
 #   /root/tft-website/   this script + site source (index.html, style.css,
-#                         app.js, auth.js, firebase-config.js, build.sh, poll.sh,
-#                         localize_images.py) and the image cache assets/
+#                         app.js, build.sh, poll.sh, localize_images.py)
+#                         and the image cache assets/
 #   /root/tft-repo/      git clone of https://github.com/JSGamingggg/Tactician-s-Forge
 #   /root/tft/           live site, served by Caddy at the root of
 #                         js-tft.co.uk and at https://77-216-194-130.nip.io/tft/
@@ -45,7 +45,7 @@ log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [build] $*" | tee -a "$LOG"; }
 fail() { log "FAIL: $*"; exit 1; }
 
 log "starting (repo=$REPO_DIR live=$LIVE_DIR)"
-for f in index.html style.css app.js auth.js firebase-config.js localize_images.py fetch_catalog.py fetch_comps.py fetch_patch_notes.py publish_catalog_ping.py validate_icons.py check_website.py robots.txt sitemap.xml icon-192.png icon-512.png apple-touch-icon.png favicon.ico manifest.webmanifest sw.js data/set19_guides.json data/set19_trait_details.json; do
+for f in index.html style.css app.js localize_images.py fetch_catalog.py fetch_comps.py fetch_patch_notes.py publish_catalog_ping.py validate_icons.py check_website.py robots.txt sitemap.xml icon-192.png icon-512.png apple-touch-icon.png favicon.ico manifest.webmanifest sw.js data/set19_guides.json data/set19_trait_details.json; do
   [ -s "$SRC_DIR/$f" ] || fail "site source missing/empty: $SRC_DIR/$f"
 done
 # Browse banners: regenerate the Items/Augments icon strips from the
@@ -67,7 +67,7 @@ done
 rm -rf "$STAGE"
 mkdir -p "$STAGE/data"
 
-cp "$SRC_DIR/index.html" "$SRC_DIR/style.css" "$SRC_DIR/app.js" "$SRC_DIR/auth.js" "$SRC_DIR/firebase-config.js" \
+cp "$SRC_DIR/index.html" "$SRC_DIR/style.css" "$SRC_DIR/app.js" \
    "$SRC_DIR/manifest.webmanifest" "$SRC_DIR/sw.js" "$SRC_DIR/robots.txt" "$SRC_DIR/sitemap.xml" \
    "$SRC_DIR/icon-192.png" "$SRC_DIR/icon-512.png" "$SRC_DIR/apple-touch-icon.png" "$SRC_DIR/favicon.ico" "$STAGE/"
 cp "$SRC_DIR/data/set19_guides.json" "$STAGE/data/"
@@ -125,14 +125,14 @@ else
   fail "no teamplanner_codes.json (builder code import/export needs it)"
 fi
 
-# --- catalog version: the shared-catalog ping (see publish_catalog_ping.py).
-#     Hash the served data files; if anything changed, bump the version in
-#     data/catalog_version.json BEFORE staging, so the staged copy is the
-#     new version. Runs after the comps + patch-notes fetches above, so
-#     the version covers exactly what this build deploys. The Firestore
-#     push itself happens after the deploy (bottom of this script) — a
-#     push failure never fails the build: the website/app 60s fallback
-#     pollers read this file instead. ---
+# --- catalog version (see publish_catalog_ping.py). Hash the served
+#     data files; if anything changed, bump the version in
+#     data/catalog_version.json BEFORE staging, so the staged copy is
+#     the new version. Runs after the comps + patch-notes fetches
+#     above, so the version covers exactly what this build deploys.
+#     Open pages poll this file every 60s and apply new data live;
+#     there is no external push any more (accounts removed
+#     7 Dec 2026). ---
 if python3 "$SRC_DIR/publish_catalog_ping.py" "$SRC_DIR" --write-only >>"$LOG" 2>&1; then
   log "catalog version updated"
 else
@@ -423,8 +423,6 @@ fi
 
 if command -v node >/dev/null 2>&1; then
   node --check "$STAGE/app.js" || fail "app.js syntax check failed"
-  node --check "$STAGE/auth.js" || fail "auth.js syntax check failed"
-  node --check "$STAGE/firebase-config.js" || fail "firebase-config.js syntax check failed"
   node --check "$STAGE/sw.js" || fail "sw.js syntax check failed"
   node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$STAGE/manifest.webmanifest" || fail "manifest.webmanifest is not valid JSON"
   log "js syntax OK"
@@ -450,7 +448,7 @@ log "icon validation OK"
 
 # --- service worker cache version: derived from the built shell+data
 #     hash, never hand-bumped. ---
-BUILD_HASH="$(cat "$STAGE/index.html" "$STAGE/style.css" "$STAGE/app.js" "$STAGE/auth.js" \
+BUILD_HASH="$(cat "$STAGE/index.html" "$STAGE/style.css" "$STAGE/app.js" \
   "$STAGE/data/set19_comps.json" "$STAGE/data/set19_pbe_catalog_preload.json" \
   "$STAGE/data/set19_guides.json" "$STAGE/data/patch_notes.json" 2>/dev/null \
   | sha256sum | cut -c1-16)"
@@ -478,14 +476,3 @@ log "deployed OK (previous version kept at $OLD)"
 docker cp "$LIVE_DIR/." caddy:/srv/tft/ || fail "docker cp into Caddy container failed"
 log "container sync OK (js-tft.co.uk now serves the new version)"
 
-# --- shared-catalog ping: tell live listeners the new version is out ---
-#     Pushes data/catalog_version.json to Firestore sharedCatalog/set19.
-#     A push failure is a WARNING, never a deploy failure: the website
-#     and app fall back to polling catalog_version.json every 60s, and
-#     the next refresh run retries the push (publish_catalog_ping.py
-#     remembers the last pushed version outside the synced tree). ---
-if python3 "$SRC_DIR/publish_catalog_ping.py" "$SRC_DIR" --push-only >>"$LOG" 2>&1; then
-  log "catalog ping pushed (live listeners notified)"
-else
-  log "WARNING: catalog ping push failed — website/app fall back to 60s polling; the next refresh run retries"
-fi

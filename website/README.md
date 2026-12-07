@@ -53,14 +53,13 @@ mobile-app UI. Phones keep the bottom nav plus a back button (see below).
   in served code. No donations or tip jar are solicited (removed
   7 Dec 2026 — monetisation is only permitted for an
   Approved/Acknowledged Riot API product, and approval is pending).
-- **Favourites** — star anything; saved in the browser (localStorage).
-  Signed-in users sync **all** favourites (comps, champions, items,
-  augments) via Firebase (see Sign-in below), with local fallback.
-- **Account controls** — the favourites/profile sync card offers
-  "Clear data on this device" (local favourites/searches only) and, when
-  signed in, "Delete my account and data" (double confirm; deletes
-  favourites, preferences, linked account and tracked players from
-  Firestore, then the Firebase auth user, then local data).
+- **Favourites** — star anything (comps, champions, items, augments);
+  saved in the browser (localStorage) on this device only. There are
+  no user accounts (removed 7 Dec 2026 — see "Accounts removed"
+  below), so favourites do not follow a visitor to another device.
+- **Device data controls** — the favourites page offers "Clear data
+  on this device" (favourites, saved searches, saved Riot ID, builder
+  boards and finder choices stored in this browser).
 - **LIVE / PBE toggle** — the same environment switch the app has on its
   comps, champion and patches screens. The app uses one Set 19 catalog for
   both environments, so champions/items/augments/traits are identical in
@@ -122,13 +121,11 @@ Android app uses, merged the same way the app does
   5 minutes. Note the live stats (avg placement, top-4 rate) move within
   minutes while games are being played, so during active hours the 5-min
   run usually does find a change and rebuilds — that is the data actually
-  changing, and each rebuild is ~80s. **Instant propagation:** when a
-  rebuild deploys new data, `build.sh` runs `publish_catalog_ping.py`,
-  which bumps `data/catalog_version.json` and pushes the new version to
-  Firestore `sharedCatalog/set19`; open website pages hear it in seconds
-  via a live listener (see "Shared source of truth + instant updates"
-  below) and re-render with no reload. Pages that missed the push poll
-  `data/catalog_version.json` every 60s.
+  changing — and each rebuild is ~80s. **Propagation:** when a rebuild
+  deploys new data, `build.sh` runs `publish_catalog_ping.py`, which
+  bumps `data/catalog_version.json`; open website pages poll that file
+  every 60s (and on tab-visible) and re-render with no reload (see
+  "Shared source of truth + instant updates" below).
 - **A stat cluster merged into a guide does not also list standalone**
   (same as the app's merger): when a cluster's stats are consumed by a
   matching guide, only the guide is listed, with the cluster's (better)
@@ -181,31 +178,24 @@ Now there is ONE pipeline and ONE file:
   the app's own merger + offline cache exactly as before. **Needs an APK
   rebuild in Android Studio** — the code is in the repo, it is not live
   in the installed app until Jordon rebuilds + installs it.
-- **Instant propagation:** `publish_catalog_ping.py` (run by `build.sh`
-  after every deploy; retried at the top of every `refresh_comps.sh`
-  run) bumps `data/catalog_version.json` and pushes the version to
-  Firestore `sharedCatalog/set19`. The website (`app.js` live sync) and
-  the app (`MainViewModel` listener) hold live listeners on that
-  document; a new version re-fetches the data, verifies its SHA-256, and
-  re-renders with no reload. Both also poll `data/catalog_version.json`
-  every 60s (website) / on the existing 2-min foreground loop + 15-min
-  background worker (app) as fallback. A catalog change (champion/item/
-  augment data — icons ship with the build) shows a reload banner on the
-  website instead of applying silently. Detection latency is the 5-min
-  refresh tick; propagation to open clients is seconds via Firestore,
-  ≤60s via polling.
-- **Firestore rules:** `firestore.rules` (repo root) gains a
-  `sharedCatalog/set19` block — public read, unauthenticated but
-  strictly-validated writes (exact field set, increasing version int,
-  SHA-256 format, counts in range, exact comps URL). The document is only
-  a *signal*; both clients verify the SHA-256 of the re-fetched file
-  before applying it, so a forged ping can at most trigger one extra
-  re-fetch. **The rules file in the repo is not live until pasted into
-  the Firebase console (Firestore → Rules → Publish).** Until then the
-  push returns 403 (logged, never fatal) and both surfaces run on the
-  60s fallback poll. Favourites / tracked players / preferences stay
-  owner-only — the new block changes nothing about them. `firebase-config.js`
-  is never touched.
+- **Propagation (polling only since 7 Dec 2026):**
+  `publish_catalog_ping.py` (run by `build.sh` on every build) bumps
+  `data/catalog_version.json` when the data changed. The website
+  (`app.js` live updates) polls that file every 60s and on
+  tab-visible; a new version re-fetches the data, verifies its
+  SHA-256, and re-renders with no reload. A catalog change
+  (champion/item/augment data — icons ship with the build) shows a
+  reload banner on the website instead of applying silently.
+  Detection latency is the 5-min refresh tick; propagation to open
+  pages is ≤60s via polling. The script makes no network calls; its
+  old `--push-only` flag is a no-op so an older server refresh script
+  cannot break before it is updated.
+- **Firestore rules are moot for the website:** accounts were removed
+  7 Dec 2026 (see below), so the website no longer reads or writes
+  Firestore at all — no sign-in, no synced favourites, no catalog
+  ping. `firestore.rules` (repo root) is not touched by the website
+  and nothing needs publishing in any console for the site to work.
+  (The Android app is a separate surface.)
 
 ## Patch notes
 
@@ -252,9 +242,8 @@ notifications, APK self-updates.
 | `index.html` | Page shell, header, bottom nav (mobile) |
 | `style.css` | Theme + desktop website layout |
 | `app.js` | All views, routing, data lookups |
-| `auth.js` | Google sign-in + Firestore favourites sync (repo HEAD version + login-stick fix, see Sign-in) |
 | `make_browse_banners.py` | Builds the Browse Items/Augments banner images from self-hosted icons into `assets/home/` |
-| `firebase-config.js` | Firebase web app config (live values filled in) |
+| `publish_catalog_ping.py` | Writes `data/catalog_version.json` when the data changes (open pages poll it every 60s; no network calls) |
 | `data/set19_pbe_catalog_preload.json` | Live Set 19 data, copied from the app repo's `app/src/main/assets/` (the filename still says "pbe" — repo asset name — but the content is the live Set 19 data) |
 | `data/set19_comps.json` | LIVE + PBE meta comps, built by `fetch_comps.py` (committed so builds work offline). Each comp with a ranked cluster carries `games` (real sample size), `trend` (avg-place change vs the previous fetch), and top-level `gamesTotal` |
 | `data/set19_guides.json` | Phase 2 guide data — 32 unlock conditions, Prismatic quests, Collab, Set 19 shop odds / pool sizes / XP table, econ tables, levelling patterns, 19.1 + 19.1b patch diffs. Hand-built from verified sources (the file's `sources` key); nothing invented |
@@ -327,10 +316,10 @@ rendered).
       redir /tft/ 301
   }
   ```
-  **One login origin (5 Dec 2026):** the nip.io `/tft/*` routes now
+  **One origin (5 Dec 2026):** the nip.io `/tft/*` routes
   `redir https://js-tft.co.uk{uri} permanent` instead of serving the
-  site — Firebase Auth state is per-origin, so a login on nip.io never
-  carried to js-tft.co.uk and the site looked logged out. Only `/tft/`
+  site, so there is exactly one copy of the site (and one set of
+  device-saved favourites/settings) at js-tft.co.uk. Only `/tft/`
   moves: Postiz at the nip.io root, `/terms`, `/privacy` and the TikTok
   verification file are untouched. The site itself is still served from
   `/srv/tft` at js-tft.co.uk.
@@ -364,8 +353,8 @@ logo falls back to a gold "T") until the icons are added.
 
 It checks the repo HEAD with `git ls-remote`. On a new commit it pulls the
 repo, **syncs the checked-out `website/` into `/root/tft-website/`**
-(except `firebase-config.js`, `assets/`, poller state, and `poll.sh`
-itself — see `poll.sh` header), and runs `build.sh`, which copies the fresh `app/src/main/assets/`
+(except `assets/`, poller state, and `poll.sh` itself — see `poll.sh`
+header), and runs `build.sh`, which copies the fresh `app/src/main/assets/`
 Set 19 data into a staging dir, validates the JSON (must parse; sane
 champion/item/augment counts) and the JS syntax, then atomically swaps the
 staging dir into `/root/tft/` (previous version kept at `/root/tft.old/` for
@@ -390,7 +379,7 @@ and deploy is logged to `/root/tft-website/update.log`.
 bash /root/tft-website/poll.sh             # one poller pass (or wait ≤5 min for cron)
 tail -20 /root/tft-website/update.log      # expect "website/ synced …" then "deployed <sha>"
 # served files must match the local source, byte for byte:
-for f in app.js style.css auth.js index.html data/set19_comps.json data/set19_guides.json; do
+for f in app.js style.css index.html sw.js data/set19_comps.json data/set19_guides.json; do
   echo "$f  $(sha256sum /root/tft/$f | cut -c1-12)  vs  $(curl -s https://js-tft.co.uk/$f | sha256sum | cut -c1-12)"
 done
 ```
@@ -534,113 +523,43 @@ New pages (all hash routes, all in `app.js`):
   fetched, so there is no API-policy exposure yet; the separate lookup
   builder owns the key + backend.
 
-## Profile (5 Dec 2026) — avatar, linked Riot ID, log out
+## Accounts removed (7 Dec 2026)
 
-- **Avatar opens the profile:** the top-right avatar (`#authBtn`,
-  shows the signed-in user's initial, e.g. "J") now opens `#/profile`.
-  Signed out it starts Google sign-in first, then opens the profile.
-  Favourites are unaffected — they live on the separate star button.
-- **Linked Riot ID (per-account, Firebase):** the profile lets a
-  signed-in user save game name + tagline + region, stored as
-  `users/{uid}/linkedAccount/profile` (`auth.js`: `getLinkedAccount` /
-  `saveLinkedAccount` / `removeLinkedAccount`; validation game name
-  3–16, tagline 3–5, one of the 17 platform regions). Never in local
-  storage — it follows the account across devices and survives
-  sign-out. Edit + two-tap Remove included.
-- **Firestore rules (`firestore.rules`, repo root):** new
-  `isValidLinkedAccount` + `match /users/{userId}/linkedAccount/{docId}`
-  block — owner-only (`request.auth.uid == userId`), doc id must be
-  `profile`, exact 6-field set, `createdAt` immutable on update.
-  **DEPLOY NOTE: rules are NOT auto-deployed** — paste the file into
-  the Firebase console (Firestore → Rules) and Publish; until then a
-  profile save returns 403 and the page says so plainly.
-- **Recent matches:** the profile calls the lookup backend's
-  `GET /api/player?gameName&tagLine&region` (same endpoint + response
-  shape as `#/player`, rendered with the same rank/match helpers, first
-  5 matches) with a link into the full lookup page. It checks
-  `/api/player/status` first so a missing backend reads as "backend
-  isn't deployed yet", a backend without a key as "needs a Riot API
-  key" — never as "no player found", and never invented data.
-- **Log out:** a Log out button on the profile signs out of Firebase;
-  the avatar reverts to the signed-out 👤, the profile flips back to
-  its sign-in prompt, and the linked Riot ID stays in Firestore — sign
-  back in and it is still there (that round trip is the proof it is
-  per-account, not per-device).
-- **Verification limits (sandbox):** the signed-out prompt, avatar
-  tap → sign-in attempt, validator cases, and the matches "backend
-  isn't deployed yet" state are all verified on 390×844. The live
-  Google sign-in + save/reload + sign-out/sign-in round trip + live
-  matches CANNOT run in the sandbox (interactive Google OAuth, and the
-  backend has no key / isn't deployed) — they need Jordon on his phone
-  once deployed.
+Jordon: "Remove accounts then so we dont need to pay ICO". The website
+no longer has user accounts of any kind:
 
-## Google sign-in (Firebase)
-
-**DONE 4 Dec 2026.** The project is `gen-lang-client-0508736528` (the long
-`ai-studio-android-tacticia-…` value is the Firestore DATABASE ID — a named
-database, region europe-west1 — not the project ID). Web app "TFT's Helper
-Web" is registered, the Google provider was already Enabled, authorized
-domains `77-216-194-130.nip.io` and `js-tft.co.uk` added, and the real
-config is filled in `firebase-config.js` (with `databaseId` set to the named
-database).
-
-Web equivalent of the app's `GoogleAuthHelper` (Firebase Auth + Google
-provider), against the SAME project as the app, so the same Google account
-works on app and website.
-
-- Sign-in tries `signInWithPopup` first (reliable under modern
-  third-party cookie blocking on custom domains), falling back to
-  `signInWithRedirect` if popups are blocked, via the Firebase JS SDK
-  loaded from Google's CDN only when configured.
-- **Login sticks (fixed 5 Dec 2026):** `auth.js` sets
-  `browserLocalPersistence` explicitly at boot and again before every
-  sign-in (never relies on the SDK default), and the auth button shows a
-  "Restoring session…" state until `onAuthStateChanged` first fires — so
-  it never flashes signed-out while the saved session restores on a slow
-  phone. Combined with the nip.io → js-tft.co.uk redirect above, there is
-  exactly one login origin.
-- Signed-out users keep local-only favourites (like the app's Guest Mode).
-- On sign-in, **comp** favourites merge both ways with Firestore
-  `users/{uid}/favorites` in the exact `FavoriteCompDoc` shape the app's
-  `firestore.rules` allows (owner-only; strict field validation).
-- Champion / item / augment favourites sync via
-  `users/{uid}/favouriteItems/{kind}_{name}`
-  (`{userId, kind, name, createdAt, updatedAt}`, kind one of
-  champs/items/augments), merging both ways on sign-in with local
-  fallback. **RULES CHANGE NEEDED:** the current `firestore.rules` has
-  no `favouriteItems` block, so until the block below is added and
-  published in the Firebase console those favourites stay local-only
-  (the site says so) — comp favourites are unaffected. Owner deletes
-  for `favorites`, `preferences`, `tracked_players` and `linkedAccount`
-  are already allowed by the current rules, so account deletion works
-  for those today.
-
-  ```
-  match /users/{userId}/favouriteItems/{docId} {
-    allow get, list, delete: if isOwner(userId);
-    allow create, update: if isOwner(userId) &&
-      incoming().keys().hasOnly(['userId','kind','name','createdAt','updatedAt']) &&
-      incoming().userId == userId &&
-      incoming().kind in ['champs','items','augments'] &&
-      incoming().name is string && incoming().name.size() >= 1 &&
-      incoming().name.size() <= 120 &&
-      isValidTimestamp(incoming().createdAt) &&
-      isValidTimestamp(incoming().updatedAt);
-  }
-  ```
-- Web-written comp docs use the exact Android `HexUnitPlacement.encode()`
-  format (`"UnitName@row,col@Item1,Item2,Item3"`, carry first, max 10) so
-  web-saved favourites render natively on the app's hex board AND floating
-  overlay; updating a favourite preserves the `pinnedToOverlay` state the
-  app set. Cloud favourites are matched to web comps by exact id, then by
-  source-prefix-stripped key, then by environment + title, so app-saved
-  and web-saved favourites for the same comp merge instead of duplicating.
-  (5 Dec 2026: the local copy had drifted to a simpler sync that wrote a
-  different hex format and skipped the matching — it was replaced with
-  the repo HEAD version plus the login-stick fix above; the diff vs HEAD
-  is only the persistence / restoring-state additions.)
-- If `firebase-config.js` is still a placeholder, the sign-in button shows
-  "Google sign-in isn't set up yet" — never a broken error.
+- **Gone:** the header avatar/sign-in button, `auth.js`,
+  `firebase-config.js`, the `#/profile` page (old links redirect to
+  `#/player`), cloud-synced favourites, the per-account linked Riot
+  ID, account deletion, and the Firestore catalog ping + live
+  listener. `build.sh` neither requires nor stages the account files,
+  so even a stale copy left in a source tree is never served;
+  `publish_catalog_ping.py` only writes `data/catalog_version.json`
+  (open pages poll it every 60s) and makes no network calls;
+  `refresh_comps.sh` no longer retries any push. `check_website.py`
+  fails the build if any account remnant reappears in served files
+  or the build scripts, or if the privacy/terms text stops matching
+  this reality.
+- **Kept, device-only:** favourites (comps/champions/items/augments)
+  in localStorage exactly as before, plus a "Save my Riot ID" card on
+  the player-lookup page (`#/player`) storing game name + tagline +
+  region in localStorage with the same validation as the old form,
+  one-tap lookup, edit and two-tap remove. "Clear data on this
+  device" lives on the favourites page and clears favourites, saved
+  searches, the saved Riot ID, builder boards and finder choices.
+- **Privacy/terms** were rewritten to match: no user accounts, local
+  storage + service-worker cache on the device, contact-form
+  messages stored on the site server, player-lookup Riot IDs sent to
+  the site server/Riot API with short server caching, standard
+  server logs, takedown via the contact form, unofficial disclaimer.
+  The contact form itself stays for now.
+- **Firestore rules are moot for the website** — nothing to publish
+  in any console for the site. The Android app is a separate surface
+  and is not covered by this change.
+- **Deploy note:** `poll.sh` no longer excludes the old config file
+  from its rsync, so a future manual copy of `poll.sh` to the VPS
+  also cleans the stale source copy; until then the old poller keeps
+  it in the source dir but `build.sh` never stages or serves it.
 
 ## Patch 19.2 readiness (6 Dec 2026)
 
@@ -719,9 +638,9 @@ works on app and website.
 
 ## Public URL
 
-The site is public by design: the Caddy routes have no auth, and every
-page + data file loads with no sign-in. Google sign-in is strictly optional,
-only for syncing that person's own favourites. Live at https://js-tft.co.uk
+The site is public by design: the Caddy routes have no auth, every
+page + data file loads with no sign-in, and there are no user
+accounts at all (removed 7 Dec 2026). Live at https://js-tft.co.uk
 (registered 4 Dec 2026, Cloudflare Registrar, $5.30/yr, auto-renew on).
 
 ## Rebuild / update manually

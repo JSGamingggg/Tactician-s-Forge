@@ -9,7 +9,6 @@ import com.example.data.model.TftEnvironment
 import com.example.data.model.TierRank
 import com.example.data.network.TftAcademyCompsScraper
 import com.example.data.network.TftipsPatchScraper
-import com.example.data.repository.FirestoreUserRepository
 import com.example.data.repository.LocalPreferencesStore
 import com.example.data.repository.MetaCatalogData
 import com.example.data.repository.MetaRepository
@@ -135,18 +134,6 @@ class ExampleRobolectricTest {
         // ALL non-tft.ninja armies (including TFTAcademy, TFTactics, and legacy) are strictly stripped
         assertEquals(listOf("tftninja_live_ahri", "custom_my_comp"), reloaded.liveComps.map { it.id })
         assertEquals(listOf("tftninja_pbe_ionic_spark_hitmakers"), reloaded.pbeComps.map { it.id })
-    }
-
-    @Test
-    fun `local preferences store persists guest mode choice`() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val prefsStore = LocalPreferencesStore(context)
-
-        prefsStore.setGuestModeChoice(true)
-        assertTrue(prefsStore.isGuestModeFlow.first())
-
-        prefsStore.setGuestModeChoice(false)
-        assertFalse(prefsStore.isGuestModeFlow.first())
     }
 
     @Test
@@ -287,7 +274,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `main viewmodel loads guest mode offline catalog asynchronously with zero firestore access`() = runBlocking {
+    fun `main viewmodel loads local-only offline catalog asynchronously`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val cacheStore = OfflineMetaCacheStore(context)
         val ninjaLive = sampleTftAcademyComp("tftninja_live_ahri", "Elderwood Ahri", TftEnvironment.LIVE)
@@ -302,10 +289,8 @@ class ExampleRobolectricTest {
         val metaRepo = MetaRepository(cacheStore)
 
         val vm = MainViewModel(
-            currentUserId = null,
             metaRepository = metaRepo,
             localStore = localStore,
-            firestoreRepo = FirestoreUserRepository(context),
             autoSyncOnInit = false
         )
 
@@ -732,10 +717,32 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `google auth helper safely reports unconfigured firebase in robolectric runtime`() {
+    fun `local riot id store saves validates and removes on device only`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val configured = com.example.ui.auth.GoogleAuthHelper.isFirebaseConfigured(context)
-        assertFalse(configured)
+        val store = com.example.data.repository.LocalRiotIdStore(context)
+        store.remove()
+        assertEquals(null, store.linkedAccount.value)
+
+        // Invalid input is rejected with a message and nothing is stored.
+        assertTrue(store.save("ab", "EUW1", "EUW") != null)
+        assertTrue(store.save("Valid Name", "x", "EUW") != null)
+        assertTrue(store.save("Valid Name", "EUW1", "NOWHERE") != null)
+        assertEquals(null, store.linkedAccount.value)
+
+        assertEquals(null, store.save("Valid Name", "EUW1", "euw"))
+        assertEquals("Valid Name#EUW1", store.linkedAccount.value?.riotId)
+        assertEquals("EUW", store.linkedAccount.value?.region)
+
+        // A fresh store instance reads the same on-device value back.
+        val reloaded = com.example.data.repository.LocalRiotIdStore(context)
+        assertEquals("Valid Name#EUW1", reloaded.linkedAccount.value?.riotId)
+
+        store.remove()
+        assertEquals(null, store.linkedAccount.value)
+        assertEquals(
+            null,
+            com.example.data.repository.LocalRiotIdStore(context).linkedAccount.value
+        )
     }
 
     @Test
@@ -3693,10 +3700,8 @@ class ExampleRobolectricTest {
     fun `mainViewModel activeEnvSnapshot switches atomically between LIVE and PBE without state tearing`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val viewModel = MainViewModel(
-            currentUserId = null,
             metaRepository = MetaRepository(context),
             localStore = LocalPreferencesStore(context),
-            firestoreRepo = FirestoreUserRepository(context),
             autoSyncOnInit = false,
             appContext = null
         )
@@ -3797,10 +3802,8 @@ class ExampleRobolectricTest {
             appContext = null
         )
         val viewModel = MainViewModel(
-            currentUserId = null,
             metaRepository = offlineRepo,
             localStore = LocalPreferencesStore(context),
-            firestoreRepo = FirestoreUserRepository(context),
             appContext = null
         )
         assertTrue(viewModel.autoSyncCompsOnInitEnabled)
@@ -3877,19 +3880,18 @@ class ExampleRobolectricTest {
         assertEquals("https://github.com/JSGamingggg/Tactician-s-Forge/releases/tag/v2.0.0", githubTagIntent.dataString)
         assertFalse(com.example.update.AppUpdateCoordinator.isInstalledFromGooglePlay(context))
 
-        // 4. App metadata & privacy / account deletion resources comply with store policies
+        // 4. App metadata & privacy resources: no accounts, local-only data
         val appTitle = context.getString(R.string.app_name)
         assertTrue(appTitle.length <= 30)
         assertFalse(appTitle.uppercase() == appTitle)
         assertTrue(context.getString(R.string.privacy_data_title).isNotBlank())
-        assertTrue(context.getString(R.string.privacy_policy_details).contains("Guest Mode"))
-        assertTrue(context.getString(R.string.delete_account_data).contains("Delete"))
+        assertTrue(context.getString(R.string.privacy_policy_details).contains("No Accounts"))
+        assertTrue(context.getString(R.string.privacy_policy_details).contains("https://js-tft.co.uk/#/privacy"))
         assertTrue(context.getString(R.string.clear_local_data).contains("Clear"))
 
         // 5. Local data clearing removes saved user settings & favorites cleanly
         val prefs = LocalPreferencesStore(context)
         prefs.saveOverlayOpacity(0.50f)
-        prefs.setGuestModeChoice(true)
         prefs.clearAllLocalData()
         assertEquals(LocalPreferencesStore.DEFAULT_OVERLAY_OPACITY, prefs.readOverlayOpacity(), 0.0001f)
     }
@@ -5340,10 +5342,8 @@ class ExampleRobolectricTest {
         val prevWriteTs = com.example.data.repository.MetaCacheUpdates.lastCacheWriteMillis.value
         // Instantiating MainViewModel with default autoSyncOnInit = true must automatically check & replace comps!
         val viewModel = MainViewModel(
-            currentUserId = null,
             metaRepository = repo,
             localStore = LocalPreferencesStore(context),
-            firestoreRepo = FirestoreUserRepository(context),
             autoCheckAppUpdateOnInit = false,
             appContext = null
         )

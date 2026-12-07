@@ -10,7 +10,6 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.AugmentTierEntry
@@ -27,13 +26,12 @@ import com.example.data.model.ThemeMode
 import com.example.data.model.TierRank
 import com.example.data.model.TraitTierEntry
 import com.example.data.model.UserPreferencesDoc
-import com.example.data.repository.FirestoreUserRepository
+import com.example.data.repository.LocalRiotIdStore
 import com.example.data.repository.LinkedRiotAccount
 import com.example.data.repository.LocalPreferencesStore
 import com.example.data.repository.MetaCacheUpdates
 import com.example.data.repository.MetaRepository
 import com.example.data.repository.OfflineMetaBundle
-import com.example.data.repository.SharedCatalogSync
 import com.example.notifications.MetaUpdateNotifier
 import com.example.ui.components.TftAssetIconResolver
 import com.example.notifications.PatchMonitorWorker
@@ -44,11 +42,6 @@ import com.example.data.teamplanner.TftTeamPlannerCodeEncoder
 import com.example.update.AppUpdateCoordinator
 import com.example.update.AppUpdateUiState
 import com.example.update.GitHubReleaseInfo
-import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.messaging.messaging
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
@@ -57,11 +50,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -99,11 +88,14 @@ private val WEB_GUIDE_LINKS = listOf(
     WebGuideLink("All guides", "https://js-tft.co.uk/#/guides")
 )
 
+/**
+ * Local-only since accounts were removed (7 Dec 2026): favourites,
+ * preferences and the saved Riot ID live on this device only. The comp
+ * catalog is public data polled over HTTPS (see SharedCatalogSync).
+ */
 class MainViewModel(
-    private val currentUserId: String?, // null = Guest Mode (local-only, 0 Firestore queries)
     private val metaRepository: MetaRepository,
     private val localStore: LocalPreferencesStore,
-    private val firestoreRepo: FirestoreUserRepository,
     autoSyncOnInit: Boolean = true,
     private val autoCheckAppUpdateOnInit: Boolean = true,
     private val appContext: Context? = null
@@ -114,7 +106,6 @@ class MainViewModel(
 
     private var activeSyncJob: Job? = null
     private var foregroundLiveSyncJob: Job? = null
-    private var sharedCatalogJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var envPersistJob: Job? = null
     private var hasUserExplicitlySelectedEnv = false
@@ -168,137 +159,48 @@ class MainViewModel(
     val appUpdateState: StateFlow<AppUpdateUiState> = AppUpdateCoordinator.uiState
 
     val preferencesState: StateFlow<UserPreferencesDoc> =
-        if (currentUserId.isNullOrBlank()) {
-            localStore.preferencesFlow
-                .onEach { prefs ->
-                    _themeMode.value = ThemeMode.fromRaw(prefs.themeMode)
-                    if (!hasUserExplicitlySelectedEnv) {
-                        val persistedEnv = TftEnvironment.fromRaw(prefs.selectedEnvironment)
-                        if (_selectedEnvironment.value != persistedEnv) {
-                            _selectedEnvironment.value = persistedEnv
-                            refreshActiveEnvSnapshot()
-                        }
+        localStore.preferencesFlow
+            .onEach { prefs ->
+                _themeMode.value = ThemeMode.fromRaw(prefs.themeMode)
+                if (!hasUserExplicitlySelectedEnv) {
+                    val persistedEnv = TftEnvironment.fromRaw(prefs.selectedEnvironment)
+                    if (_selectedEnvironment.value != persistedEnv) {
+                        _selectedEnvironment.value = persistedEnv
+                        refreshActiveEnvSnapshot()
                     }
                 }
-                .stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                    initialValue = UserPreferencesDoc()
-                )
-        } else {
-            combine(
-                localStore.preferencesFlow,
-                firestoreRepo.observePreferences(currentUserId)
-                    .catch { error ->
-                        val firestoreError = generateSequence(error) { it.cause }
-                            .filterIsInstance<FirebaseFirestoreException>()
-                            .firstOrNull()
-                        if (firestoreError == null && error is CancellationException) throw error
-                        Log.w(TAG, "Error observing preferences", firestoreError ?: error)
-                        emit(null)
-                    }
-            ) { local, cloud ->
-                cloud ?: local
             }
-                .onEach { prefs ->
-                    _themeMode.value = ThemeMode.fromRaw(prefs.themeMode)
-                    if (!hasUserExplicitlySelectedEnv) {
-                        val persistedEnv = TftEnvironment.fromRaw(prefs.selectedEnvironment)
-                        if (_selectedEnvironment.value != persistedEnv) {
-                            _selectedEnvironment.value = persistedEnv
-                            refreshActiveEnvSnapshot()
-                        }
-                    }
-                }
-                .stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                    initialValue = UserPreferencesDoc()
-                )
-        }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = UserPreferencesDoc()
+            )
 
     val favoritesState: StateFlow<UiState<List<FavoriteCompDoc>>> =
-        if (currentUserId.isNullOrBlank()) {
-            combine(localStore.localFavoritesFlow, _metaBundle) { list, bundle ->
-                val reconciled = reconcileFavoritesWithBundle(list, bundle)
-                localStore.publishOverlayPinnedComps(reconciled)
-                UiState.Success(reconciled) as UiState<List<FavoriteCompDoc>>
-            }
-                .stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                    initialValue = UiState.Loading
-                )
-        } else {
-            combine(firestoreRepo.observeFavorites(currentUserId), _metaBundle) { list, bundle ->
-                val reconciled = reconcileFavoritesWithBundle(list, bundle)
-                localStore.publishOverlayPinnedComps(reconciled)
-                UiState.Success(reconciled) as UiState<List<FavoriteCompDoc>>
-            }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val rootError = firestoreError ?: error
-                    Log.w(TAG, "Error observing favourites", rootError)
-                    emit(UiState.Error(rootError.message ?: "Failed to load cloud favourites"))
-                }
-                .stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                    initialValue = UiState.Loading
-                )
+        combine(localStore.localFavoritesFlow, _metaBundle) { list, bundle ->
+            val reconciled = reconcileFavoritesWithBundle(list, bundle)
+            localStore.publishOverlayPinnedComps(reconciled)
+            UiState.Success(reconciled) as UiState<List<FavoriteCompDoc>>
         }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = UiState.Loading
+            )
 
-    /**
-     * Linked Riot ID (website profile parity): read from Firebase
-     * linkedAccount, saved/displayed only — no Riot API key in the app.
-     * Null in guest mode or when nothing is linked.
-     */
-    val linkedAccountState: StateFlow<LinkedRiotAccount?> =
-        if (currentUserId.isNullOrBlank()) {
-            MutableStateFlow<LinkedRiotAccount?>(null).asStateFlow()
-        } else {
-            firestoreRepo.observeLinkedAccount(currentUserId)
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    Log.w(TAG, "Error observing linked account", firestoreError ?: error)
-                    emit(null)
-                }
-                .stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                    initialValue = null
-                )
-        }
+    // Saved Riot ID, stored on this device only (LocalRiotIdStore) and
+    // displayed as entered — no Riot API key in the app, never sent out.
+    private val localRiotIdStore = LocalRiotIdStore(appContext)
+    val linkedAccountState: StateFlow<LinkedRiotAccount?> = localRiotIdStore.linkedAccount
 
     fun saveLinkedRiotAccount(gameName: String, tagLine: String, region: String) {
-        if (currentUserId.isNullOrBlank()) {
-            _snackbarMessage.value = "Sign in to link your Riot ID."
-            return
-        }
-        viewModelScope.launch {
-            firestoreRepo.saveLinkedAccount(gameName, tagLine, region)
-                .onSuccess { _snackbarMessage.value = "Riot ID linked." }
-                .onFailure {
-                    _snackbarMessage.value = it.localizedMessage ?: "Could not link Riot ID."
-                }
-        }
+        val error = localRiotIdStore.save(gameName, tagLine, region)
+        _snackbarMessage.value = error ?: "Riot ID saved on this device."
     }
 
     fun removeLinkedRiotAccount() {
-        if (currentUserId.isNullOrBlank()) return
-        viewModelScope.launch {
-            firestoreRepo.removeLinkedAccount()
-                .onSuccess { _snackbarMessage.value = "Linked Riot ID removed." }
-                .onFailure {
-                    _snackbarMessage.value = it.localizedMessage ?: "Could not remove linked Riot ID."
-                }
-        }
+        localRiotIdStore.remove()
+        _snackbarMessage.value = "Saved Riot ID removed from this device."
     }
 
     /** Web guides and tools on js-tft.co.uk, linked out from the app. */
@@ -441,7 +343,6 @@ class MainViewModel(
             }
         }
         observeBackgroundCacheUpdates()
-        startSharedCatalogListener()
         viewModelScope.launch {
             val loaded = metaRepository.loadOfflineBundleAsync()
             if (_metaBundle.value === initialBundle && loaded != initialBundle) {
@@ -461,9 +362,6 @@ class MainViewModel(
         }
         if (autoCheckAppUpdateOnInit && appContext != null) {
             checkForAppUpdate(userInitiated = false, dispatchOsNotification = false)
-        }
-        if (!currentUserId.isNullOrBlank()) {
-            migrateLocalFavoritesToCloudIfPresent()
         }
     }
 
@@ -492,7 +390,6 @@ class MainViewModel(
                 }
             }
             startForegroundLiveAutoSyncLoop()
-            startSharedCatalogListener()
             registerConnectivityRecoveryCallback()
         }
     }
@@ -500,8 +397,6 @@ class MainViewModel(
     fun onAppPaused() {
         foregroundLiveSyncJob?.cancel()
         foregroundLiveSyncJob = null
-        sharedCatalogJob?.cancel()
-        sharedCatalogJob = null
         unregisterConnectivityRecoveryCallback()
     }
 
@@ -567,6 +462,18 @@ class MainViewModel(
         }
     }
 
+    /**
+     * Catalog updates are polled, not pushed: every refresh asks
+     * MetaRepository, which first checks the public
+     * https://js-tft.co.uk/data/catalog_version.json via
+     * SharedCatalogSync.fetchIfNewer and downloads the SHA-256-verified
+     * shared comps file only when a newer version exists. Refreshes run
+     * on launch, on resume after 90s, on stale tab switches, every
+     * 2 minutes while the app is open (this loop), and from the
+     * 15-minute PatchMonitorWorker in the background. Offline or with
+     * nothing newer, the bundled/cached catalog and the app's own
+     * merger flow are used exactly as before.
+     */
     private fun startForegroundLiveAutoSyncLoop() {
         if (foregroundLiveSyncJob?.isActive == true) return
         foregroundLiveSyncJob = viewModelScope.launch {
@@ -597,38 +504,6 @@ class MainViewModel(
                     }
                 }
             }
-        }
-    }
-
-    /**
-     * Shared-catalog live listener (5 Dec 2026): when the website pipeline
-     * publishes a new comps/catalog version to Firestore
-     * sharedCatalog/set19, refresh immediately instead of waiting for the
-     * 2-minute foreground loop or the 15-minute PatchMonitorWorker. The
-     * refresh itself downloads the shared file (same file the website
-     * serves) via MetaRepository, so the app and the website always show
-     * the same comps. If the listener errors or the document is absent
-     * (rules not yet published), the Flow completes and the 2-minute loop
-     * + worker stay as the fallback; the listener restarts on resume.
-     * No sign-in needed — the document is public-read.
-     */
-    private fun startSharedCatalogListener() {
-        val ctx = appContext ?: return
-        if (!autoSyncCompsOnInitEnabled) return
-        if (sharedCatalogJob?.isActive == true) return
-        sharedCatalogJob = viewModelScope.launch {
-            firestoreRepo.observeSharedCatalogVersion()
-                .distinctUntilChanged()
-                .collect { version ->
-                    if (version != null && SharedCatalogSync.isNewerVersion(ctx, version)) {
-                        refreshPatchVersions(
-                            notifyIfUpdated = true,
-                            onlyNotifyOnChanges = true,
-                            triggerPushAlerts = false,
-                            forceReplaceComps = true
-                        )
-                    }
-                }
         }
     }
 
@@ -669,10 +544,7 @@ class MainViewModel(
                 if (ctx != null) {
                     viewModelScope.launch {
                         AppUpdateCoordinator.refreshSettingsSnapshot(ctx)
-                        syncNotificationTopicsAndMonitoring(
-                            prefs = preferencesState.value,
-                            appUpdateAlertsEnabled = AppUpdateCoordinator.uiState.value.appUpdateAlertsEnabled
-                        )
+                        scheduleBackgroundMonitoring()
                     }
                     if (autoCheckAppUpdateOnInit) {
                         checkForAppUpdate(userInitiated = false, dispatchOsNotification = false)
@@ -697,19 +569,6 @@ class MainViewModel(
                 lastSeenLivePatch = latestLive.takeIf { it.isNotBlank() },
                 lastSeenPbePatch = latestPbe.takeIf { it.isNotBlank() }
             )
-            if (!currentUserId.isNullOrBlank()) {
-                val p = preferencesState.value
-                firestoreRepo.upsertPreferences(
-                    themeMode = ThemeMode.fromRaw(p.themeMode),
-                    selectedEnvironment = TftEnvironment.fromRaw(p.selectedEnvironment),
-                    patchAlertsEnabled = p.patchAlertsEnabled,
-                    pbeAlertsEnabled = p.pbeAlertsEnabled,
-                    balanceAlertsEnabled = p.balanceAlertsEnabled,
-                    trendingAlertsEnabled = p.trendingAlertsEnabled,
-                    lastSeenLivePatch = latestLive.ifBlank { p.lastSeenLivePatch },
-                    lastSeenPbePatch = latestPbe.ifBlank { p.lastSeenPbePatch }
-                )
-            }
         }
     }
 
@@ -743,35 +602,15 @@ class MainViewModel(
         }
     }
 
-    private fun syncNotificationTopicsAndMonitoring(
-        prefs: UserPreferencesDoc,
-        appUpdateAlertsEnabled: Boolean? = null
-    ) {
+    /**
+     * Notifications are generated locally by PatchMonitorWorker polling
+     * for new patches/comps; there is no push service and no device
+     * token leaves the phone.
+     */
+    private fun scheduleBackgroundMonitoring() {
         val ctx = appContext ?: return
         runCatching {
             PatchMonitorWorker.schedulePeriodicAndChainedBackgroundChecks(ctx)
-        }
-        runCatching {
-            if (FirebaseApp.getApps(ctx).isNotEmpty()) {
-                val messaging = Firebase.messaging
-                if (prefs.patchAlertsEnabled || prefs.pbeAlertsEnabled || prefs.balanceAlertsEnabled) {
-                    messaging.subscribeToTopic("tft_patches")
-                } else {
-                    messaging.unsubscribeFromTopic("tft_patches")
-                }
-                if (prefs.trendingAlertsEnabled) {
-                    messaging.subscribeToTopic("tft_trending_comps")
-                } else {
-                    messaging.unsubscribeFromTopic("tft_trending_comps")
-                }
-                if (appUpdateAlertsEnabled != null) {
-                    if (appUpdateAlertsEnabled) {
-                        messaging.subscribeToTopic("tft_app_updates")
-                    } else {
-                        messaging.unsubscribeFromTopic("tft_app_updates")
-                    }
-                }
-            }
         }
     }
 
@@ -815,10 +654,7 @@ class MainViewModel(
         val ctx = appContext ?: return
         viewModelScope.launch {
             AppUpdateCoordinator.setAppUpdateAlertsEnabled(ctx, enabled)
-            syncNotificationTopicsAndMonitoring(
-                prefs = preferencesState.value,
-                appUpdateAlertsEnabled = enabled
-            )
+            scheduleBackgroundMonitoring()
         }
     }
 
@@ -885,23 +721,9 @@ class MainViewModel(
     fun clearLocalAppData() {
         viewModelScope.launch {
             localStore.clearAllLocalData()
+            localRiotIdStore.remove()
             _themeMode.value = ThemeMode.DARK
-            _snackbarMessage.value = "Cleared local preferences, favourites and overlay settings."
-        }
-    }
-
-    fun deleteCloudAccountAndData(onDeleted: () -> Unit) {
-        viewModelScope.launch {
-            val result = firestoreRepo.deleteAllUserDataAndAccount()
-            if (result.isSuccess) {
-                localStore.clearAllLocalData()
-                _themeMode.value = ThemeMode.DARK
-                _snackbarMessage.value = "Account, cloud favourites and linked Riot ID permanently deleted."
-                onDeleted()
-            } else {
-                _snackbarMessage.value = result.exceptionOrNull()?.localizedMessage
-                    ?: "Could not delete account. Please sign in again and retry."
-            }
+            _snackbarMessage.value = "Cleared local preferences, favourites, saved Riot ID and overlay settings."
         }
     }
 
@@ -933,19 +755,6 @@ class MainViewModel(
                         _isOfflineFallback.value = false
                         refreshActiveEnvSnapshot()
                     }
-                }
-            }
-        }
-    }
-
-    private fun migrateLocalFavoritesToCloudIfPresent() {
-        viewModelScope.launch {
-            val localFavs = runCatching { localStore.localFavoritesFlow.first() }.getOrNull().orEmpty()
-            if (localFavs.isEmpty()) return@launch
-            localFavs.forEach { doc ->
-                val result = firestoreRepo.saveFavoriteComp(doc.toMetaComp(), doc.pinnedToOverlay)
-                if (result.isSuccess) {
-                    localStore.removeLocalFavorite(doc.compId)
                 }
             }
         }
@@ -1053,19 +862,6 @@ class MainViewModel(
                 )
             }
             localStore.updatePreferences(environment = env)
-            if (!currentUserId.isNullOrBlank()) {
-                val p = preferencesState.value
-                firestoreRepo.upsertPreferences(
-                    themeMode = ThemeMode.fromRaw(p.themeMode),
-                    selectedEnvironment = env,
-                    patchAlertsEnabled = p.patchAlertsEnabled,
-                    pbeAlertsEnabled = p.pbeAlertsEnabled,
-                    balanceAlertsEnabled = p.balanceAlertsEnabled,
-                    trendingAlertsEnabled = p.trendingAlertsEnabled,
-                    lastSeenLivePatch = p.lastSeenLivePatch,
-                    lastSeenPbePatch = p.lastSeenPbePatch
-                )
-            }
         }
     }
 
@@ -1073,19 +869,6 @@ class MainViewModel(
         _themeMode.value = mode
         viewModelScope.launch {
             localStore.updatePreferences(themeMode = mode)
-            if (!currentUserId.isNullOrBlank()) {
-                val p = preferencesState.value
-                firestoreRepo.upsertPreferences(
-                    themeMode = mode,
-                    selectedEnvironment = TftEnvironment.fromRaw(p.selectedEnvironment),
-                    patchAlertsEnabled = p.patchAlertsEnabled,
-                    pbeAlertsEnabled = p.pbeAlertsEnabled,
-                    balanceAlertsEnabled = p.balanceAlertsEnabled,
-                    trendingAlertsEnabled = p.trendingAlertsEnabled,
-                    lastSeenLivePatch = p.lastSeenLivePatch,
-                    lastSeenPbePatch = p.lastSeenPbePatch
-                )
-            }
         }
     }
 
@@ -1102,29 +885,7 @@ class MainViewModel(
                 balanceAlertsEnabled = balanceAlertsEnabled,
                 trendingAlertsEnabled = trendingAlertsEnabled
             )
-            val updatedPrefs = preferencesState.value.copy(
-                patchAlertsEnabled = patchAlertsEnabled ?: preferencesState.value.patchAlertsEnabled,
-                pbeAlertsEnabled = pbeAlertsEnabled ?: preferencesState.value.pbeAlertsEnabled,
-                balanceAlertsEnabled = balanceAlertsEnabled ?: preferencesState.value.balanceAlertsEnabled,
-                trendingAlertsEnabled = trendingAlertsEnabled ?: preferencesState.value.trendingAlertsEnabled
-            )
-            syncNotificationTopicsAndMonitoring(updatedPrefs)
-            if (!currentUserId.isNullOrBlank()) {
-                val p = updatedPrefs
-                val result = firestoreRepo.upsertPreferences(
-                    themeMode = ThemeMode.fromRaw(p.themeMode),
-                    selectedEnvironment = TftEnvironment.fromRaw(p.selectedEnvironment),
-                    patchAlertsEnabled = p.patchAlertsEnabled,
-                    pbeAlertsEnabled = p.pbeAlertsEnabled,
-                    balanceAlertsEnabled = p.balanceAlertsEnabled,
-                    trendingAlertsEnabled = p.trendingAlertsEnabled,
-                    lastSeenLivePatch = p.lastSeenLivePatch,
-                    lastSeenPbePatch = p.lastSeenPbePatch
-                )
-                if (result.isFailure) {
-                    _snackbarMessage.value = "Saved locally; cloud sync error: ${result.exceptionOrNull()?.localizedMessage}"
-                }
-            }
+            scheduleBackgroundMonitoring()
         }
     }
 
@@ -1133,57 +894,34 @@ class MainViewModel(
         val isAlreadyFav = currentFavs.any { it.compId == comp.id || it.id == comp.id }
 
         viewModelScope.launch {
-            if (currentUserId.isNullOrBlank()) {
-                if (isAlreadyFav) {
-                    localStore.removeLocalFavorite(comp.id)
-                    _snackbarMessage.value = "Removed '${comp.title}' from favourites"
-                } else {
-                    localStore.saveLocalFavorite(
-                        FavoriteCompDoc(
-                            id = comp.id,
-                            userId = "local",
-                            compId = comp.id,
-                            environment = comp.environment.name,
-                            title = comp.title,
-                            tier = comp.tier.name,
-                            playstyle = comp.playstyle,
-                            carryName = comp.carryName,
-                            coreUnits = comp.coreUnits,
-                            hexPositions = comp.hexPlacements.map { it.encode() },
-                            pinnedToOverlay = true,
-                            notes = comp.notes.takeIf { it.isNotBlank() }
-                        )
-                    )
-                    _snackbarMessage.value = "Saved '${comp.title}' & pinned to Live Overlay"
-                }
+            if (isAlreadyFav) {
+                localStore.removeLocalFavorite(comp.id)
+                _snackbarMessage.value = "Removed '${comp.title}' from favourites"
             } else {
-                val result = if (isAlreadyFav) {
-                    firestoreRepo.removeFavorite(comp.id)
-                } else {
-                    firestoreRepo.saveFavoriteComp(comp, pinnedToOverlay = true)
-                }
-                result.onSuccess {
-                    _snackbarMessage.value = if (isAlreadyFav) {
-                        "Removed '${comp.title}' from cloud favourites"
-                    } else {
-                        "Synced '${comp.title}' & pinned to Live Overlay"
-                    }
-                }.onFailure { err ->
-                    _snackbarMessage.value = err.localizedMessage ?: "Failed to update favourites"
-                }
+                localStore.saveLocalFavorite(
+                    FavoriteCompDoc(
+                        id = comp.id,
+                        userId = "local",
+                        compId = comp.id,
+                        environment = comp.environment.name,
+                        title = comp.title,
+                        tier = comp.tier.name,
+                        playstyle = comp.playstyle,
+                        carryName = comp.carryName,
+                        coreUnits = comp.coreUnits,
+                        hexPositions = comp.hexPlacements.map { it.encode() },
+                        pinnedToOverlay = true,
+                        notes = comp.notes.takeIf { it.isNotBlank() }
+                    )
+                )
+                _snackbarMessage.value = "Saved '${comp.title}' & pinned to Live Overlay"
             }
         }
     }
 
     fun toggleOverlayPin(compId: String, pinned: Boolean) {
         viewModelScope.launch {
-            if (currentUserId.isNullOrBlank()) {
-                localStore.setLocalFavoritePinned(compId, pinned)
-            } else {
-                firestoreRepo.toggleOverlayPin(compId, pinned).onFailure { err ->
-                    _snackbarMessage.value = err.localizedMessage ?: "Failed to update overlay pin"
-                }
-            }
+            localStore.setLocalFavoritePinned(compId, pinned)
         }
     }
 
@@ -1272,29 +1010,23 @@ class MainViewModel(
             } else {
                 customComp
             }
-            if (currentUserId.isNullOrBlank()) {
-                localStore.saveLocalFavorite(
-                    FavoriteCompDoc(
-                        id = enrichedCustomComp.id,
-                        userId = "local",
-                        compId = enrichedCustomComp.id,
-                        environment = enrichedCustomComp.environment.name,
-                        title = enrichedCustomComp.title,
-                        tier = enrichedCustomComp.tier.name,
-                        playstyle = enrichedCustomComp.playstyle,
-                        carryName = enrichedCustomComp.carryName,
-                        coreUnits = enrichedCustomComp.coreUnits,
-                        hexPositions = enrichedCustomComp.hexPlacements.map { it.encode() },
-                        pinnedToOverlay = true,
-                        notes = enrichedCustomComp.notes.takeIf { it.isNotBlank() }
-                    )
+            localStore.saveLocalFavorite(
+                FavoriteCompDoc(
+                    id = enrichedCustomComp.id,
+                    userId = "local",
+                    compId = enrichedCustomComp.id,
+                    environment = enrichedCustomComp.environment.name,
+                    title = enrichedCustomComp.title,
+                    tier = enrichedCustomComp.tier.name,
+                    playstyle = enrichedCustomComp.playstyle,
+                    carryName = enrichedCustomComp.carryName,
+                    coreUnits = enrichedCustomComp.coreUnits,
+                    hexPositions = enrichedCustomComp.hexPlacements.map { it.encode() },
+                    pinnedToOverlay = true,
+                    notes = enrichedCustomComp.notes.takeIf { it.isNotBlank() }
                 )
-                _snackbarMessage.value = "Created & pinned '${enrichedCustomComp.title}'"
-            } else {
-                firestoreRepo.saveFavoriteComp(enrichedCustomComp, pinnedToOverlay = true)
-                    .onSuccess { _snackbarMessage.value = "Synced & pinned '${enrichedCustomComp.title}'" }
-                    .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to save composition" }
-            }
+            )
+            _snackbarMessage.value = "Created & pinned '${enrichedCustomComp.title}'"
         }
     }
 
@@ -1355,7 +1087,6 @@ class MainViewModel(
     }
 
     private companion object {
-        const val TAG = "MainViewModel"
         const val STOP_TIMEOUT_MILLIS = 5000L
         const val TAB_SWITCH_STALE_INTERVAL_MS = 60_000L
         const val CONNECTIVITY_RECOVERY_MIN_INTERVAL_MS = 60_000L

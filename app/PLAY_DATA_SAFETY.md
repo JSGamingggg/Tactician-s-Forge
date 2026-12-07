@@ -1,70 +1,73 @@
 # Play Data Safety declaration — Tactician's Forge (Android)
 
-Prepared 7 Dec 2026 from a code audit of the app at repo HEAD `218324b`.
-**Nothing has been submitted.** This is the list to enter in Play Console
-(App content → Data safety) when/if the app is submitted, after re-checking
-each item against the exact build being uploaded.
+Updated 7 Dec 2026: **accounts removed.** The app has no sign-in, no
+account system and no Firebase (no Auth, no Firestore, no Cloud
+Messaging). Favourites, preferences, overlay settings and the saved
+Riot ID are stored only on the device. **Nothing has been submitted**
+and no Play submission is planned as part of this change; this is the
+list to enter in Play Console (App content → Data safety) if/when the
+app is ever submitted, after re-checking each item against the exact
+build being uploaded — including that the build files (not in this
+mirror) really have the Firebase/Credential Manager dependencies and
+`google-services.json` removed.
 
 App: `com.aistudio.tftforge.kxmzpq`, display name "Tactician's Forge".
-Sign-in is optional: the app is fully usable in Guest Mode with no account
-and no Firestore access. There are no ads and no analytics/crash SDKs in
-`app/build.gradle.kts` (Firebase Auth, Firestore and Messaging only, plus
-Credential Manager / Google ID for sign-in).
+Privacy policy: https://js-tft.co.uk/#/privacy
+There are no ads and no analytics/crash SDKs. Because there is no
+account creation, Play's web account-deletion URL requirement does not
+apply; there is no account to delete. Local data can be cleared in-app
+("Clear Local Data") or by uninstalling.
 
-## Data collected (declare: Yes, data is collected)
+## Data collected (declare: No, no data is collected)
 
-All of the following is **optional** (only if the user signs in with Google
-or enables notifications), **encrypted in transit** (HTTPS/TLS), and used
-for **App functionality** and **Account management** only. None of it is
-used for advertising, marketing, or tracking, and none is sold.
+No personal data is collected by, or transmitted to, the developer.
+Everything the user saves — favourite/pinned compositions, alert and
+display preferences, overlay settings, cached meta snapshots, and the
+optional saved Riot ID (game name + tag line + region, display only) —
+stays in the app's private on-device storage and is never sent out.
 
-| Play category | Data type | What / where it comes from |
-|---|---|---|
-| Personal info | Name | Google account display name, shown in-app after Google sign-in (Firebase Auth profile). |
-| Personal info | Email address | Google account email, shown in-app after Google sign-in (Firebase Auth profile). |
-| Personal info | User IDs | Firebase Auth UID (keys all cloud data under `users/{uid}/…` in Firestore). Also the user-entered linked Riot ID (game name + tag line + region) stored at `users/{uid}/linkedAccount/profile` if the user chooses to link it. |
-| App activity | Other user-generated content / app interactions | Favourite/pinned compositions (`users/{uid}/favorites`), alert and display preferences (`users/{uid}/preferences/settings`), synced via Cloud Firestore. |
-| Device or other IDs | Device or other IDs | Firebase Cloud Messaging registration token / topic subscriptions (`tft_patches`, `tft_trending_comps`, `tft_app_updates`) used to deliver opt-in patch/comp/update notifications. |
+Content downloads (public data only, no user data sent):
 
-Notes for the form:
-
-- **Shared with third parties?** Answer **No**, on the basis that Google
-  Firebase (Auth, Firestore, FCM) acts as a service provider processing
-  data on the developer's behalf, which Play does not count as "sharing".
-  Re-confirm against Play's current service-provider wording at submission.
-- **Content fetches:** the app downloads public game/catalog data over
-  HTTPS from js-tft.co.uk, ddragon.leagueoflegends.com,
-  raw.communitydragon.org, metatft.com, tftacademy.com, sunderarmor.com
-  and github.com (update checks). As with any HTTPS request, the device IP
-  address is visible to those servers; no user account data is sent to them.
-- A `tracked_players` Firestore collection is included in the in-app
-  account-deletion sweep, but no Android code was found writing to it
-  (it may be website-only). Verify before submission; if the app ever
-  writes tracked-player data, add it under Personal info → User IDs /
-  App activity as applicable.
+- The comp catalog is polled over HTTPS from js-tft.co.uk
+  (`data/catalog_version.json`, then the SHA-256-verified
+  `data/set19_comps.json` only when a newer version exists), with the
+  bundled/offline cache and the app's own merger as fallback. There is
+  no push/listener signal.
+- Public game/catalog data is also fetched over HTTPS from
+  ddragon.leagueoflegends.com, raw.communitydragon.org, metatft.com,
+  tftacademy.com, sunderarmor.com and github.com (update checks).
+  As with any HTTPS request, the device IP address is visible to those
+  servers; no user account data exists to send to them.
+- Notifications are generated locally on the device by background
+  polling (`PatchMonitorWorker`); there is no push service and no
+  device token.
+- The direct/GitHub build's updater optionally accepts a user-entered
+  GitHub token for update checks, sent only to github.com; it is not
+  an app account. Re-check how to declare this if a Play build ever
+  ships the updater (it should not — see below).
 
 ## Data NOT collected (declare: No for each)
 
-Location (precise or approximate), financial info, health and fitness,
-messages, photos/videos, audio, files and documents, calendar, contacts,
-web browsing history, search history, installed apps, advertising ID.
-The manifest requests no location, contacts, camera, microphone or storage
-permissions, and no ads/analytics SDK is bundled.
+Name, email address, user IDs, location (precise or approximate),
+financial info, health and fitness, messages, photos/videos, audio,
+files and documents, calendar, contacts, app activity, web browsing
+history, search history, installed apps, advertising ID, device or
+other IDs. The manifest requests no location, contacts, camera,
+microphone or storage permissions, and no ads/analytics SDK is bundled.
 
 ## Security practices (declare)
 
-- Data is encrypted in transit: **Yes** (HTTPS/TLS for Firebase and all
-  content/update endpoints).
-- Users can request data deletion: **Yes** — in-app "Delete Account &
-  Cloud Data" deletes every `users/{uid}` collection (favorites,
-  tracked_players, preferences, linkedAccount) and then the Firebase Auth
-  account itself; local data can be cleared separately in-app.
-- Account creation is optional (Guest Mode). Because account creation is
-  offered, Play also requires a **web account-deletion URL** and a
-  **privacy policy URL** in the store listing — both still need to be
-  provided at submission time (not done here).
+- Data is encrypted in transit: **Yes** (HTTPS/TLS for all
+  content/update endpoints). No user data is transmitted at all.
+- Users can request data deletion: not applicable — no data is
+  collected and there is no account. On-device data can be cleared
+  in-app ("Clear Local Data") or by uninstalling.
+- Account creation: **none** — the app is fully usable with no
+  sign-in of any kind.
 
 ## Permissions declarations that will be needed alongside
+
+Unchanged by the accounts removal:
 
 - `SYSTEM_ALERT_WINDOW` (display over other apps): core, user-activated
   live-match floating overlay (`OverlayService`,
@@ -83,11 +86,14 @@ permissions, and no ads/analytics SDK is bundled.
 
 ## Verify before submitting (checklist)
 
-1. Merged manifest of the exact AAB: confirm no `AD_ID` or other
-   SDK-merged permissions/data types have appeared.
-2. Confirm the Play build really has `REQUEST_INSTALL_PACKAGES` removed
+1. Merged manifest of the exact AAB: confirm no Firebase components
+   (no `com.google.firebase.MESSAGING_EVENT` service), no `AD_ID` or
+   other SDK-merged permissions/data types have appeared.
+2. Confirm `app/build.gradle.kts` / version catalog have no Firebase,
+   Credential Manager or Google ID dependencies left, the
+   google-services Gradle plugin is removed, and `google-services.json`
+   is deleted from the repo.
+3. Confirm the Play build really has `REQUEST_INSTALL_PACKAGES` removed
    and the APK self-update path disabled.
-3. Privacy policy URL + web account-deletion URL live and matching this
-   declaration.
-4. Re-check Firebase SDK data-collection disclosures (Auth/Firestore/FCM)
-   against this list; SDK updates can change what must be declared.
+4. Privacy policy URL (https://js-tft.co.uk/#/privacy) live and matching
+   this declaration (no accounts, local-only data).

@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
@@ -75,13 +74,11 @@ import com.example.data.model.UserPreferencesDoc
 import com.example.notifications.PatchMonitorWorker
 import com.example.notifications.TftNotificationHelper
 import com.example.overlay.OverlayController
-import com.example.ui.auth.CloudSyncStatusCard
 import com.example.ui.components.AppUpdateSettingsCard
 import com.example.ui.components.HextechPanelCard
 import com.example.ui.components.MadeByAttributionBadge
 import com.example.update.AppUpdateUiState
 import com.example.update.GitHubReleaseInfo
-import com.google.firebase.auth.FirebaseUser
 
 @Composable
 fun AboutScreen(
@@ -90,7 +87,6 @@ fun AboutScreen(
     preferences: UserPreferencesDoc,
     themeMode: ThemeMode,
     isOverlayRunning: Boolean,
-    currentUser: FirebaseUser?,
     appUpdateState: AppUpdateUiState,
     onCheckAppUpdate: () -> Unit,
     onSaveGithubRepo: (String) -> Unit,
@@ -105,11 +101,7 @@ fun AboutScreen(
     onSetThemeMode: (ThemeMode) -> Unit,
     onToggleOverlay: () -> Unit,
     onShowMessage: (String) -> Unit,
-    onAuthSuccess: () -> Unit,
-    onAuthError: (String) -> Unit,
-    onSignedOut: () -> Unit,
     onClearLocalData: () -> Unit = {},
-    onDeleteAccountData: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -119,7 +111,6 @@ fun AboutScreen(
     var deniedPromptOnce by rememberSaveable { mutableStateOf(false) }
     var showPrivacyDialog by rememberSaveable { mutableStateOf(false) }
     var showClearLocalDialog by rememberSaveable { mutableStateOf(false) }
-    var showDeleteAccountDialog by rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -528,7 +519,7 @@ fun AboutScreen(
                 }
             }
 
-            // Live Match Overlay + Appearance / Cloud Sync
+            // Live Match Overlay + Appearance
             if (isWideLandscape) {
                 item {
                     Row(
@@ -542,29 +533,15 @@ fun AboutScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             themeCard()
-                            CloudSyncStatusCard(
-                                currentUser = currentUser,
-                                onAuthSuccess = onAuthSuccess,
-                                onAuthError = onAuthError,
-                                onSignedOut = onSignedOut
-                            )
                         }
                     }
                 }
             } else {
                 item { overlayCard(Modifier.fillMaxWidth()) }
                 item { themeCard() }
-                item {
-                    CloudSyncStatusCard(
-                        currentUser = currentUser,
-                        onAuthSuccess = onAuthSuccess,
-                        onAuthError = onAuthError,
-                        onSignedOut = onSignedOut
-                    )
-                }
             }
 
-            // Privacy & Account Data Controls (Google Play & App Store Data Safety / Account Deletion)
+            // Privacy & local data controls (no accounts; data stays on this device)
             item {
                 HextechPanelCard(
                     modifier = Modifier.testTag("privacy_data_card")
@@ -606,6 +583,23 @@ fun AboutScreen(
                             Text(stringResource(R.string.view_privacy_policy), fontWeight = FontWeight.Bold)
                         }
                         OutlinedButton(
+                            onClick = {
+                                val intent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://js-tft.co.uk/#/privacy")
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching { context.startActivity(intent) }
+                                    .onFailure { onShowMessage("Unable to open privacy policy in browser.") }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("open_privacy_policy_url_button")
+                        ) {
+                            Text("Privacy policy online", fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
                             onClick = { showClearLocalDialog = true },
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
@@ -614,26 +608,6 @@ fun AboutScreen(
                                 .testTag("clear_local_data_button")
                         ) {
                             Text(stringResource(R.string.clear_local_data), fontWeight = FontWeight.SemiBold)
-                        }
-                        if (currentUser != null) {
-                            OutlinedButton(
-                                onClick = { showDeleteAccountDialog = true },
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.error
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("delete_account_data_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteForever,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.delete_account_data))
-                            }
                         }
                     }
                 }
@@ -736,7 +710,7 @@ fun AboutScreen(
             title = { Text("Clear Local Data?") },
             text = {
                 Text(
-                    text = "This resets local theme, overlay opacity, and guest favorites stored on this device. Cloud-synced favorites are unaffected.",
+                    text = "This resets theme, overlay opacity, favourites, preferences and your saved Riot ID stored on this device. There is no account and nothing is stored anywhere else.",
                     style = MaterialTheme.typography.bodySmall
                 )
             },
@@ -758,44 +732,6 @@ fun AboutScreen(
         )
     }
 
-    if (showDeleteAccountDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteAccountDialog = false },
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.DeleteForever,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error
-                )
-            },
-            title = { Text("Delete Account & Cloud Data?") },
-            text = {
-                Text(
-                    text = "This permanently deletes your Firebase account, all cloud-synced favorite compositions, and saved cloud preferences. This action cannot be undone.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showDeleteAccountDialog = false
-                        onDeleteAccountData()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    )
-                ) {
-                    Text("Delete Permanently")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteAccountDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
 }
 
 @Composable

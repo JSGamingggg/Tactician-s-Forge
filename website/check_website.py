@@ -4,11 +4,13 @@
 Usage: python3 check_website.py [site-dir]   (default: this script's dir)
 Works on the source tree and on a staged build directory. Fails (exit 1)
 on: visible/served source or feed names, any email address or assembled
-email parts in served JS/HTML, placeholder comp stats presented as real,
-unlock-count claims that disagree with the data, a hand-bumped service
-worker version, missing SEO files/meta, US "favorite" spelling in served
-UI code (the Firestore "favorites" collection name and FavoriteCompDoc
-shape are kept for app compatibility and are allowlisted), and catalog
+email parts in served JS/HTML, any account/sign-in remnants in served
+files (accounts were removed 7 Dec 2026 — no auth script, no external
+account service, favourites and the saved Riot ID are device-only),
+privacy/terms text that does not match that no-accounts reality,
+placeholder comp stats presented as real, unlock-count claims that
+disagree with the data, a hand-bumped service worker version, missing
+SEO files/meta, US "favorite" spelling in served UI code, and catalog
 version hashes that do not match the data files.
 """
 import hashlib
@@ -67,7 +69,7 @@ def main(argv):
             return None
 
     served = {rel: read(rel) for rel in
-              ("index.html", "app.js", "auth.js", "sw.js", "style.css",
+              ("index.html", "app.js", "sw.js", "style.css",
                "robots.txt", "sitemap.xml")}
     data = {rel: load_json("data/" + rel) for rel in
             ("set19_comps.json", "set19_guides.json", "patch_notes.json",
@@ -97,12 +99,51 @@ def main(argv):
             errors.append("email address in data/%s" % rel)
 
     # --- en-GB: no US "favorite" in served UI code ----------------------
-    for rel in ("index.html", "app.js", "auth.js"):
-        txt = served[rel]
-        txt = txt.replace('"favorites"', '""').replace("FavoriteCompDoc", "")
-        txt = txt.replace("users/{uid}/favorites", "")
-        if re.search(r"favorit", txt, re.I):
+    for rel in ("index.html", "app.js"):
+        if re.search(r"favorit", served[rel], re.I):
             errors.append("US spelling 'favorite' in %s (use favourites)" % rel)
+
+    # --- no accounts (removed 7 Dec 2026) --------------------------------
+    # No sign-in UI, no account script/config in the served tree, and no
+    # external account service named or loaded by served code. The build
+    # scripts must not stage, require or push to one either.
+    ACCOUNT_FORBIDDEN = ("firebase", "firestore", "tfhauth", "authbtn",
+                         "auth.js", "firebase-config", "sign in", "sign-in",
+                         "sign out", "sign-out", "google account",
+                         "delete my account", "synccard", "renderprofile",
+                         "sharedcatalog")
+    for rel, txt in served.items():
+        low = txt.lower()
+        for bad in ACCOUNT_FORBIDDEN:
+            if bad in low:
+                errors.append("account remnant %r in served file %s" % (bad, rel))
+    for rel in ("auth.js", "firebase-config.js"):
+        if os.path.isfile(os.path.join(site, rel)):
+            errors.append("account file still present in checked tree: %s" % rel)
+    for rel in ("build.sh", "refresh_comps.sh", "poll.sh",
+                "publish_catalog_ping.py"):
+        p = os.path.join(site, rel)
+        if not os.path.isfile(p):
+            continue
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            low = fh.read().lower()
+        for bad in ("firebase", "firestore", "auth.js", "sharedcatalog"):
+            if bad in low:
+                errors.append("account remnant %r in %s" % (bad, rel))
+        if rel in ("build.sh", "refresh_comps.sh") and "--push-only" in low:
+            errors.append("%s still runs the removed external push" % rel)
+
+    # --- privacy/terms accuracy (no-accounts reality) --------------------
+    app_js = served["app.js"]
+    for needle in ("no user accounts", "local storage", "service worker",
+                   "contact form", "stored on this site's server",
+                   "Server logs", "Copyright / takedown",
+                   "not endorsed by or affiliated with Riot Games",
+                   "saved on this device only"):
+        if needle not in app_js:
+            errors.append("app.js privacy/terms missing %r" % needle)
+    if 'page === "profile"' not in app_js or '"#/player"' not in app_js:
+        errors.append("app.js missing old #/profile -> #/player redirect")
 
     # --- placeholder stats guard ----------------------------------------
     comps = data.get("set19_comps.json") or {}

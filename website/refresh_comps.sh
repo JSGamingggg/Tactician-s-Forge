@@ -3,15 +3,15 @@
 #
 #   */5 * * * * /root/tft-website/refresh_comps.sh >> /root/tft-website/update.log 2>&1
 #
-# Keeps the live website AND the Android app (via sharedCatalog/set19 +
-# set19_comps.json) permanently up to date without manual commits:
+# Keeps the live website (via set19_comps.json + catalog_version.json
+# polling) permanently up to date without manual commits:
 #   1. Checks for a brand-new TFT set (fetch_catalog.py) and automatically
 #      upgrades the catalog while dropping all old-set champions/traits/items.
 #   2. Refreshes Riot patch notes every 30 min (or immediately on set change)
 #      via fetch_patch_notes.py, dropping old-set patches automatically.
 #   3. Refreshes LIVE + PBE comps every 5 min via fetch_comps.py, adding new
 #      compositions and removing dropped ones automatically.
-#   4. Rebuilds & deploys atomically + pings Firestore ONLY when catalog,
+#   4. Rebuilds & deploys atomically ONLY when catalog,
 #      patch notes, or comps actually changed.
 set -uo pipefail
 
@@ -28,10 +28,6 @@ if ! flock -n 9; then
   log "deploy/refresh lock held, skipping this cycle"
   exit 0
 fi
-
-# Retry any catalog-ping version that hasn't reached Firestore yet.
-python3 "$SRC_DIR/publish_catalog_ping.py" "$SRC_DIR" --push-only >>"$LOG" 2>&1 \
-  || log "catalog ping push failed — will retry next run"
 
 COMPS_FILE="$SRC_DIR/data/set19_comps.json"
 CATALOG_FILE="$SRC_DIR/data/set19_pbe_catalog_preload.json"

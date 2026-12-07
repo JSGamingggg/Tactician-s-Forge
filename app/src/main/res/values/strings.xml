@@ -7,11 +7,7 @@
     <string name="nav_about">About</string>
     <string name="env_live">LIVE</string>
     <string name="env_pbe">PBE</string>
-    <string name="sign_in_google">Sign in with Google</string>
-    <string name="explore_as_guest">Explore as Guest</string>
-    <string name="sign_out">Sign out</string>
-    <string name="cloud_sync_prompt">Sync favorites &amp; pinned comps across devices</string>
-    <string name="guest_mode_label">Guest Mode (Offline Cache Ready)</string>
+    <string name="start_exploring">Start Exploring</string>
     <string name="channel_patch_updates_name">Patch &amp; Balance Updates</string>
     <string name="channel_patch_updates_desc">Immediate alerts for new LIVE and PBE game patches and balance hotfixes.</string>
     <string name="channel_trending_comps_name">Trending Compositions</string>
@@ -40,10 +36,9 @@
     <string name="riot_legal_disclaimer">Tactician\'s Forge isn\'t endorsed by Riot Games and doesn\'t reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</string>
     <string name="riot_tos_fair_play_title">Riot Terms of Service &amp; Fair Play</string>
     <string name="riot_tos_fair_play_summary">Read-only reference companion built strictly under Riot Games Legal Jibber Jabber and TFT Third-Party Policies: zero memory reading, zero game hooks, zero screen scraping, zero input automation, and no banned augment win-rate overlays. Team codes use standard manual clipboard paste into Riot\'s built-in Team Planner.</string>
-    <string name="privacy_data_title">Privacy &amp; Account Data</string>
-    <string name="privacy_data_summary">No ads, no third-party ad tracking, and optional Google Sign-In solely to sync your favorite compositions and preferences across devices.</string>
-    <string name="privacy_policy_details">Data We Collect:\n• Optional Google Account ID (only if you sign in) to store your favorited compositions and alert preferences in Firebase Firestore.\n• Local-only preferences (theme, overlay opacity, cached meta snapshots) stored on your device.\n\nData We Never Collect:\n• No advertising identifiers, no behavioral ad tracking, no location data, and no reading of other apps or game memory.\n\nYour Controls:\n• You may use the app entirely in Guest Mode without creating an account.\n• You can clear local app data or permanently delete your cloud account and synced Firestore records at any time from this screen.</string>
+    <string name="privacy_data_title">Privacy &amp; Local Data</string>
+    <string name="privacy_data_summary">No accounts, no ads and no third-party ad tracking. Favourites, preferences and your saved Riot ID are stored only on this device.</string>
+    <string name="privacy_policy_details">No Accounts:\n• There is no sign-in and no account. Nothing you save in the app is sent to us or stored anywhere except on this device.\n\nStored Only On This Device:\n• Favourite compositions, alert and display preferences, overlay settings, cached meta snapshots, and the Riot ID you choose to save.\n\nDownloads:\n• The app downloads public game and catalog data over HTTPS (for example from js-tft.co.uk). No account data is sent with those requests.\n\nData We Never Collect:\n• No advertising identifiers, no behavioral ad tracking, no location data, and no reading of other apps or game memory.\n\nYour Controls:\n• Clear everything stored on this device at any time with Clear Local Data below, or by uninstalling the app.\n• Full privacy policy: https://js-tft.co.uk/#/privacy</string>
     <string name="view_privacy_policy">View Privacy Policy</string>
     <string name="clear_local_data">Clear Local Data</string>
-    <string name="delete_account_data">Delete Account &amp; Cloud Data</string>
 </resources>

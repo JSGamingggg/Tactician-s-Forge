@@ -2,11 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Network access for Riot Games TFT API, Data Dragon patch checks, and Cloud Firestore -->
+    <!-- Network access for public game/catalog data and patch checks over HTTPS (no accounts) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Push notifications for patch releases, balance updates, and trending comps (Android 13+) -->
+    <!-- Local notifications for patch releases, balance updates, and trending comps, generated on-device by background polling (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -70,14 +70,6 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-activated floating Teamfight Tactics favorites and hex-positioning overlay drawer displayed during live matches." />
-        </service>
-
-        <service
-            android:name=".notifications.TftMessagingService"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.google.firebase.MESSAGING_EVENT" />
-            </intent-filter>
         </service>
 
         <receiver

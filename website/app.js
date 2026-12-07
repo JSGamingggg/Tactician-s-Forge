@@ -3554,10 +3554,27 @@ document.addEventListener("click", e => {
   if (_installEvt) { _installEvt.prompt(); _installEvt = null; }
   else toast("Use your browser's Install / Add to Home screen — the site works offline once installed.");
 });
-if ("serviceWorker" in navigator && /^https?:/.test(location.protocol)) {
+/* No service worker inside the Android app: its cache left the APK
+   running stale shell code (blank comp detail) while the website was
+   fine. Unregister any existing one there; browsers keep offline. */
+if (window.TacticiansForgeApp) {
+  if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(() => {});
+  if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))).catch(() => {});
+} else if ("serviceWorker" in navigator && /^https?:/.test(location.protocol)) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("sw.js").catch(() => { /* offline cache is a bonus, not a requirement */ });
   });
+}
+/* Compact app buttons in the header (APK only — no dedicated row):
+   comp updates, app updates, overlay. */
+if (window.TacticiansForgeApp) {
+  const head = document.querySelector(".header-in");
+  if (head) {
+    const mk = (label, title, fn) => { const b = document.createElement("button"); b.className = "icon-btn app-icon-btn"; b.textContent = label; b.title = title; b.setAttribute("aria-label", title); b.addEventListener("click", fn); head.appendChild(b); };
+    mk("↻", "Check for comp updates", () => window.__tfRefreshComps && window.__tfRefreshComps());
+    mk("⬇", "Check for app updates", () => window.TacticiansForgeApp.checkForUpdates && window.TacticiansForgeApp.checkForUpdates());
+    mk("◉", "Overlay", () => window.TacticiansForgeApp.toggleOverlay && window.TacticiansForgeApp.toggleOverlay());
+  }
 }
 /* ---------- live catalog updates (shared source of truth) ----------
    The comps on this site come from ONE pipeline (fetch_comps.py ->

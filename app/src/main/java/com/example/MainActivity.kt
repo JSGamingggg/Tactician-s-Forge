@@ -164,52 +164,7 @@ private fun WebsiteShell() {
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = {
-                        webView?.evaluateJavascript(
-                            "window.__tfRefreshComps && window.__tfRefreshComps()",
-                            null
-                        )
-                    },
-                    modifier = Modifier.weight(1f).padding(end = 6.dp)
-                ) { Text("Check for comp updates") }
-                Button(
-                    onClick = {
-                        scope.launch {
-                            AppUpdateCoordinator.checkForUpdates(
-                                context = context,
-                                userInitiated = true,
-                                showInAppModalOnLaunch = true,
-                                dispatchOsNotification = false
-                            )
-                            AppUpdateCoordinator.openPromptModalIfAvailable()
-                        }
-                    },
-                    modifier = Modifier.weight(1f).padding(start = 6.dp)
-                ) { Text("Check for app updates") }
-                Button(
-                    onClick = {
-                        when {
-                            OverlayController.isRunning.value -> OverlayController.stop(context)
-                            !OverlayController.canDrawOverlays(context) -> context.startActivity(
-                                Intent(
-                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                    Uri.parse("package:" + context.packageName)
-                                )
-                            )
-                            else -> OverlayController.start(context)
-                        }
-                    },
-                    modifier = Modifier.weight(0.7f).padding(start = 6.dp)
-                ) { Text("Overlay") }
-            }
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
@@ -222,7 +177,7 @@ private fun WebsiteShell() {
                                the APK, leaving home half-empty and comp
                                detail blank below the stats. */
                             settings.loadWithOverviewMode = false
-                            settings.useWideViewPort = false
+                            settings.useWideViewPort = true
                             settings.textZoom = 100
                             settings.setSupportZoom(false)
                             settings.builtInZoomControls = false
@@ -242,6 +197,21 @@ private fun WebsiteShell() {
                                             dispatchOsNotification = false
                                         )
                                         AppUpdateCoordinator.openPromptModalIfAvailable()
+                                    }
+                                }
+                                @JavascriptInterface
+                                fun toggleOverlay() {
+                                    scope.launch {
+                                        when {
+                                            OverlayController.isRunning.value -> OverlayController.stop(context)
+                                            !OverlayController.canDrawOverlays(context) -> context.startActivity(
+                                                Intent(
+                                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                    Uri.parse("package:" + context.packageName)
+                                                )
+                                            )
+                                            else -> OverlayController.start(context)
+                                        }
                                     }
                                 }
                             }, "TacticiansForgeApp")

@@ -931,3 +931,47 @@ main>section>.card:last-child{margin-top:auto}
 .comps-view h1{margin-bottom:2px}
 .comps-view .sub{margin-bottom:8px}
 .comps-view .env-toggle{margin-bottom:8px}
+
+/* ---------- APK = mobile website, definitive (7 Dec 2026) ----------
+   The flex-fill experiments (body/main/section as flex columns,
+   margin-top:auto cards, dvh minimums) left comp detail blank
+   below the stats and dead space at the bottom in the Android
+   WebView while looking fine in desktop Chrome. Normal block flow
+   everywhere; only Home/Browse size themselves to the viewport. */
+body{display:block; min-height:0}
+main{display:block}
+main>section{display:block; flex:none; min-height:0}
+main>section>.card:last-child{margin-top:0}
+.comp-layout{display:block}
+.comp-layout>div{max-height:none; overflow:visible}
+@media (min-width:900px){
+  .comp-layout{display:grid; grid-template-columns:minmax(0,7fr) minmax(0,5fr); gap:18px; align-items:start}
+  .comp-layout>div{max-height:calc(100dvh - 118px); overflow-y:auto}
+}
+@media (orientation:landscape) and (max-height:500px){
+  .comp-layout{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; align-items:start}
+  .comp-layout>div{max-height:calc(100dvh - 158px); overflow-y:auto}
+}
+@media (max-width:899px) and (orientation:portrait){
+  /* Home fills the whole screen: banner, BROWSE, COMPOSITIONS,
+     then the three tool cards in a row — exactly the website. */
+  .home{display:flex; flex-direction:column; height:calc(100dvh - 218px); min-height:500px}
+  .home-banner{flex:none}
+  .home-split{flex:1; min-height:0; grid-template-columns:1fr; grid-template-rows:1fr 1fr}
+  .home-half{min-height:0}
+  .home-tools{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); grid-template-rows:none; gap:8px; flex:none; min-height:0; margin-top:10px}
+  .home-tool{display:block; padding:10px}
+  .home-foot{flex:none}
+  /* Browse fills the whole screen: 2-column card grid + tool row. */
+  .browse-wrap.chooser{display:flex; flex-direction:column; height:calc(100dvh - 218px); min-height:500px}
+  .browse-wrap.chooser .browse-nav{display:flex; flex-direction:column; flex:1; min-height:0; width:100%}
+  .browse-wrap.chooser .browse-cards{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:repeat(3,minmax(0,1fr)); gap:10px; flex:1; min-height:0}
+  .browse-wrap.chooser .browse-cards .browse-cat{flex-direction:column; min-height:0; margin:0}
+  .browse-wrap.chooser .browse-cards .browse-cat:last-child{grid-column:1 / -1}
+  .browse-wrap.chooser .browse-cards .browse-cat-banner{flex:1; min-height:30px; border-right:none; border-bottom:1px solid var(--line)}
+  .browse-wrap.chooser .browse-cards .browse-cat-foot{flex:none}
+  .browse-wrap.chooser .browse-cat-body i{display:none}
+  .browse-tools{flex:none}
+}
+/* Compact app buttons in the website header (APK only, no row) */
+.app-icon-btn{width:34px; height:34px; font-size:15px}

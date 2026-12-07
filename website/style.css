@@ -702,3 +702,33 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .about-grid .card{margin-bottom:0}
 @media (min-width:700px){.about-grid{grid-template-columns:1fr 1fr}}
 @media (max-width:520px){.about-hero{flex-direction:column; align-items:center; text-align:center}.about-chips{justify-content:center}.about-actions{margin-left:auto; margin-right:auto}}
+
+/* Carry badge + skins toggle + comp hex board (7 Dec 2026).
+   Carry border stays the champion's cost colour; the gold badge in the
+   top-right corner marks the carry. */
+.face .carry-badge,.uface .carry-badge{position:absolute; top:1px; right:1px; z-index:3; width:13px; height:13px; border-radius:50%; background:var(--gold); color:#1a1200; font-size:8px; line-height:13px; text-align:center; font-weight:800; box-shadow:0 1px 3px rgba(0,0,0,.65); pointer-events:none}
+.uface .carry-badge{width:17px; height:17px; font-size:10px; line-height:17px; top:2px; right:2px}
+.toggle-row{display:flex; flex-wrap:wrap; gap:8px; align-items:center}
+.toggle-row .fav-toggle{margin-bottom:10px}
+.comp-actions{display:flex; flex-wrap:wrap; gap:8px; align-items:center}
+.comp-actions .fav-toggle{margin-bottom:0}
+.board.comp-board{gap:6px; padding:10px; background:linear-gradient(160deg,rgba(45,212,191,.07),rgba(242,176,30,.05)); border:1px solid var(--line); border-radius:16px}
+.board.comp-board .cell{border-radius:10px; background:rgba(255,255,255,.025)}
+.board.comp-board .cell.filled{border:2px solid var(--cost1); box-shadow:0 3px 10px rgba(0,0,0,.35)}
+.board.comp-board .cell.filled.c1{border-color:var(--cost1)} .board.comp-board .cell.filled.c2{border-color:var(--cost2)}
+.board.comp-board .cell.filled.c3{border-color:var(--cost3)} .board.comp-board .cell.filled.c4{border-color:var(--cost4)}
+.board.comp-board .cell.filled.c5{border-color:var(--cost5)} .board.comp-board .cell.filled.c7{border-color:var(--cost7)}
+.board.comp-board .cell .face{border:0}
+.board.comp-board .cell .carry-badge{width:16px; height:16px; font-size:9px; line-height:16px; top:2px; right:2px}
+.board.comp-board .hex-stars{left:3px; top:2px; z-index:3; background:rgba(4,8,20,.78); border-radius:5px; padding:0 3px; line-height:1.5}
+.board.comp-board .cell-items{position:absolute; left:0; right:0; bottom:15px; z-index:3; display:flex; gap:2px; justify-content:center; pointer-events:none}
+.board.comp-board .cell-items img{width:15px; height:15px; border-radius:4px; border:1px solid rgba(0,0,0,.7); background:#0b1226}
+.board.comp-board .cell-name{position:absolute; left:0; right:0; bottom:0; z-index:3; padding:1px 2px; font-size:9.5px; font-weight:700; line-height:13px; text-align:center; color:#fff; background:linear-gradient(transparent,rgba(3,6,16,.92) 45%); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none}
+@media (min-width:700px){
+  .board.comp-board .cell-name{font-size:11px; line-height:15px}
+  .board.comp-board .cell-items{bottom:17px}
+  .board.comp-board .cell-items img{width:18px; height:18px}
+}
+.urow .ubody b{display:flex; align-items:center; flex-wrap:wrap; gap:6px}
+.urow .ubody .pill{width:auto; flex:none}
+.stats b{white-space:nowrap; font-size:clamp(12px,3.6vw,16px)}

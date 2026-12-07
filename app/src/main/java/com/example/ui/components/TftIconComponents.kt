@@ -486,14 +486,16 @@ fun TftChampionAvatar(
     val context = LocalContext.current
     val rev = TftAssetIconResolver.catalogRevision
     val cleanName = remember(name, rev) { formatChampionDisplayName(name) }
-    val fallbackUrls = remember(cleanName, environment, TftAssetIconResolver.ddragonVersion, rev) {
+    val skinsOn = TftAssetIconResolver.showChampionSkins
+    val fallbackUrls = remember(cleanName, environment, TftAssetIconResolver.ddragonVersion, rev, skinsOn) {
         TftAssetIconResolver.resolveChampionIconFallbackUrls(cleanName, environment)
     }
     var attemptIndex by remember(fallbackUrls) { mutableIntStateOf(0) }
     val activeUrl = fallbackUrls.getOrNull(attemptIndex)
     val targetPx = with(LocalDensity.current) { maxOf(size, height).roundToPx().coerceAtLeast(64) }
     val color = championCostColor(cost)
-    val borderColor = if (isCarry) MaterialTheme.colorScheme.primary else color
+    // Carry keeps its cost-colour border; gold badge (top-right) marks the carry.
+    val borderColor = color
     val shape: Shape = if (useHexShape) {
         PointedHexagonShape
     } else {

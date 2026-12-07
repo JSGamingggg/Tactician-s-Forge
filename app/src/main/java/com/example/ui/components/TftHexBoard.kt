@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -655,7 +656,7 @@ private fun TftHexTileCell(
     val catalogRev = TftAssetIconResolver.catalogRevision
     val borderColor = when {
         isSelected -> Color(0xFF00E5FF)
-        unit != null && unit.isCarry -> Color(0xFFFFD166)
+        // Carry keeps its cost-colour border; gold badge marks the carry.
         unit != null -> championCostColor(unit.cost)
         hasSelectionActive -> Color(0xFF38BDF8).copy(alpha = 0.45f)
         row == 0 -> Color(0xFF2D4363)
@@ -712,7 +713,8 @@ private fun TftHexTileCell(
         contentAlignment = Alignment.Center
     ) {
         if (unit != null) {
-            val urls = remember(unit.unitName, environment, catalogRev) {
+            val skinsOn = TftAssetIconResolver.showChampionSkins
+            val urls = remember(unit.unitName, environment, catalogRev, skinsOn) {
                 val square = TftAssetIconResolver.resolveSquareChampionPortraitUrl(unit.unitName, environment)
                 val fallbacks = TftAssetIconResolver.resolveChampionIconFallbackUrls(unit.unitName, environment)
                 (listOfNotNull(square) + fallbacks).distinct()
@@ -785,8 +787,7 @@ private fun TftHexUnitBadgesOverlay(
     val hasItems = unit.items.isNotEmpty()
     val pillBorderColor = when {
         isSelected -> Color(0xFF00E5FF)
-        unit.isCarry -> Color(0xFFFFD86B).copy(alpha = 0.85f)
-        else -> championCostColor(unit.cost).copy(alpha = 0.7f)
+        else -> championCostColor(unit.cost).copy(alpha = 0.85f)
     }
     val nameTextColor = when {
         isSelected -> Color(0xFF00E5FF)
@@ -843,6 +844,28 @@ private fun TftHexUnitBadgesOverlay(
                         }
                     }
                 }
+            }
+        }
+
+        // Carry symbol, top-right of the hex (border stays cost colour)
+        if (unit.isCarry) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = -(if (compact) 4.dp else 6.dp), y = if (compact) 2.dp else 4.dp)
+                    .size(if (compact) 13.dp else 16.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFF2B01E))
+                    .border(1.dp, Color(0xCC060C18), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "⚔",
+                    fontSize = if (compact) 7.sp else 9.sp,
+                    lineHeight = if (compact) 8.sp else 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFF1A1200)
+                )
             }
         }
 

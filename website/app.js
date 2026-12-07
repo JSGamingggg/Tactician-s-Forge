@@ -181,7 +181,7 @@ function isFav(kind, id) { return (favs[kind] || []).includes(id); }
    and finder choices). Used by the clear-device-data button on the
    favourites page. There are no user accounts: this device storage
    is the only place any of it lives. */
-const LOCAL_DATA_KEYS = [FAV_KEY, "tfh-env-v1", "tfh-player-searches-v1",
+const LOCAL_DATA_KEYS = [FAV_KEY, "tfh-skins-v1", "tfh-env-v1", "tfh-player-searches-v1",
   "tfh-my-riot-id-v1", "tfh-builder-teams-v1", "tfh-builder-draft-v1",
   "tfh-finder-v1"];
 function clearLocalData() {
@@ -206,11 +206,35 @@ function toast(msg) {
 /* Champion icon keys use the catalog's spelling ("KSante", "Dr Mundo",
    "Kaisa") while comp data uses display names ("K'Sante", "Dr. Mundo",
    "Kai'Sa") — so lookups fall back to a punctuation-insensitive match. */
+/* Champion skins toggle (7 Dec 2026): ON = set skin art (default,
+   current look); OFF = base champion icon. TFT-only units with no base
+   icon keep their skin art either way. Persisted on this device only. */
+const SKINS_KEY = "tfh-skins-v1";
+let showSkins = true;
+try { showSkins = localStorage.getItem(SKINS_KEY) !== "off"; } catch (e) {}
+function setShowSkins(on) {
+  showSkins = !!on;
+  try { localStorage.setItem(SKINS_KEY, showSkins ? "on" : "off"); } catch (e) {}
+}
+const BASE_ICON_KEYS = { wukong: "MonkeyKing", renataglasc: "Renata", nunuwillump: "Nunu",
+  drmundo: "DrMundo", ksante: "KSante", leesin: "LeeSin", missfortune: "MissFortune",
+  twistedfate: "TwistedFate", kaisa: "Kaisa" };
+const NO_BASE_ICON = new Set(["alune", "baronnashor", "kobuko", "locke", "smeech", "tibbers"]);
+function baseChampIcon19(name) {
+  const norm = normKey(name).replace(/kda$|truedamage$/, "");
+  if (!norm || NO_BASE_ICON.has(norm)) return "";
+  const key = BASE_ICON_KEYS[norm] || norm.replace(/^./, c => c.toUpperCase());
+  return "https://dd" + "ragon.leagueoflegends.com/cdn/16.23.1/img/champion/" + key + ".png";
+}
 function champIcon19(name) {
+  if (!showSkins) { const base = baseChampIcon19(name); if (base) return base; }
   if (!D19 || !D19.championIcons) return "";
   if (D19.championIcons[name]) return D19.championIcons[name];
   if (!_champByNorm) _champByNorm = byNorm(D19.championIcons);
   return _champByNorm[normKey(name)] || "";
+}
+function skinsToggleHtml() {
+  return `<button type="button" class="fav-toggle ${showSkins ? "on" : ""}" data-skins-toggle aria-pressed="${showSkins}" title="Show champions with their set skins, or with base icons">🎨 Skins ${showSkins ? "on" : "off"}</button>`;
 }
 /* Champion detail by display name — catalog keys use the catalog's
    spelling ("KSante", "Dr Mundo") while comp data uses display names
@@ -244,10 +268,10 @@ function safeUrl(u) {
   if (/^(assets\/|https?:\/\/)/i.test(s)) return s;
   return "";
 }
-function faceHtml(url, name, extraCls, items) {
+function faceHtml(url, name, extraCls, items, carry) {
   const itemsAttr = Array.isArray(items) ? ` data-champ-items="${esc(JSON.stringify(items))}"` : "";
   const safe = safeUrl(url);
-  return `<span class="face ${extraCls || ""}" data-champ="${esc(name)}"${itemsAttr}><span class="init">${esc(initials(name))}</span>${safe ? `<img src="${esc(safe)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}</span>`;
+  return `<span class="face ${extraCls || ""}" data-champ="${esc(name)}"${itemsAttr}><span class="init">${esc(initials(name))}</span>${safe ? `<img src="${esc(safe)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}${carry ? `<span class="carry-badge" title="Carry" aria-label="Carry">⚔</span>` : ""}</span>`;
 }
 function thumbHtml(url, name, extraCls) {
   const safe = safeUrl(url);
@@ -273,10 +297,10 @@ function knownItems19(names) {
   return (names || []).filter(n => s.has(n));
 }
 /* 56px square face for comp-detail unit rows (was unstyled -> 1024px blow-up) */
-function ufaceHtml(url, name, costCls, items) {
+function ufaceHtml(url, name, costCls, items, carry) {
   const itemsAttr = Array.isArray(items) ? ` data-champ-items="${esc(JSON.stringify(items))}"` : "";
   const safe = safeUrl(url);
-  return `<span class="uface ${costCls || ""}" data-champ="${esc(name)}"${itemsAttr}><span class="init">${esc(initials(name))}</span>${safe ? `<img src="${esc(safe)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}</span>`;
+  return `<span class="uface ${costCls || ""}" data-champ="${esc(name)}"${itemsAttr}><span class="init">${esc(initials(name))}</span>${safe ? `<img src="${esc(safe)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}${carry ? `<span class="carry-badge" title="Carry" aria-label="Carry">⚔</span>` : ""}</span>`;
 }
 
 const COST = { 1: "c1", 2: "c2", 3: "c3", 4: "c4", 5: "c5", 7: "c7" };
@@ -1377,7 +1401,7 @@ function renderComps(root) {
       <input class="search" id="compq" type="search" placeholder="Search comps, units or traits…" value="${esc(compUI.q)}" autocomplete="off">
       <button type="button" class="btn ghost" id="compClearSearch" ${compUI.q ? "" : "hidden"}>✕ Clear</button>
     </div>
-    <button type="button" class="fav-toggle ${compUI.favOnly ? "on" : ""}" id="compFavToggle" aria-pressed="${compUI.favOnly}">★ Favourites only</button>
+    <div class="toggle-row"><button type="button" class="fav-toggle ${compUI.favOnly ? "on" : ""}" id="compFavToggle" aria-pressed="${compUI.favOnly}">★ Favourites only</button>${skinsToggleHtml()}</div>
     <div id="compList"></div>
     <p class="muted small" style="margin-top:10px">Tiers: S ≤ 4.15 avg · A ≤ 4.42 · B ≤ 4.68 · else C. Tap a comp for the hex board, level guide and items.</p>
   </section>`;
@@ -1412,6 +1436,8 @@ function renderComps(root) {
   if (tierSel) tierSel.addEventListener("change", e => { compUI.tier = e.target.value; renderComps(root); });
   const favToggle = view.querySelector("#compFavToggle");
   if (favToggle) favToggle.addEventListener("click", () => { compUI.favOnly = !compUI.favOnly; renderComps(root); });
+  const skinToggle = view.querySelector("[data-skins-toggle]");
+  if (skinToggle) skinToggle.addEventListener("click", () => { setShowSkins(!showSkins); renderComps(root); });
   renderCompList(view);
 }
 function renderCompList(scope) {
@@ -1432,7 +1458,7 @@ function renderCompList(scope) {
         <div class="comp-meta">${esc(c.playstyle || "")} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")}${hasRealStats(c) ? ` · avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}% · win ${esc(String(c.winRate))}% · pick ${esc(String(c.pickRate))}%` : " · stats forming"}</div>
         <div class="comp-meta">${esc(gamesHtml(c))} · ${trendHtml(c)}</div>
         <div class="comp-traits">${(c.traits || []).slice(0, 4).map(t => { const name = t.replace(/^\d+\s+/, ""); const count = (t.match(/^\d+\s+/) || [""])[0]; return `<span class="pill">${esc(count + traitDisplayName(name))}</span>`; }).join("")}</div>
-        <div class="roster">${(c.hex || []).slice(0, 9).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[D19.championCosts && D19.championCosts[h.unit] || h.cost] || "c1", h.items)).join("")}</div>
+        <div class="roster">${(c.hex || []).slice(0, 9).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[D19.championCosts && D19.championCosts[h.unit] || h.cost] || "c1", h.items, h.carry)).join("")}</div>
         <div class="comp-src">${isFav("comps", c.id) ? "★ Saved" : ""}</div>
       </a>`;
   if (compUI.sort !== "tier") {
@@ -1453,12 +1479,17 @@ function hexBoardHtml(comp) {
   (comp.hex || []).forEach(h => {
     if (h.row != null && h.col != null && h.row >= 0 && h.row < 4 && h.col >= 0 && h.col < 7) cells[h.row * 7 + h.col] = h;
   });
-  return `<div class="board">${cells.map(h => h ? `<div class="cell filled" title="${esc(h.unit)}${h.carry ? " — carry" : ""}">${faceHtml(champIcon19(h.unit), h.unit, undefined, h.items)}${h.stars >= 3 ? `<span class="hex-stars">★★★</span>` : ""}</div>` : `<div class="cell"></div>`).join("")}</div>`;
+  return `<div class="board comp-board">${cells.map(h => {
+    if (!h) return `<div class="cell"></div>`;
+    const cost = (D19.championCosts && D19.championCosts[h.unit]) || h.cost || 3;
+    const items = (h.items || []).slice(0, 3);
+    return `<div class="cell filled ${COST[cost] || "c1"}" title="${esc(h.unit)} · ${cost} cost${h.carry ? " · carry" : ""}${items.length ? " · " + esc(items.join(", ")) : ""}">${faceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items, h.carry)}${h.stars >= 3 ? `<span class="hex-stars">★★★</span>` : ""}${items.length ? `<span class="cell-items">${items.map(n => `<img src="${esc(safeUrl(itemIcon19(n)))}" alt="${esc(n)}" loading="lazy" onerror="this.remove()">`).join("")}</span>` : ""}<span class="cell-name">${esc(h.unit)}</span></div>`;
+  }).join("")}</div>`;
 }
 function unitRowHtml(h) {
   const cost = (D19.championCosts && D19.championCosts[h.unit]) || h.cost || 3;
   return `<div class="urow">
-    <button type="button" class="face-btn" data-pop="champ:${esc(h.unit)}" aria-label="${esc(h.unit)}">${ufaceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items)}</button>
+    <button type="button" class="face-btn" data-pop="champ:${esc(h.unit)}" aria-label="${esc(h.unit)}">${ufaceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items, h.carry)}</button>
     <div class="ubody"><b><button type="button" class="linklike" data-pop="champ:${esc(h.unit)}">${esc(h.unit)}</button>${h.carry ? ` <span class="pill gold">Carry</span>` : ""}${h.stars >= 3 ? ` <span class="pill">3★</span>` : ""}</b>
     <span>${cost} cost${(h.items || []).length ? " · " + esc(h.items.join(" · ")) : " · no items"}</span></div>
     <div class="uitems">${(h.items || []).map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}" title="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>
@@ -1479,7 +1510,7 @@ function compVariantsHtml(c) {
     if (suggested.slice().sort().join("|") === board.slice().sort().join("|")) return "";
     if (!board.length && !h.carry) return "";
     return `<div class="urow">
-      <button type="button" class="face-btn" data-pop="champ:${esc(h.unit)}" aria-label="${esc(h.unit)}">${ufaceHtml(champIcon19(h.unit), h.unit, COST[(d && d.cost) || h.cost || 3] || "c1", h.items)}</button>
+      <button type="button" class="face-btn" data-pop="champ:${esc(h.unit)}" aria-label="${esc(h.unit)}">${ufaceHtml(champIcon19(h.unit), h.unit, COST[(d && d.cost) || h.cost || 3] || "c1", h.items, h.carry)}</button>
       <div class="ubody"><b>${esc(h.unit)}${h.carry ? ` <span class="pill gold">Carry</span>` : ""}</b>
       <span>On this board: ${board.length ? esc(board.join(" · ")) : "no items"}</span>
       <span>Catalogue suggested: ${esc(suggested.join(" · "))}</span></div>
@@ -1509,7 +1540,7 @@ function renderCompDetail(id) {
   const carries = (c.hex || []).filter(h => h.carry);
   $("#view").innerHTML = `
   <section>
-    <p class="comp-actions"><a href="#/comps">← All comps</a>${c.teamPlannerCode ? ` <button class="btn teal-o" data-copycode="${esc(c.id)}">⧉ Code</button>` : ""} <button class="btn ${favd ? "gold" : "ghost"}" data-fav="comps:${esc(c.id)}">${favd ? "★ Saved" : "☆ Save comp"}</button></p>
+    <p class="comp-actions"><a href="#/comps">← All comps</a>${c.teamPlannerCode ? ` <button class="btn teal-o" data-copycode="${esc(c.id)}">⧉ Code</button>` : ""} <button class="btn ${favd ? "gold" : "ghost"}" data-fav="comps:${esc(c.id)}">${favd ? "★ Saved" : "☆ Save comp"}</button> ${skinsToggleHtml()}</p>
     <h1>${esc(c.title)}</h1>
     <p class="sub">${esc(c.metaTitle || "")}</p>
     <div class="tag-row">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE · " + pbePatchLabel() : "LIVE · " + livePatchLabel())}</span><span class="pill">${esc(c.playstyle || "")}</span>${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
@@ -1553,6 +1584,8 @@ function renderCompDetail(id) {
       </div>
     </div>
   </section>`;
+  const skinToggle = $("#view [data-skins-toggle]");
+  if (skinToggle) skinToggle.addEventListener("click", () => { setShowSkins(!showSkins); renderCompDetail(id); });
   /* Desktop: the collapsible sections render open (they only start
      collapsed on phones). */
   if (!window.matchMedia("(max-width: 899px)").matches) {

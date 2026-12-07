@@ -847,7 +847,7 @@ private fun TftHexUnitBadgesOverlay(
             }
         }
 
-        // Carry symbol, top-right of the hex (border stays cost colour)
+        // Carry symbol badge, top-right of the hex (border stays cost colour)
         if (unit.isCarry) {
             Box(
                 modifier = Modifier

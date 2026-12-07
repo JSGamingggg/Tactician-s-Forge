@@ -1629,7 +1629,7 @@ function renderPatches() {
    personal data. DISCORD_INVITE_URL is set by Jordon; while empty
    no link (and no placeholder) is shown. When set it appears on
    the About page/footer as a plain outbound link. */
-const DISCORD_INVITE_URL = "";
+const DISCORD_INVITE_URL = "https://discord.gg/umsXNkMbSe";
 function discordLinkHtml() {
   if (!DISCORD_INVITE_URL) return "";
   return ` · <a href="${esc(DISCORD_INVITE_URL)}" target="_blank" rel="noopener noreferrer">Discord</a>`;

@@ -1,19 +1,23 @@
 package com.example
 
+import android.Manifest
 import android.content.Intent
+import android.hardware.display.DisplayManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.JavascriptInterface
-import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,42 +25,72 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MilitaryTech
-import androidx.compose.material3.Button
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.model.TftEnvironment
+import com.example.data.repository.LocalPreferencesStore
+import com.example.data.repository.MetaRepository
+import com.example.notifications.PatchMonitorWorker
+import com.example.notifications.TftNotificationHelper
 import com.example.overlay.OverlayController
+import com.example.ui.components.AppUpdateInAppBanner
 import com.example.ui.components.AppUpdatePromptDialog
-import com.example.update.AppUpdateCoordinator
-import com.example.update.AppUpdateStatus
-import kotlinx.coroutines.launch
+import com.example.ui.screens.AboutScreen
+import com.example.ui.screens.ChampionTierListScreen
+import com.example.ui.screens.MetaSnapshotsScreen
+import com.example.ui.screens.PatchesScreen
 import com.example.ui.theme.TacticiansForgeTheme
+import com.example.ui.util.DisplayRefreshRateHelper
+import com.example.ui.viewmodel.MainViewModel
+import com.example.ui.viewmodel.UiState
+import com.example.update.AppUpdateStatus
 
 enum class AppTab(
     val key: String,
@@ -79,173 +113,525 @@ enum class AppTab(
     }
 }
 
-/**
- * The app is a native shell around the live mobile website, so the app
- * and website always show identical, live-synced content (comps, tiers,
- * hex board, skins toggle, favourites stored locally in the WebView).
- * The floating overlay bubble stays fully native.
- */
 class MainActivity : ComponentActivity() {
-    override fun onResume() {
-        super.onResume()
-        // Finish a pending install after the user grants install permission.
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
-            AppUpdateCoordinator.onResumeHandlePendingInstall(this@MainActivity)
+    private var openAppUpdateSignal by mutableStateOf(false)
+    private var pendingTabSignal by mutableStateOf<String?>(null)
+    private var pendingEnvironmentSignal by mutableStateOf<String?>(null)
+    private var displayManager: DisplayManager? = null
+    private val displayRefreshListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            DisplayRefreshRateHelper.applyToActivity(this@MainActivity)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        DisplayRefreshRateHelper.applyToActivity(this)
+        displayManager = getSystemService(DISPLAY_SERVICE) as? DisplayManager
+        runCatching {
+            displayManager?.registerDisplayListener(
+                displayRefreshListener,
+                Handler(Looper.getMainLooper())
+            )
+        }
+        val initialTab = intent?.getStringExtra(TftNotificationHelper.EXTRA_NAV_TAB)
+        val initialEnv = intent?.getStringExtra(TftNotificationHelper.EXTRA_ENVIRONMENT)
+        openAppUpdateSignal = intent?.getBooleanExtra(TftNotificationHelper.EXTRA_OPEN_APP_UPDATE, false) == true
         setContent {
-            TacticiansForgeTheme {
-                WebsiteShell()
-            }
+            AppRoot(
+                initialTabKey = initialTab,
+                initialEnvironmentKey = initialEnv,
+                pendingTabKey = pendingTabSignal,
+                pendingEnvironmentKey = pendingEnvironmentSignal,
+                openAppUpdateOnLaunch = openAppUpdateSignal,
+                onConsumedNavigationSignal = {
+                    pendingTabSignal = null
+                    pendingEnvironmentSignal = null
+                },
+                onConsumedAppUpdateSignal = { openAppUpdateSignal = false }
+            )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        DisplayRefreshRateHelper.applyToActivity(this)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            DisplayRefreshRateHelper.applyToActivity(this)
+        }
+    }
+
+    override fun onDestroy() {
+        runCatching { displayManager?.unregisterDisplayListener(displayRefreshListener) }
+        super.onDestroy()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(TftNotificationHelper.EXTRA_NAV_TAB)?.takeIf { it.isNotBlank() }?.let {
+            pendingTabSignal = it
+        }
+        intent.getStringExtra(TftNotificationHelper.EXTRA_ENVIRONMENT)?.takeIf { it.isNotBlank() }?.let {
+            pendingEnvironmentSignal = it
+        }
+        if (intent.getBooleanExtra(TftNotificationHelper.EXTRA_OPEN_APP_UPDATE, false)) {
+            openAppUpdateSignal = true
         }
     }
 }
 
 @Composable
-private fun WebsiteShell() {
+fun AppRoot(
+    initialTabKey: String?,
+    initialEnvironmentKey: String?,
+    pendingTabKey: String? = null,
+    pendingEnvironmentKey: String? = null,
+    openAppUpdateOnLaunch: Boolean = false,
+    onConsumedNavigationSignal: () -> Unit = {},
+    onConsumedAppUpdateSignal: () -> Unit = {}
+) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var webView by remember { mutableStateOf<WebView?>(null) }
-    var canGoBack by remember { mutableStateOf(false) }
-    val updateState by AppUpdateCoordinator.uiState.collectAsState()
-
-    /* No auto update prompt on launch (Jordon's design): the
-       "Check for comp updates" and "Check for app updates" buttons
-       below are how updates happen. App updates come from GitHub
-       releases now; the dialog's Play Store path is ready for when
-       the app is published there. */
+    var requestedNotifPermissionOnLaunch by rememberSaveable { mutableStateOf(false) }
+    val startupNotifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { _ ->
+            PatchMonitorWorker.schedulePeriodicAndChainedBackgroundChecks(context)
+        }
+    )
     LaunchedEffect(Unit) {
-        AppUpdateCoordinator.refreshSettingsSnapshot(context)
+        PatchMonitorWorker.schedulePeriodicAndChainedBackgroundChecks(context)
+        if (!requestedNotifPermissionOnLaunch &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !TftNotificationHelper.hasNotificationPermission(context)
+        ) {
+            requestedNotifPermissionOnLaunch = true
+            runCatching {
+                startupNotifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
     }
 
-    AppUpdatePromptDialog(
-        updateState = updateState,
-        onDismissLater = {
-            scope.launch { AppUpdateCoordinator.dismissPromptModal(context) }
-        },
-        onDownloadAndInstall = { release ->
-            scope.launch { AppUpdateCoordinator.downloadAndInstallRelease(context, release) }
-        },
-        onInstallReady = {
-            val ready = updateState.status as? AppUpdateStatus.ReadyToInstall
-            if (ready != null) {
-                scope.launch {
-                    AppUpdateCoordinator.launchApkInstaller(context, ready.apkFilePath, ready.release)
-                }
-            }
-        },
-        onOpenPlayStore = {
-            runCatching {
-                context.startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + context.packageName))
+    // Local-only since accounts were removed (7 Dec 2026): no sign-in,
+    // no Firebase. Favourites/preferences/Riot ID live on this device.
+    MainWorkspace(
+        initialTabKey = initialTabKey,
+        initialEnvironmentKey = initialEnvironmentKey,
+        pendingTabKey = pendingTabKey,
+        pendingEnvironmentKey = pendingEnvironmentKey,
+        openAppUpdateOnLaunch = openAppUpdateOnLaunch,
+        onConsumedNavigationSignal = onConsumedNavigationSignal,
+        onConsumedAppUpdateSignal = onConsumedAppUpdateSignal
+    )
+}
+
+@Composable
+private fun MainWorkspace(
+    initialTabKey: String?,
+    initialEnvironmentKey: String?,
+    pendingTabKey: String?,
+    pendingEnvironmentKey: String?,
+    openAppUpdateOnLaunch: Boolean,
+    onConsumedNavigationSignal: () -> Unit,
+    onConsumedAppUpdateSignal: () -> Unit
+) {
+    val context = LocalContext.current
+
+    val mainViewModel: MainViewModel = viewModel(
+        key = "main_local",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                MainViewModel(
+                    metaRepository = MetaRepository(app),
+                    localStore = LocalPreferencesStore(app),
+                    appContext = app.applicationContext
                 )
             }
-        },
-        onOpenGitHubUpdate = { release ->
-            val url = release.htmlUrl.ifBlank { "https://github.com/JSGamingggg/Tactician-s-Forge/releases" }
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         }
     )
 
-    BackHandler(enabled = canGoBack) {
-        webView?.goBack()
+
+    val themeMode by mainViewModel.themeMode.collectAsStateWithLifecycle()
+    val activeEnvSnapshot by mainViewModel.activeEnvSnapshot.collectAsStateWithLifecycle()
+    val environment = activeEnvSnapshot.environment
+    val metaComps = activeEnvSnapshot.comps
+    val championTiers = activeEnvSnapshot.champions
+    val traitTiers = activeEnvSnapshot.traits
+    val itemTiers = activeEnvSnapshot.items
+    val augmentTiers = activeEnvSnapshot.augments
+    val patchFeed = activeEnvSnapshot.patches
+    val offlineCacheStatus = activeEnvSnapshot.cacheStatus
+    val favoritesState by mainViewModel.favoritesState.collectAsStateWithLifecycle()
+    val preferences by mainViewModel.preferencesState.collectAsStateWithLifecycle()
+    val liveVersionInfo by mainViewModel.liveVersionInfo.collectAsStateWithLifecycle()
+    val isRefreshingVersions by mainViewModel.isRefreshingVersions.collectAsStateWithLifecycle()
+    val snackbarMessage by mainViewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val copiedCompId by mainViewModel.copiedCompId.collectAsStateWithLifecycle()
+    val appUpdateState by mainViewModel.appUpdateState.collectAsStateWithLifecycle()
+    val hasUnreadPatchUpdate by mainViewModel.hasUnreadPatchUpdate.collectAsStateWithLifecycle()
+
+    val hasPendingAppUpdate = appUpdateState.status is AppUpdateStatus.UpdateAvailable ||
+        appUpdateState.status is AppUpdateStatus.Downloading ||
+        appUpdateState.status is AppUpdateStatus.ReadyToInstall
+
+    val isOverlayRunning by OverlayController.isRunning.collectAsStateWithLifecycle()
+
+    var currentTab by rememberSaveable {
+        mutableStateOf(AppTab.fromKey(initialTabKey))
+    }
+    // Every tab except Meta (compositions) starts scrolled to the top
+    // on each visit: bumping this counter gives non-Meta tabs a fresh
+    // saveable-state key, so their scroll state resets.
+    var tabVisitCount by remember { mutableStateOf(0) }
+    LaunchedEffect(currentTab) { tabVisitCount++ }
+
+    LaunchedEffect(currentTab) {
+        mainViewModel.onTabSelected(currentTab.key)
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-        ) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.databaseEnabled = true
-                            /* Match the mobile website exactly: wide-viewport
-                               + overview zoom scaled the page down inside
-                               the APK, leaving home half-empty and comp
-                               detail blank below the stats. */
-                            settings.loadWithOverviewMode = false
-                            settings.useWideViewPort = true
-                            settings.textZoom = 100
-                            settings.setSupportZoom(false)
-                            settings.builtInZoomControls = false
-                            settings.displayZoomControls = false
-                            settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
-                            clearCache(true)
-                            /* Manual update check from the website About
-                               page (button only shows inside the app). */
-                            addJavascriptInterface(object {
-                                @JavascriptInterface
-                                fun checkForUpdates() {
-                                    scope.launch {
-                                        AppUpdateCoordinator.checkForUpdates(
-                                            context = context,
-                                            userInitiated = true,
-                                            showInAppModalOnLaunch = true,
-                                            dispatchOsNotification = false
-                                        )
-                                        AppUpdateCoordinator.openPromptModalIfAvailable()
-                                    }
-                                }
-                                @JavascriptInterface
-                                fun toggleOverlay() {
-                                    scope.launch {
-                                        when {
-                                            OverlayController.isRunning.value -> OverlayController.stop(context)
-                                            !OverlayController.canDrawOverlays(context) -> context.startActivity(
-                                                Intent(
-                                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                                    Uri.parse("package:" + context.packageName)
-                                                )
-                                            )
-                                            else -> OverlayController.start(context)
-                                        }
-                                    }
-                                }
-                            }, "TacticiansForgeApp")
-                            webChromeClient = WebChromeClient()
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(
-                                    view: WebView,
-                                    request: WebResourceRequest
-                                ): Boolean {
-                                    val url = request.url.toString()
-                                    return if (url.startsWith("https://js-tft.co.uk")) {
-                                        false
-                                    } else {
-                                        runCatching {
-                                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                        }
-                                        true
-                                    }
-                                }
+    LaunchedEffect(pendingTabKey, pendingEnvironmentKey) {
+        if (!pendingTabKey.isNullOrBlank()) {
+            currentTab = AppTab.fromKey(pendingTabKey)
+        }
+        if (!pendingEnvironmentKey.isNullOrBlank()) {
+            mainViewModel.setEnvironment(TftEnvironment.fromRaw(pendingEnvironmentKey))
+        }
+        if (!pendingTabKey.isNullOrBlank() || !pendingEnvironmentKey.isNullOrBlank()) {
+            onConsumedNavigationSignal()
+        }
+    }
 
-                                override fun doUpdateVisitedHistory(
-                                    view: WebView,
-                                    url: String?,
-                                    isReload: Boolean
-                                ) {
-                                    canGoBack = view.canGoBack()
-                                }
-                            }
-                            loadUrl("https://js-tft.co.uk/")
-                            webView = this
-                        }
-                    }
-                )
+
+    // Automatically check for Comp Updates on app load (in MainViewModel init) and App Updates on open/resume,
+    // and ensure background monitoring is scheduled whenever the app moves to the background.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, mainViewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> mainViewModel.onAppResumed()
+                Lifecycle.Event.ON_PAUSE -> mainViewModel.onAppPaused()
+                Lifecycle.Event.ON_STOP -> PatchMonitorWorker.schedulePeriodicAndChainedBackgroundChecks(context)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            mainViewModel.onAppPaused()
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(initialEnvironmentKey) {
+        if (!initialEnvironmentKey.isNullOrBlank()) {
+            mainViewModel.setEnvironment(TftEnvironment.fromRaw(initialEnvironmentKey))
+        }
+    }
+
+    LaunchedEffect(openAppUpdateOnLaunch, appUpdateState.status) {
+        if (openAppUpdateOnLaunch) {
+            if (hasPendingAppUpdate) {
+                mainViewModel.openAppUpdateDialog()
+                onConsumedAppUpdateSignal()
+            } else {
+                mainViewModel.checkForAppUpdate(userInitiated = true)
+                onConsumedAppUpdateSignal()
             }
         }
     }
-}
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(snackbarMessage) {
+        snackbarMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            mainViewModel.consumeSnackbar()
+        }
+    }
+
+    val toggleOverlayAction = {
+        if (isOverlayRunning) {
+            OverlayController.stop(context)
+            mainViewModel.showMessage("Live Match Overlay closed.")
+        } else if (!OverlayController.canDrawOverlays(context)) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}")
+            )
+            context.startActivity(intent)
+            mainViewModel.showMessage("Grant 'Display over other apps' permission to launch the floating overlay.")
+        } else {
+            OverlayController.start(context)
+            mainViewModel.showMessage("Floating Hextech Overlay active! Tap the bubble anytime.")
+        }
+    }
+
+    TacticiansForgeTheme(themeMode = themeMode) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useNavRail = maxWidth >= 600.dp
+            val compactRailLabels = maxHeight >= 360.dp
+
+            Scaffold(
+                contentWindowInsets = WindowInsets.safeDrawing,
+                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                bottomBar = {
+                    if (!useNavRail) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                            )
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 4.dp
+                            ) {
+                                val navItemColors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                AppTab.entries.forEach { tab ->
+                                    val selected = currentTab == tab
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { currentTab = tab },
+                                        colors = navItemColors,
+                                        icon = {
+                                            val navIcon = if (selected) tab.selectedIcon else tab.unselectedIcon
+                                            val showTabBadge = (tab == AppTab.ABOUT && hasPendingAppUpdate) ||
+                                                (tab == AppTab.PATCHES && hasUnreadPatchUpdate)
+                                            if (showTabBadge) {
+                                                BadgedBox(badge = { Badge() }) {
+                                                    Icon(
+                                                        imageVector = navIcon,
+                                                        contentDescription = stringResource(tab.labelRes)
+                                                    )
+                                                }
+                                            } else {
+                                                Icon(
+                                                    imageVector = navIcon,
+                                                    contentDescription = stringResource(tab.labelRes)
+                                                )
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                text = stringResource(tab.labelRes),
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("nav_${tab.key}")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (useNavRail) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ) {
+                            val railColors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            AppTab.entries.forEach { tab ->
+                                val selected = currentTab == tab
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { currentTab = tab },
+                                    colors = railColors,
+                                    alwaysShowLabel = compactRailLabels,
+                                    icon = {
+                                        val railIcon = if (selected) tab.selectedIcon else tab.unselectedIcon
+                                        val showRailBadge = (tab == AppTab.ABOUT && hasPendingAppUpdate) ||
+                                            (tab == AppTab.PATCHES && hasUnreadPatchUpdate)
+                                        if (showRailBadge) {
+                                            BadgedBox(badge = { Badge() }) {
+                                                Icon(
+                                                    imageVector = railIcon,
+                                                    contentDescription = stringResource(tab.labelRes)
+                                                )
+                                            }
+                                        } else {
+                                            Icon(
+                                                imageVector = railIcon,
+                                                contentDescription = stringResource(tab.labelRes)
+                                            )
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = stringResource(tab.labelRes),
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("nav_${tab.key}")
+                                )
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                    ) {
+                        AppUpdateInAppBanner(
+                            updateState = appUpdateState,
+                            onOpenDetails = mainViewModel::openAppUpdateDialog,
+                            onDownloadAndInstall = mainViewModel::downloadAndInstallAppUpdate,
+                            onInstallReady = mainViewModel::installReadyAppUpdate,
+                            onOpenStoreUpdate = mainViewModel::openAppUpdateDestination,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            val contentModifier = Modifier.fillMaxSize()
+                            val tabStateHolder = rememberSaveableStateHolder()
+                        Crossfade(
+                            targetState = currentTab,
+                            animationSpec = tween(durationMillis = 135),
+                            label = "mainTabCrossfade"
+                        ) { tab ->
+                            tabStateHolder.SaveableStateProvider(if (tab == AppTab.META) tab.key else tab.key + "-" + tabVisitCount) {
+                                when (tab) {
+                                     AppTab.META -> MetaSnapshotsScreen(
+                                        environment = environment,
+                                        onSelectEnvironment = mainViewModel::setEnvironment,
+                                        comps = metaComps,
+                                        favoritesState = favoritesState,
+                                        liveVersionInfo = liveVersionInfo,
+                                        offlineCacheStatus = offlineCacheStatus,
+                                        isRefreshing = isRefreshingVersions,
+                                        isCheckingAppUpdate = appUpdateState.status is AppUpdateStatus.Checking,
+                                        isGuestMode = true,
+                                        isOverlayRunning = isOverlayRunning,
+                                        onRefreshSync = {
+                                            mainViewModel.refreshPatchVersions(notifyIfUpdated = true)
+                                        },
+                                        onCheckAppUpdates = {
+                                            mainViewModel.checkForAppUpdate(userInitiated = true)
+                                        },
+                                        onSignInRequested = {},
+                                        onToggleOverlay = toggleOverlayAction,
+                                        onToggleFavorite = mainViewModel::toggleFavorite,
+                                        onTogglePin = mainViewModel::toggleOverlayPin,
+                                        onCreateCustomComp = mainViewModel::saveCustomFavorite,
+                                        copiedCompId = copiedCompId,
+                                        onCopyCompCode = mainViewModel::copyCompTeamCode,
+                                        patches = patchFeed,
+                                        champions = championTiers,
+                                        items = itemTiers,
+                                        modifier = contentModifier
+                                    )
+                                    AppTab.TIERS -> {
+                                        val currentFavorites = (favoritesState as? UiState.Success)?.data.orEmpty()
+                                        val favIds = remember(currentFavorites) {
+                                            currentFavorites.map { it.compId.ifBlank { it.id } }.toSet()
+                                        }
+                                        val pinIds = remember(currentFavorites) {
+                                            currentFavorites.filter { it.pinnedToOverlay }.map { it.compId.ifBlank { it.id } }.toSet()
+                                        }
+                                        ChampionTierListScreen(
+                                            environment = environment,
+                                            onSelectEnvironment = mainViewModel::setEnvironment,
+                                            champions = championTiers,
+                                            traits = traitTiers,
+                                            items = itemTiers,
+                                            augments = augmentTiers,
+                                            liveVersionInfo = liveVersionInfo,
+                                            offlineCacheStatus = offlineCacheStatus,
+                                            isRefreshing = isRefreshingVersions,
+                                            isGuestMode = true,
+                                            onRefreshSync = {
+                                                mainViewModel.refreshPatchVersions(notifyIfUpdated = true)
+                                            },
+                                            onSignInRequested = {},
+                                            patches = patchFeed,
+                                            comps = metaComps,
+                                            favoriteIds = favIds,
+                                            pinnedIds = pinIds,
+                                            onToggleFavorite = mainViewModel::toggleFavorite,
+                                            onTogglePin = mainViewModel::toggleOverlayPin,
+                                            copiedCompId = copiedCompId,
+                                            onCopyCompCode = mainViewModel::copyCompTeamCode,
+                                            modifier = contentModifier
+                                        )
+                                    }
+
+                                    AppTab.PATCHES -> PatchesScreen(
+                                        environment = environment,
+                                        onSelectEnvironment = mainViewModel::setEnvironment,
+                                        patches = patchFeed,
+                                        liveVersionInfo = liveVersionInfo,
+                                        isRefreshingVersions = isRefreshingVersions,
+                                        onRefreshVersions = { mainViewModel.refreshPatchVersions(notifyIfUpdated = true) },
+                                        modifier = contentModifier
+                                    )
+
+                                    AppTab.ABOUT -> AboutScreen(
+                                        environment = environment,
+                                        patches = patchFeed,
+                                        preferences = preferences,
+                                        themeMode = themeMode,
+                                        isOverlayRunning = isOverlayRunning,
+                                        appUpdateState = appUpdateState,
+                                         onCheckAppUpdate = { mainViewModel.checkForAppUpdate(userInitiated = true) },
+                                         onSaveGithubRepo = mainViewModel::saveGithubRepo,
+                                         onToggleAppUpdateAlerts = mainViewModel::setAppUpdateAlertsEnabled,
+                                         onDownloadAndInstallUpdate = mainViewModel::downloadAndInstallAppUpdate,
+                                         onInstallReadyUpdate = mainViewModel::installReadyAppUpdate,
+                                         onOpenInstallPermission = mainViewModel::openInstallPermissionSettings,
+                                         onOpenPlayStoreUpdate = mainViewModel::openPlayStorePage,
+                                         onOpenGitHubReleaseUpdate = mainViewModel::openGitHubReleasePage,
+                                         onOpenAppUpdateDialog = mainViewModel::openAppUpdateDialog,
+                                         onUpdateAlertSettings = mainViewModel::updateAlertSettings,
+                                         onSetThemeMode = mainViewModel::setThemeMode,
+                                         onToggleOverlay = toggleOverlayAction,
+                                         onShowMessage = mainViewModel::showMessage,
+                                         onClearLocalData = mainViewModel::clearLocalAppData,
+                                         modifier = contentModifier
+                                     )
+                                 }
+                             }
+                         }
+                         }
+                     }
+                 }
+             }
+         }
+
+         AppUpdatePromptDialog(
+             updateState = appUpdateState,
+             onDismissLater = { mainViewModel.dismissAppUpdateDialog(suppressThisReleaseOnLaunch = true) },
+             onDownloadAndInstall = mainViewModel::downloadAndInstallAppUpdate,
+             onInstallReady = mainViewModel::installReadyAppUpdate,
+             onOpenPlayStore = mainViewModel::openPlayStorePage,
+             onOpenGitHubUpdate = mainViewModel::openGitHubReleasePage
+         )
+     }
+ }

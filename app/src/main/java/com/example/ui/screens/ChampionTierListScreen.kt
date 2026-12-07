@@ -6,6 +6,8 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -56,10 +58,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.AugmentTier
 import com.example.data.model.AugmentTierEntry
 import com.example.data.model.ChampionTierEntry
@@ -120,8 +127,11 @@ fun ChampionTierListScreen(
     onTogglePin: ((String, Boolean) -> Unit)? = null,
     copiedCompId: String? = null,
     onCopyCompCode: ((MetaComp) -> Unit)? = null,
+    onOpenComps: () -> Unit = {},
+    onOpenTool: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var showChooser by rememberSaveable { mutableStateOf(true) }
     var activeSubTab by rememberSaveable { mutableStateOf(TierCatalogTab.CHAMPIONS) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedTier by remember { mutableStateOf<TierRank?>(null) }
@@ -351,6 +361,33 @@ fun ChampionTierListScreen(
         }
     }
 
+
+    if (showChooser) {
+        val liveN = comps.count { it.environment == TftEnvironment.LIVE }
+        val pbeN = comps.count { it.environment == TftEnvironment.PBE }
+        Column(modifier = modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("\u2190 Home", color = Color(0xFF2DD4BF), fontSize = 15.sp)
+            Text("Browse the set", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color(0xFFEEF1FF))
+            Text("Set 19 \u00b7 Prismatic Tour \u00b7 LIVE \u00b7 19.1", color = Color(0xFF9AA3C7), fontSize = 15.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
+                BrowseCard("Champions", "Every champion in the set, grouped by cost", "${champions.count { it.environment == environment }} champions", "https://js-tft.co.uk/assets/home/Jinx_0.jpg", Modifier.weight(1f)) { activeSubTab = TierCatalogTab.CHAMPIONS; showChooser = false }
+                BrowseCard("Items", "Combined items, components and artifacts", "${items.count { it.environment == environment }} items", "https://js-tft.co.uk/assets/home/browse-items.jpg", Modifier.weight(1f)) { activeSubTab = TierCatalogTab.ITEMS; showChooser = false }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
+                BrowseCard("Augments", "Every augment in the set, by tier", "${augments.count { it.environment == environment }} augments", "https://js-tft.co.uk/assets/home/browse-augments.jpg", Modifier.weight(1f)) { activeSubTab = TierCatalogTab.AUGMENTS; showChooser = false }
+                BrowseCard("Compositions", "Meta comps with tiers, hex boards and level guides", "$liveN live \u00b7 $pbeN PBE", "https://js-tft.co.uk/assets/home/Yone_0.jpg", Modifier.weight(1f)) { onOpenComps() }
+            }
+            BrowseCard("Guides", "Set 19 gameplay guides \u2014 beginner, econ, levelling, positioning", "12 guides & tools", "https://js-tft.co.uk/assets/home/browse-guides.jpg", Modifier.fillMaxWidth().weight(0.8f)) { onOpenTool("https://js-tft.co.uk/#/browse/guides") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Team builder" to "https://js-tft.co.uk/#/builder", "Comp finder" to "https://js-tft.co.uk/#/finder", "Calculators" to "https://js-tft.co.uk/#/tools").forEach { (label, url) ->
+                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF141B3D), border = BorderStroke(1.dp, Color(0xFF2A3560)), modifier = Modifier.weight(1f).clickable { onOpenTool(url) }) {
+                        Text(label, color = Color(0xFFF2B01E), fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp))
+                    }
+                }
+            }
+        }
+        return
+    }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val columns = when {
             maxWidth >= 1040.dp -> 3
@@ -1537,3 +1574,19 @@ private fun TraitTierCard(
     }
 }
 
+
+@Composable
+private fun BrowseCard(title: String, desc: String, count: String, banner: String, modifier: Modifier, onClick: () -> Unit) {
+    Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF141B3D), border = BorderStroke(1.dp, Color(0xFF2A3560)), modifier = modifier.fillMaxSize().clickable { onClick() }) {
+        Column {
+            AsyncImage(model = banner, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().weight(1f).background(Color(0xFF070D1F)))
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, color = Color(0xFF2DD4BF), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(desc, color = Color(0xFF9AA3C7), fontSize = 12.5.sp)
+                Surface(shape = RoundedCornerShape(999.dp), color = Color.Transparent, border = BorderStroke(1.dp, Color(0xFF2A3560))) {
+                    Text(count, color = Color(0xFFF2B01E), fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+                }
+            }
+        }
+    }
+}

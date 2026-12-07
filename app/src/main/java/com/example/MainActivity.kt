@@ -625,6 +625,8 @@ private fun MainWorkspace(
                                             onTogglePin = mainViewModel::toggleOverlayPin,
                                             copiedCompId = copiedCompId,
                                             onCopyCompCode = mainViewModel::copyCompTeamCode,
+                                            onOpenComps = { currentTab = AppTab.META },
+                                            onOpenTool = { url -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) },
                                             modifier = contentModifier
                                         )
                                     }

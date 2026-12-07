@@ -45,9 +45,9 @@ mobile-app UI. Phones keep the bottom nav plus a back button (see below).
 - **Patches** — LIVE 19.1 / NEXT 19.2 / PBE 19.2-PBE cards with the **full
   official patch notes rendered inline** under each card (expandable), plus
   the Riot source link (see Patch notes)
-- **Contact** — no form and no message intake (removed 7 Dec 2026,
-  zero personal data). The contact page shows a Discord invite link
-  only when `DISCORD_INVITE_URL` in `app.js` is set by Jordon; contact
+- **Contact** — page removed entirely 7 Dec 2026 (zero personal
+  data). A Discord invite link appears on the About page/footer only
+  when `DISCORD_INVITE_URL` in `app.js` is set by Jordon; contact
   then happens on Discord under Discord's terms. No email address is
   assembled or exposed anywhere in served code. No donations or tip
   jar are solicited (removed

@@ -366,7 +366,7 @@ function goMobileBack() {
 }
 
 /* ---------- router ---------- */
-const NAVPAGE = { home: "home", browse: "browse", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", comp: "comps", builder: "comps", finder: "comps", patches: "patches", contact: "contact", search: "browse", privacy: "contact", terms: "contact" };
+const NAVPAGE = { home: "home", browse: "browse", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", comp: "comps", builder: "comps", finder: "comps", patches: "patches", search: "browse", privacy: "home", terms: "home" };
 function route() {
   const h = (location.hash || "#/").replace(/^#/, "");
   const parts = h.split("/").filter(Boolean);
@@ -413,7 +413,7 @@ function route() {
   if (page === "aug" && parts[1]) { renderItems19(null, "augments"); return openAug19Sheet(decodeURIComponent(parts[1]), "#/items"); }
   if (page === "trait" && parts[1]) { renderItems19(null, "traits"); return openTrait19Sheet(decodeURIComponent(parts[1]), "#/items"); }
   if (page === "patches") return renderPatches();
-  if (page === "contact") return renderContact();
+  if (page === "contact") { location.hash = "#/"; return; } /* contact page removed 7 Dec 2026 */
   if (page === "favs") return renderFavs();
   if (page === "about") return renderAbout();
   if (page === "guides") return renderGuides();
@@ -1624,31 +1624,15 @@ function renderPatches() {
   </section>`;
 }
 
-/* ---------- CONTACT ----------
-   No contact form and no message intake: the site collects no
-   personal data, so there is nothing to store or process. Contact
-   happens off-site on Discord. DISCORD_INVITE_URL is set by Jordon;
-   while it is empty no link (and no placeholder) is shown. No
-   donations/tips are solicited: monetisation is only permitted
-   for an Approved/Acknowledged Riot API product, and approval is
-   still pending (checked 7 Dec 2026). */
+/* ---------- DISCORD ----------
+   No contact page, form or message intake: the site collects no
+   personal data. DISCORD_INVITE_URL is set by Jordon; while empty
+   no link (and no placeholder) is shown. When set it appears on
+   the About page/footer as a plain outbound link. */
 const DISCORD_INVITE_URL = "";
-function renderContact() {
-  $("#view").innerHTML = `
-  <section>
-    <p><a href="#/">← Home</a></p>
-    <h1>Contact</h1>
-    <p class="sub">This site has no contact form and no user accounts, and collects no personal data.</p>
-    <p><a href="#/about">About this site</a> — what Tactician's Forge is and the Riot disclaimer. · <a href="#/privacy">Privacy policy</a> · <a href="#/terms">Terms of use</a></p>
-    <div class="card contact-card">
-      ${DISCORD_INVITE_URL ? `<p class="kv">Questions or feedback? Join us on Discord:</p>
-      <p><a class="btn gold" href="${esc(DISCORD_INVITE_URL)}" target="_blank" rel="noopener noreferrer">Join the Discord</a></p>
-      <p class="muted small">Discord is a separate service — anything you share there is handled under Discord's own terms and privacy policy, not by this site.</p>`
-      : `<p class="kv">There is currently no contact route published here. Nothing you type on this site is sent anywhere — favourites and settings stay on your device.</p>`}
-      <p class="kv"><b>Copyright / takedown:</b> if you believe anything here infringes your rights, please use the abuse process of the domain registrar or hosting provider for this site's domain, with details of the material and where it appears.</p>
-    </div>
-    <div class="notice">Tactician's Forge is an unofficial companion for Teamfight Tactics, made by Jordon.</div>
-  </section>`;
+function discordLinkHtml() {
+  if (!DISCORD_INVITE_URL) return "";
+  return ` · <a href="${esc(DISCORD_INVITE_URL)}" target="_blank" rel="noopener noreferrer">Discord</a>`;
 }
 
 /* ---------- FAVOURITES / ABOUT ---------- */
@@ -1694,6 +1678,7 @@ function renderAbout() {
       <p class="meta">Unofficial companion for Teamfight Tactics.</p>
       <p class="kv" style="margin-top:10px">Tactician's Forge isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. Tactician's Forge was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
       <p class="kv" style="margin-top:10px">Read-only reference companion: zero memory reading, zero game hooks, zero screen scraping, zero input automation.</p>
+      ${DISCORD_INVITE_URL ? `<p class="kv" style="margin-top:10px">Questions or feedback? <a href="${esc(DISCORD_INVITE_URL)}" target="_blank" rel="noopener noreferrer">Join the Discord</a>. Discord is a separate service — anything you share there is handled under Discord's own terms and privacy policy, not by this site.</p>` : ""}
     </div>
     <h2 class="teal">What's in v2 — and what isn't</h2>
     <div class="card">
@@ -1704,7 +1689,7 @@ function renderAbout() {
     <div class="card">
       <p class="kv">No ads, no tracking scripts, self-hosted icons. The site is a PWA: install it from your browser (Add to Home screen / Install) and the current patch's champions, items, comps and guides keep working offline. <button class="btn gold" data-install-app type="button">Install the app</button></p>
     </div>
-    <div class="footer">Tactician's Forge web v2 · Set ${LIVE_SET_NUM} live (patch ${esc(livePatchLabel())}) · <a href="#/privacy">Privacy</a> · <a href="#/terms">Terms</a> · <a href="#/contact">Contact</a></div>
+    <div class="footer">Tactician's Forge web v2 · Set ${LIVE_SET_NUM} live (patch ${esc(livePatchLabel())}) · <a href="#/privacy">Privacy</a> · <a href="#/terms">Terms</a>${discordLinkHtml()}</div>
   </section>`;
 }
 
@@ -2317,13 +2302,13 @@ function renderTools(root) {
 function renderPrivacy() {
   $("#view").innerHTML = `
   <section>
-    <p><a href="#/">← Home</a> · <a href="#/terms">Terms of use</a> · <a href="#/contact">Contact</a></p>
+    <p><a href="#/">← Home</a> · <a href="#/terms">Terms of use</a></p>
     <h1>Privacy policy</h1>
     <p class="sub">Last updated 7 December 2026. Tactician's Forge is run by Jordon as an unofficial fan project.</p>
     <div class="card">
       <h3>We collect no personal data</h3>
       <p class="kv"><b>No user accounts:</b> there are no user accounts on this site, and nothing you save here is sent to us or stored on our server.</p>
-      <p class="kv"><b>No contact form:</b> this site takes in no messages. If a Discord link is shown on the contact page, contact happens on Discord, a separate service handled under Discord's own terms and privacy policy — not by this site.</p>
+      <p class="kv"><b>No contact form:</b> this site takes in no messages. If a Discord link is shown on the About page, contact happens on Discord, a separate service handled under Discord's own terms and privacy policy — not by this site.</p>
       <p class="kv"><b>Browsing and device storage:</b> the site sets no advertising or tracking cookies and runs no analytics. It stores settings on your device only — favourites, your saved Riot ID, saved player searches, team-builder boards, finder choices and the live/PBE choice — using local storage, and caches pages and data in a service worker so the site works offline. This storage is strictly necessary for those features and never leaves your device. Clearing your browser data removes it, and the favourites page has a clear-device-data option.</p>
       <p class="kv"><b>Player lookup:</b> player lookup is switched off. Searches are saved on your device only and are not sent to this site's server or to Riot. It will only be switched on if the data-protection position is revisited first.</p>
       <p class="kv"><b>Server logs:</b> the hosting server does not keep access logs with IP addresses for this site.</p>
@@ -2337,7 +2322,7 @@ function renderPrivacy() {
 function renderTerms() {
   $("#view").innerHTML = `
   <section>
-    <p><a href="#/">← Home</a> · <a href="#/privacy">Privacy policy</a> · <a href="#/contact">Contact</a></p>
+    <p><a href="#/">← Home</a> · <a href="#/privacy">Privacy policy</a></p>
     <h1>Terms of use</h1>
     <p class="sub">Last updated 7 December 2026.</p>
     <div class="card">

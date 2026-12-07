@@ -143,7 +143,7 @@ def main(argv):
                    "saved on this device only"):
         if needle not in app_js:
             errors.append("app.js privacy/terms missing %r" % needle)
-    for bad in ("/api/contact", "/api/player"):
+    for bad in ("/api/contact", "/api/player", "#/contact", "renderContact"):
         if bad in app_js:
             errors.append("personal-data endpoint %r still in app.js" % bad)
     if 'page === "profile"' not in app_js or '"#/player"' not in app_js:

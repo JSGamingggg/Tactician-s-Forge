@@ -68,6 +68,15 @@ SPECIAL_ITEMS = {
     "sparringgloves": "Sparring Gloves", "recurvebow": "Recurve Bow",
     "chainvest": "Chain Vest", "negatroncloak": "Negatron Cloak",
     "giantsbelt": "Giant's Belt", "needlesslylargerod": "Needlessly Large Rod",
+    # Internal API names -> display names (7 Dec 2026 audit: Oceansong is
+    # Beach Pop's internal name, Mosher is Slayer's, Heavenscale items are
+    # the Gu Feng scrolls).
+    "oceansongemblem": "Beach Pop Emblem",
+    "mosheremblem": "Slayer Emblem",
+    "heavenscaledangerousitem": "Scroll of The Beast",
+    "heavenscaleheavenlyprayer": "Scroll of Heavenly Prayer",
+    "illbeatsemblem": "IllBeats Emblem",
+    "kdaemblem": "K/DA Emblem",
 }
 # Set props / instruments, not champions (the app filters these too).
 NON_CHAMPIONS = {"ukelele", "maracas", "demonvisioninfernalidol", "demonvision",
@@ -219,6 +228,9 @@ class Catalog:
             disp = "R&B"
         if disp == "K D A":
             disp = "KDA"
+        # Internal trait names -> display names.
+        disp = {"Oceansong": "Beach Pop", "Ocean Song": "Beach Pop",
+                "Mosher": "Slayer", "Heavenscale": "Gu Feng"}.get(disp, disp)
         return disp
 
 

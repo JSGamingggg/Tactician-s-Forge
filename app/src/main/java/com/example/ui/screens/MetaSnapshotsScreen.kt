@@ -180,8 +180,6 @@ fun MetaSnapshotsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    LaunchedEffect(Unit) { TftAssetIconResolver.loadShowChampionSkins(context) }
-    val showSkins = TftAssetIconResolver.showChampionSkins
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf("ALL") }
     var showFavoritesOnly by rememberSaveable { mutableStateOf(false) }
@@ -471,20 +469,6 @@ fun MetaSnapshotsScreen(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
-                                    )
-                                }
-                                item {
-                                    FilterChip(
-                                        selected = showSkins,
-                                        onClick = { TftAssetIconResolver.setShowChampionSkins(context, !showSkins) },
-                                        colors = chipColors,
-                                        label = {
-                                            Text(
-                                                text = if (showSkins) "Skins on" else "Skins off",
-                                                fontWeight = if (showSkins) FontWeight.Bold else FontWeight.Medium
-                                            )
-                                        },
-                                        modifier = Modifier.testTag("skins_toggle_chip")
                                     )
                                 }
                                 items(META_FILTER_OPTIONS, key = { it.first }) { (key, label) ->

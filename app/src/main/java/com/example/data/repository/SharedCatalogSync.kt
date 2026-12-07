@@ -297,6 +297,12 @@ object SharedCatalogSync {
         val win = obj.optDouble("winRate", 0.0)
         val games = obj.optLong("games", 0L)
         val trend = if (obj.has("trend") && !obj.isNull("trend")) obj.optDouble("trend", 0.0) else null
+        val trendText = when {
+            trend == null -> "new"
+            kotlin.math.abs(trend) < 0.005 -> "steady"
+            trend < 0 -> "avg place ${"%.2f".format(Locale.US, trend)} since the last update"
+            else -> "avg place +${"%.2f".format(Locale.US, trend)} since the last update"
+        }
         // Stats, early opener, carousel and tips already have clean
         // dedicated sections in comp detail; never pack them into
         // notes/levelingGuide or they render as a duplicated raw dump.

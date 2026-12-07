@@ -1625,58 +1625,30 @@ function renderPatches() {
 }
 
 /* ---------- CONTACT ----------
-   The form posts to the site's own server endpoint (/api/contact, see
-   server/player_api.py), which stores the message for Jordon to read.
-   No email address is assembled or exposed anywhere in served code.
-   No donations/tips are solicited: monetisation is only permitted
+   No contact form and no message intake: the site collects no
+   personal data, so there is nothing to store or process. Contact
+   happens off-site on Discord. DISCORD_INVITE_URL is set by Jordon;
+   while it is empty no link (and no placeholder) is shown. No
+   donations/tips are solicited: monetisation is only permitted
    for an Approved/Acknowledged Riot API product, and approval is
    still pending (checked 7 Dec 2026). */
+const DISCORD_INVITE_URL = "";
 function renderContact() {
   $("#view").innerHTML = `
   <section>
     <p><a href="#/">← Home</a></p>
-    <h1>Contact us</h1>
-    <p class="sub">Questions, feedback, or a comp you want featured — send it straight to Jordon.</p>
+    <h1>Contact</h1>
+    <p class="sub">This site has no contact form and no user accounts, and collects no personal data.</p>
     <p><a href="#/about">About this site</a> — what Tactician's Forge is and the Riot disclaimer. · <a href="#/privacy">Privacy policy</a> · <a href="#/terms">Terms of use</a></p>
     <div class="card contact-card">
-      <form id="contactForm" class="contact-form">
-        <label>Your name
-          <input name="name" type="text" placeholder="Your name" autocomplete="name" maxlength="80" required>
-        </label>
-        <label>Your message
-          <textarea name="message" rows="6" placeholder="Tell us what's on your mind…" maxlength="4000" required></textarea>
-        </label>
-        <input name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
-        <button class="btn gold" type="submit" id="contactSend">Send feedback</button>
-        <p class="muted small" id="contactStatus">Your message is stored on this site's server for Jordon to read. Please do not include passwords or payment details.</p>
-      </form>
+      ${DISCORD_INVITE_URL ? `<p class="kv">Questions or feedback? Join us on Discord:</p>
+      <p><a class="btn gold" href="${esc(DISCORD_INVITE_URL)}" target="_blank" rel="noopener noreferrer">Join the Discord</a></p>
+      <p class="muted small">Discord is a separate service — anything you share there is handled under Discord's own terms and privacy policy, not by this site.</p>`
+      : `<p class="kv">There is currently no contact route published here. Nothing you type on this site is sent anywhere — favourites and settings stay on your device.</p>`}
+      <p class="kv"><b>Copyright / takedown:</b> if you believe anything here infringes your rights, please use the abuse process of the domain registrar or hosting provider for this site's domain, with details of the material and where it appears.</p>
     </div>
     <div class="notice">Tactician's Forge is an unofficial companion for Teamfight Tactics, made by Jordon.</div>
   </section>`;
-  $("#contactForm").addEventListener("submit", async e => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    const name = (fd.get("name") || "").toString().trim();
-    const message = (fd.get("message") || "").toString().trim();
-    const website = (fd.get("website") || "").toString();
-    const status = $("#contactStatus"), btn = $("#contactSend");
-    if (!name || !message) return;
-    btn.disabled = true; status.textContent = "Sending…";
-    try {
-      const r = await fetch("/api/contact", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, message, website })
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok || !data.ok) throw new Error(data.message || "send failed");
-      e.target.reset();
-      status.textContent = "Thanks — your message has been sent to Jordon.";
-      toast("Message sent — thank you.");
-    } catch (err) {
-      status.textContent = "Sorry — the message could not be sent just now. Please try again later.";
-    } finally { btn.disabled = false; }
-  });
 }
 
 /* ---------- FAVOURITES / ABOUT ---------- */
@@ -2337,31 +2309,28 @@ function renderTools(root) {
 
 /* ---------- PRIVACY + TERMS ----------
    Plain-English pages describing what the site actually does.
-   Checked against the code 7 Dec 2026: there are no user accounts;
-   favourites, the saved Riot ID and other settings live in local
-   storage on the device, pages/data are cached by a service worker,
-   contact-form messages are stored on the site server, and the
-   hosting server may keep standard technical logs. No ads, no
-   analytics, no tracking cookies. */
+   Checked against the code 7 Dec 2026: no user accounts, no
+   contact form or message intake, player lookup disabled and
+   sends nothing to the server, favourites/settings in local
+   storage on the device, service-worker cache, no access logs
+   with IP addresses retained. No ads, analytics or tracking. */
 function renderPrivacy() {
   $("#view").innerHTML = `
   <section>
     <p><a href="#/">← Home</a> · <a href="#/terms">Terms of use</a> · <a href="#/contact">Contact</a></p>
     <h1>Privacy policy</h1>
-    <p class="sub">Last updated 7 December 2026. Tactician's Forge is run by Jordon as an unofficial fan project. Use the <a href="#/contact">contact form</a> for any privacy question or request.</p>
+    <p class="sub">Last updated 7 December 2026. Tactician's Forge is run by Jordon as an unofficial fan project.</p>
     <div class="card">
-      <h3>What we collect and why</h3>
-      <p class="kv"><b>No user accounts:</b> there are no user accounts on this site, and nothing you save here is sent to us or stored on our server as part of an account.</p>
-      <p class="kv"><b>Browsing and device storage:</b> the site sets no advertising or tracking cookies and runs no analytics. It stores settings on your device only — favourites, your saved Riot ID, saved player searches, team-builder boards, finder choices and the live/PBE choice — using local storage, and caches pages and data in a service worker so the site works offline. This storage is strictly necessary for those features. Clearing your browser data removes it, and the favourites page has a clear-device-data option.</p>
-      <p class="kv"><b>Contact form:</b> if you send a message, your name and message are stored on this site's server for Jordon to read and reply to where possible. Please do not include passwords or payment details.</p>
-      <p class="kv"><b>Player lookup:</b> if you search for a player, the Riot ID and region you enter are sent to this site's server, which asks Riot's API for that player's public ranked data and may cache the result on the server for a short time so repeat searches are faster. A Riot ID you choose to save is kept in local storage on your device only.</p>
-      <p class="kv"><b>Server logs:</b> the hosting server may keep standard technical logs (such as IP address and pages requested) for security and fault-finding.</p>
-      <h3>Legal basis and retention</h3>
-      <p class="kv">Contact messages are processed to respond to you; player lookups to show the data you asked for; logs for legitimate security interests. Contact messages are kept only as long as needed to deal with them. Device data stays on your device until you clear it.</p>
+      <h3>We collect no personal data</h3>
+      <p class="kv"><b>No user accounts:</b> there are no user accounts on this site, and nothing you save here is sent to us or stored on our server.</p>
+      <p class="kv"><b>No contact form:</b> this site takes in no messages. If a Discord link is shown on the contact page, contact happens on Discord, a separate service handled under Discord's own terms and privacy policy — not by this site.</p>
+      <p class="kv"><b>Browsing and device storage:</b> the site sets no advertising or tracking cookies and runs no analytics. It stores settings on your device only — favourites, your saved Riot ID, saved player searches, team-builder boards, finder choices and the live/PBE choice — using local storage, and caches pages and data in a service worker so the site works offline. This storage is strictly necessary for those features and never leaves your device. Clearing your browser data removes it, and the favourites page has a clear-device-data option.</p>
+      <p class="kv"><b>Player lookup:</b> player lookup is switched off. Searches are saved on your device only and are not sent to this site's server or to Riot. It will only be switched on if the data-protection position is revisited first.</p>
+      <p class="kv"><b>Server logs:</b> the hosting server does not keep access logs with IP addresses for this site.</p>
       <h3>Sharing</h3>
-      <p class="kv">We do not sell personal data, and the site carries no advertising or analytics. The only outside service involved is Riot's API for player lookup, as described above; the site itself is served from its own server.</p>
+      <p class="kv">We do not sell or share personal data, because we do not collect any. The site carries no advertising or analytics and is served from its own server.</p>
       <h3>Your rights</h3>
-      <p class="kv">Under UK data protection law you can ask for access to, correction of, or deletion of your personal data, and object to or restrict its use. Use the contact form. You can also complain to the Information Commissioner's Office (ICO) if you are unhappy with how your data is handled.</p>
+      <p class="kv">Because we hold no personal data about you, there is nothing to access, correct or delete on our side; device data is removed by clearing your browser data. You can complain to the Information Commissioner's Office (ICO) if you are unhappy with how data is handled.</p>
     </div>
   </section>`;
 }
@@ -2375,7 +2344,7 @@ function renderTerms() {
       <p class="kv">Tactician's Forge is a free, unofficial fan-made companion for Teamfight Tactics. It is not endorsed by or affiliated with Riot Games. Teamfight Tactics, League of Legends, Riot Games and all associated properties, champion/item artwork and names are trademarks or copyrighted material of Riot Games, Inc. Tactician's Forge was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
       <p class="kv"><b>Use of the site:</b> for personal, non-commercial reference only. Do not scrape, resell, or present this site's content as your own or as official. Statistics and guides are provided as-is, may be out of date, and are not guaranteed accurate.</p>
       <p class="kv"><b>No user accounts:</b> there are no user accounts on this site. Favourites, your saved Riot ID and other settings are stored on your own device only, so clearing your browser data removes them and they do not follow you to another device.</p>
-      <p class="kv"><b>Copyright / takedown:</b> if you believe anything here infringes your rights, use the <a href="#/contact">contact form</a> with details of the material and where it appears, and it will be reviewed and removed promptly if appropriate.</p>
+      <p class="kv"><b>Copyright / takedown:</b> this site has no contact form and collects no personal data. If you believe anything here infringes your rights, please use the abuse process of the domain registrar or hosting provider for this site's domain, with details of the material and where it appears.</p>
       <p class="kv"><b>Liability:</b> to the extent permitted by law, the site is provided without warranties and Jordon is not liable for losses from using it. Nothing here limits liability that cannot be limited by law.</p>
       <p class="kv"><b>Changes:</b> these terms may be updated; the date above shows the current version.</p>
     </div>
@@ -3213,42 +3182,15 @@ function playerMatchHtml(m) {
   ${traits ? `<span class="tag-row" style="margin-top:6px">${traits}</span>` : ""}</span></div>`;
 }
 async function runPlayerLookup(gameName, tag, region) {
+  /* Player lookup is DISABLED for data-protection reasons: a Riot ID
+     search must not be sent to this site's server. The search is
+     saved on this device only. Re-enabling needs the ICO position
+     revisited first (see privacy policy). */
   const res = $("#playerResult");
-  res.innerHTML = `<p class="muted">Searching ${esc(gameName)}#${esc(tag)} (${esc(region)})…</p>`;
-  const btn = $("#playerSearchBtn");
-  if (btn) btn.disabled = true;
-  try {
-    const url = "/api/player?gameName=" + encodeURIComponent(gameName) + "&tagLine=" + encodeURIComponent(tag) + "&region=" + encodeURIComponent(region);
-    const r = await fetch(url);
-    let data = null;
-    try { data = await r.json(); } catch (e) {}
-    if (r.ok && data) {
-      playerSaveSearch(gameName + "#" + tag, region);
-      const note = $("#playerKeyNotice");
-      if (note) note.style.display = "none";
-      res.innerHTML = `
-      <div class="card"><h3>${esc(data.riotId.gameName)}#${esc(data.riotId.tagLine)} <span class="muted small">(${esc(data.region)})</span></h3>
-      ${playerRankHtml(data.rank)}
-      <p class="muted small" style="margin-top:6px">Last ${esc((data.matches || []).length)} ranked Set ${LIVE_SET_NUM} games${data.cached ? " · served from cache" : ""}.</p></div>
-      ${(data.matches || []).length ? (data.matches || []).map(playerMatchHtml).join("") : `<div class="empty">No ranked Set ${LIVE_SET_NUM} games found for this player yet.</div>`}`;
-      renderPlayerSaved();
-      toast("Player found");
-    } else if (r.status === 503 && data && data.error === "not_configured") {
-      playerSaveSearch(gameName + "#" + tag, region);
-      renderPlayerSaved();
-      res.innerHTML = `<div class="notice"><b>Not live yet — needs a Riot API key.</b><br>Player lookup needs a Riot Games API key, and no key has been added to the server. Your search was saved on this device only; no player data was fetched.</div>`;
-      toast("Saved — waiting for the Riot API key");
-    } else if (r.status === 404) {
-      res.innerHTML = `<div class="notice">No player found with that Riot ID — check the spelling, tagline and region.</div>`;
-    } else if (r.status === 503 && data && data.error === "rate_limited") {
-      res.innerHTML = `<div class="notice">Riot is rate-limiting lookups right now — try again in ${esc(data.retryAfter || 10)} seconds.</div>`;
-    } else {
-      res.innerHTML = `<div class="notice">Riot's API did not answer — try again in a moment.</div>`;
-    }
-  } catch (e) {
-    res.innerHTML = `<div class="notice">Couldn't reach the lookup service — check your connection and try again.</div>`;
-  }
-  if (btn) btn.disabled = false;
+  playerSaveSearch(gameName + "#" + tag, region);
+  renderPlayerSaved();
+  res.innerHTML = `<div class="notice"><b>Player lookup is switched off.</b><br>Your search was saved on this device only; nothing was sent to the server and no player data was fetched.</div>`;
+  toast("Saved on this device — lookup is off");
 }
 function renderPlayerSaved() {
   const saved = playerSearches();
@@ -3356,9 +3298,8 @@ function renderPlayer() {
     <h1>Player lookup — Riot ID search</h1>
     <p class="sub">Rank, LP, recent placements, comps played and augments taken — for any Riot ID.</p>
     <div class="card gold-border" id="playerKeyNotice">
-      <h3>⚠️ Not live yet — needs a Riot API key</h3>
-      <p class="meta">Player lookup needs a Riot Games API key, and no key has been added to the server. Until one exists, searches are saved on this device only and no player data is fetched — nothing shown below is real player data, because there is none.</p>
-      <p class="meta" style="margin-top:8px">When a key is added, this same search will return: rank + LP, the last 20 placements in order, the comps played in those games, and the augments taken.</p>
+      <h3>⚠️ Player lookup is switched off</h3>
+      <p class="meta">Player lookup is disabled so this site collects no personal data. Searches are saved on this device only and are not sent anywhere — no player data is fetched.</p>
     </div>
     <div id="myRiotBox"></div>
     <div class="card">
@@ -3374,7 +3315,7 @@ function renderPlayer() {
           <select name="region" class="sel">${PLAYER_REGIONS.map(r => `<option value="${r}"${r === "EUW" ? " selected" : ""}>${r}</option>`).join("")}</select>
         </label>
         <button class="btn gold" type="submit" id="playerSearchBtn">Search player</button>
-        <p class="muted small">Rank and match history come from the official Riot API via our server — the API key is never in your browser. Searches are saved on this device only.</p>
+        <p class="muted small">Searches are saved on this device only and are not sent to any server.</p>
       </form>
       <div id="playerResult" style="margin-top:12px"></div>
       <div id="playerSaved"></div>
@@ -3386,14 +3327,6 @@ function renderPlayer() {
     e.preventDefault();
     const fd = new FormData(e.target);
     runPlayerLookup((fd.get("gameName") || "").toString().trim(), (fd.get("tag") || "").toString().trim(), (fd.get("region") || "EUW").toString().trim().toUpperCase());
-  });
-  fetch("/api/player/status").then(r => r.json()).then(st => {
-    const note = $("#playerKeyNotice");
-    if (!note) return;
-    if (st && st.configured) note.style.display = "none";
-  }).catch(() => {
-    const note = $("#playerKeyNotice");
-    if (note) note.querySelector("h3").textContent = "⚠️ Player lookup is temporarily unavailable";
   });
 }
 

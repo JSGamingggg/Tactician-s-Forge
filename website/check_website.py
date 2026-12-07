@@ -136,12 +136,16 @@ def main(argv):
     # --- privacy/terms accuracy (no-accounts reality) --------------------
     app_js = served["app.js"]
     for needle in ("no user accounts", "local storage", "service worker",
-                   "contact form", "stored on this site's server",
-                   "Server logs", "Copyright / takedown",
+                   "no contact form", "collect no personal data",
+                   "does not keep access logs", "Copyright / takedown",
+                   "DISCORD_INVITE_URL",
                    "not endorsed by or affiliated with Riot Games",
                    "saved on this device only"):
         if needle not in app_js:
             errors.append("app.js privacy/terms missing %r" % needle)
+    for bad in ("/api/contact", "/api/player"):
+        if bad in app_js:
+            errors.append("personal-data endpoint %r still in app.js" % bad)
     if 'page === "profile"' not in app_js or '"#/player"' not in app_js:
         errors.append("app.js missing old #/profile -> #/player redirect")
 

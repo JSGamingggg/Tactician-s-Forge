@@ -15,12 +15,11 @@ map Riot's API names like `TFT19_Augment_BuriedTreasures` to display
 names). This is the same approach the big TFT sites use: official Riot
 API, production key held server-side, heavy caching.
 
-Contact form: `POST /api/contact` with JSON `{name, message, website}`
-(the last is a honeypot) stores each message as one JSON line in
-`CONTACT_MESSAGES_FILE` (default `contact-messages.jsonl` inside
-`PLAYER_API_CACHE_DIR`), rate-limited to 5 messages per hour per IP.
-No email address is involved or exposed; read messages on the server,
-e.g. `cat /root/tft-player-api-cache/contact-messages.jsonl`.
+DISABLED 7 Dec 2026 (zero personal data): the contact form was
+removed (`POST /api/contact` answers 410, nothing is stored) and
+player lookup is gated off (`/api/player*` answers 410, Riot IDs are
+not read, cached or logged) pending Jordon's ICO decision. The
+lookup code below is dormant until that decision is revisited.
 
 Endpoint map (player lookup `GET`, all server-side, key in the `X-Riot-Token`
 header — never in the URL or the browser):

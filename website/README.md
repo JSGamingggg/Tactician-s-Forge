@@ -45,12 +45,12 @@ mobile-app UI. Phones keep the bottom nav plus a back button (see below).
 - **Patches** — LIVE 19.1 / NEXT 19.2 / PBE 19.2-PBE cards with the **full
   official patch notes rendered inline** under each card (expandable), plus
   the Riot source link (see Patch notes)
-- **Contact** — feedback form posting to the site's own server endpoint
-  (`POST /api/contact` in `server/player_api.py`), which stores each
-  message as a JSON line in `CONTACT_MESSAGES_FILE` (default
-  `contact-messages.jsonl` in the player-API cache dir) for Jordon to
-  read on the server. No email address is assembled or exposed anywhere
-  in served code. No donations or tip jar are solicited (removed
+- **Contact** — no form and no message intake (removed 7 Dec 2026,
+  zero personal data). The contact page shows a Discord invite link
+  only when `DISCORD_INVITE_URL` in `app.js` is set by Jordon; contact
+  then happens on Discord under Discord's terms. No email address is
+  assembled or exposed anywhere in served code. No donations or tip
+  jar are solicited (removed
   7 Dec 2026 — monetisation is only permitted for an
   Approved/Acknowledged Riot API product, and approval is pending).
 - **Favourites** — star anything (comps, champions, items, augments);
@@ -547,12 +547,13 @@ no longer has user accounts of any kind:
   one-tap lookup, edit and two-tap remove. "Clear data on this
   device" lives on the favourites page and clears favourites, saved
   searches, the saved Riot ID, builder boards and finder choices.
-- **Privacy/terms** were rewritten to match: no user accounts, local
-  storage + service-worker cache on the device, contact-form
-  messages stored on the site server, player-lookup Riot IDs sent to
-  the site server/Riot API with short server caching, standard
-  server logs, takedown via the contact form, unofficial disclaimer.
-  The contact form itself stays for now.
+- **Privacy/terms** were rewritten to match: no user accounts, no
+  contact form, player lookup disabled (searches never leave the
+  device), local storage + service-worker cache on the device, no
+  access logs with IP addresses, takedown via registrar/host abuse
+  routes, unofficial disclaimer. Zero personal-data processing so
+  no ICO fee position is needed; re-enabling lookup/contact needs
+  that decision revisited first.
 - **Firestore rules are moot for the website** — nothing to publish
   in any console for the site. The Android app is a separate surface
   and is not covered by this change.

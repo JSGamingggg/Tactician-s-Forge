@@ -49,9 +49,6 @@ Env:
                           can reach it).
   PLAYER_API_PORT         bind port (default 12776).
   PLAYER_API_CACHE_DIR    disk cache dir (default /root/tft-player-api-cache).
-  CONTACT_MESSAGES_FILE   contact-form store, one JSON object per line
-                          (default: contact-messages.jsonl inside
-                          PLAYER_API_CACHE_DIR). No email is involved.
   RIOT_BASE_OVERRIDE      TEST ONLY: base URL template with a {routing}
                           placeholder, e.g. http://127.0.0.1:18991/{routing}
                           — points Riot calls at a mock server. Never set
@@ -76,9 +73,6 @@ HOST = os.environ.get("PLAYER_API_HOST", "0.0.0.0")
 PORT = int(os.environ.get("PLAYER_API_PORT", "12776"))
 CACHE_DIR = os.environ.get(
     "PLAYER_API_CACHE_DIR", "/root/tft-player-api-cache")
-CONTACT_MESSAGES_FILE = os.environ.get(
-    "CONTACT_MESSAGES_FILE",
-    os.path.join(CACHE_DIR, "contact-messages.jsonl"))
 RIOT_BASE_OVERRIDE = os.environ.get("RIOT_BASE_OVERRIDE", "").strip()
 RIOT_TIMEOUT = 10  # seconds per Riot call
 MIN_INTERVAL = 0.06  # self-throttle: min seconds between calls per host
@@ -404,35 +398,6 @@ def lookup_player(game_name, tag_line, region):
     return payload, any_cached
 
 
-# ---------------------------------------------------------------- contact
-# POST /api/contact {name, message, website(honeypot)}: stores the message
-# as one JSON line in CONTACT_MESSAGES_FILE for the site owner to read on
-# the server. No email address exists anywhere in this flow.
-_contact_lock = threading.Lock()
-_contact_hits = {}  # client ip -> [timestamps]
-CONTACT_MAX_PER_HOUR = 5
-
-
-def store_contact_message(name, message):
-    record = {"receivedAt": int(time.time()), "name": name,
-              "message": message}
-    with _contact_lock:
-        os.makedirs(os.path.dirname(CONTACT_MESSAGES_FILE) or ".",
-                    exist_ok=True)
-        with open(CONTACT_MESSAGES_FILE, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-    return record
-
-
-def contact_rate_limited(ip):
-    now = time.time()
-    with _contact_lock:
-        hits = [x for x in _contact_hits.get(ip, []) if now - x < 3600]
-        hits.append(now)
-        _contact_hits[ip] = hits
-        return len(hits) > CONTACT_MAX_PER_HOUR
-
-
 # ---------------------------------------------------------------- HTTP
 
 _BAD_CHARS = re.compile(r"[\x00-\x1f\x7f/?#\\]")
@@ -458,68 +423,23 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        parsed = urllib.parse.urlparse(self.path)
-        path = parsed.path.rstrip("/") or "/"
-        if path != "/api/contact":
-            self._send(404, {"error": "not_found",
-                             "message": "Unknown endpoint."})
-            return
-        try:
-            length = int(self.headers.get("Content-Length") or 0)
-        except ValueError:
-            length = 0
-        if length <= 0 or length > 16384:
-            self._send(400, {"error": "bad_request",
-                             "message": "Message is empty or too long."})
-            return
-        try:
-            payload = json.loads(self.rfile.read(length).decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
-            self._send(400, {"error": "bad_request",
-                             "message": "Message could not be read."})
-            return
-        if not isinstance(payload, dict):
-            self._send(400, {"error": "bad_request",
-                             "message": "Message could not be read."})
-            return
-        # Honeypot: bots fill the hidden field; pretend success, store nil.
-        if str(payload.get("website") or "").strip():
-            self._send(200, {"ok": True})
-            return
-        name = str(payload.get("name") or "").strip()
-        message = str(payload.get("message") or "").strip()
-        if not name or len(name) > 80 or not message or len(message) > 4000:
-            self._send(400, {"error": "bad_request",
-                             "message": "Enter your name and a message "
-                                        "(up to 4000 characters)."})
-            return
-        if any(ord(ch) < 32 and ch not in "\n\t" for ch in name + message):
-            self._send(400, {"error": "bad_request",
-                             "message": "Message contains invalid "
-                                        "characters."})
-            return
-        ip = self.client_address[0] if self.client_address else "?"
-        if contact_rate_limited(ip):
-            self._send(429, {"error": "rate_limited",
-                             "message": "Too many messages — please try "
-                                        "again later."})
-            return
-        try:
-            store_contact_message(name, message)
-        except OSError:
-            self._send(503, {"error": "unavailable",
-                             "message": "Messages cannot be stored right "
-                                        "now — please try again later."})
-            return
-        print("[contact] message stored (%d chars)" % len(message),
-              flush=True)
-        self._send(200, {"ok": True})
+        # No message intake: the contact form was removed so the site
+        # collects no personal data (7 Dec 2026).
+        self._send(410, {"error": "gone",
+                         "message": "This site takes in no messages."})
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
         if path == "/health":
             self._send(200, {"ok": True, "service": "tft-player-api"})
+            return
+        if path.startswith("/api/player"):
+            # Player lookup DISABLED pending Jordon's ICO decision:
+            # Riot IDs must not be processed server-side. Nothing is
+            # read from the query, cached or logged.
+            self._send(410, {"error": "disabled",
+                             "message": "Player lookup is switched off."})
             return
         if path == "/api/player/status":
             self._send(200, {
@@ -555,9 +475,6 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 payload, _ = lookup_player(game_name, tag_line, region)
             except RiotError as e:
-                print("[player] %s#%s %s -> %s (%.2fs)"
-                      % (game_name, tag_line, region, e.kind,
-                         time.time() - started), flush=True)
                 if e.kind == "not_found":
                     self._send(404, {
                         "error": "not_found",
@@ -580,9 +497,6 @@ class Handler(BaseHTTPRequestHandler):
                         "message": "Riot's API did not answer — try again "
                                    "in a moment."})
                 return
-        print("[player] %s#%s %s -> ok %d matches cached=%s (%.2fs)"
-              % (game_name, tag_line, region, len(payload["matches"]),
-                 payload["cached"], time.time() - started), flush=True)
         self._send(200, payload)
 
 

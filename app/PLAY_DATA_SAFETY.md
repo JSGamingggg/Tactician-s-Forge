@@ -1,6 +1,6 @@
 # Play Data Safety declaration — Tactician's Forge (Android)
 
-Updated 7 Dec 2026: **accounts removed.** The app has no sign-in, no
+Updated 7 Dec 2026: **accounts and contact intake removed; no data collected.** The app has no sign-in, no
 account system and no Firebase (no Auth, no Firestore, no Cloud
 Messaging). Favourites, preferences, overlay settings and the saved
 Riot ID are stored only on the device. **Nothing has been submitted**

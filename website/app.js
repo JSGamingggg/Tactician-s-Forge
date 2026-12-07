@@ -1407,9 +1407,9 @@ function renderComps(root) {
     <h1>Meta comps — ${env === "pbe" ? "PBE" : "LIVE"}</h1>
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · ${list.length} comps${compsUpdatedLine() ? " · " + esc(compsUpdatedLine()) : ""}</p>
     ${envToggleHtml()}
-    <p class="muted small" style="margin-bottom:10px">Got units or items already? <a href="#/finder">🎯 Comp finder</a> ranks these comps by overlap with what you own. Building your own board? <a href="#/builder">🧩 Team builder</a>.</p>
-    ${env === "pbe" ? `<p class="muted small" style="margin-bottom:10px">PBE comps carry PBE stats — the boards are the same as LIVE.</p>` : ""}
-    <p class="muted small" style="margin-bottom:10px">Avg Place, Win %, Top 4 % and Pick Rate are ranked-game stats where shown; Games is the number of games behind that comp. Guide-only comps show "stats forming" until ranked games back them. Trend is avg-place change vs the last update. No rank split (Diamond+/Platinum+) or day window (3/7/14 days) filter is shown.</p>
+    <details class="comps-note"><summary>About these stats · 🎯 Comp finder · 🧩 Team builder</summary>
+      <p class="muted small">Got units or items already? <a href="#/finder">Comp finder</a> ranks comps by overlap. Building your own? <a href="#/builder">Team builder</a>.${env === "pbe" ? " PBE comps carry PBE stats — boards are the same as LIVE." : ""} Avg Place, Win %, Top 4 % and Pick Rate are ranked-game stats; Games is games behind that comp. Guide-only comps show "stats forming". Trend is avg-place change vs last update.</p>
+    </details>
     <div class="comp-controls">
       <button type="button" class="dd-btn" id="compSearchBtn" aria-expanded="${compSearchOpen}"><span class="dd-label" id="compSearchLabel">🔍 ${compUI.q ? "“" + esc(compUI.q) + "”" : "Search"}</span><span class="dd-chev">▾</span></button>
       <select class="dd-select" id="compSortSel" aria-label="Sort comps">

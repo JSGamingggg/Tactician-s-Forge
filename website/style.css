@@ -925,3 +925,9 @@ main>section>.card:last-child{margin-top:auto}
   .comp-layout>div{max-height:none; overflow:visible; min-height:0}
   main>section{min-height:0}
 }
+.comps-note{margin:0 0 10px; font-size:12.5px; color:var(--muted)}
+.comps-note summary{cursor:pointer; padding:4px 0}
+.comps-note p{margin-top:4px}
+.comps-view h1{margin-bottom:2px}
+.comps-view .sub{margin-bottom:8px}
+.comps-view .env-toggle{margin-bottom:8px}

@@ -29,7 +29,7 @@ object TftAssetIconResolver {
     /** Champion skins toggle: true = set skin art (default), false = base icon. */
     var showChampionSkins: Boolean by mutableStateOf(true)
         private set
-    fun setShowChampionSkins(on: Boolean) {
+    fun updateShowChampionSkins(on: Boolean) {
         showChampionSkins = on
     }
 

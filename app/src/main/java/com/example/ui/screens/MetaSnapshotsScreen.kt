@@ -183,7 +183,7 @@ fun MetaSnapshotsScreen(
     LaunchedEffect(Unit) {
         val saved = context.getSharedPreferences("tft_ui_prefs", android.content.Context.MODE_PRIVATE)
             .getBoolean("show_champion_skins", true)
-        TftAssetIconResolver.setShowChampionSkins(saved)
+        TftAssetIconResolver.updateShowChampionSkins(saved)
     }
     val showSkins = TftAssetIconResolver.showChampionSkins
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -482,7 +482,7 @@ fun MetaSnapshotsScreen(
                                         selected = showSkins,
                                         onClick = {
                                             val next = !showSkins
-                                            TftAssetIconResolver.setShowChampionSkins(next)
+                                            TftAssetIconResolver.updateShowChampionSkins(next)
                                             context.getSharedPreferences("tft_ui_prefs", android.content.Context.MODE_PRIVATE)
                                                 .edit().putBoolean("show_champion_skins", next).apply()
                                         },

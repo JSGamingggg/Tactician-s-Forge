@@ -747,6 +747,20 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (min-width:700px){
   .board.comp-board .cell-items img{width:24px; height:24px}
 }
-.board.comp-board{grid-template-columns:repeat(7,minmax(66px,1fr)); overflow-x:auto; scrollbar-width:thin; -webkit-overflow-scrolling:touch}
-.board.comp-board .cell-items img{width:18px; height:18px}
-@media (min-width:700px){ .board.comp-board .cell-items img{width:22px; height:22px} }
+
+/* Hex board fits phone width (7 Dec 2026): all 7 columns in one view,
+   no sideways scroll. Compact tiles; item tray + name stay readable. */
+.board.comp-board{grid-template-columns:repeat(7,minmax(0,1fr)); width:100%; max-width:100%; overflow:hidden; gap:4px; padding:7px; box-sizing:border-box}
+.board.comp-board .cell{aspect-ratio:.8; min-width:0}
+.board.comp-board .cell-items{gap:2px; padding:2px 1px 0}
+.board.comp-board .cell-items img{width:13px; height:13px; border-radius:3px}
+.board.comp-board .cell-name{font-size:8.5px; line-height:11px; padding:0 1px 2px}
+.board.comp-board .cell .carry-badge{width:13px; height:13px; font-size:8px; line-height:13px; top:1px; right:1px}
+.board.comp-board .hex-stars{font-size:8px; left:1px; top:1px; padding:0 2px}
+@media (min-width:700px){
+  .board.comp-board{gap:6px; padding:10px}
+  .board.comp-board .cell{aspect-ratio:.72}
+  .board.comp-board .cell-items{gap:3px; padding:3px 2px 1px}
+  .board.comp-board .cell-items img{width:22px; height:22px; border-radius:5px}
+  .board.comp-board .cell-name{font-size:11px; line-height:15px; padding:0 2px 3px}
+}

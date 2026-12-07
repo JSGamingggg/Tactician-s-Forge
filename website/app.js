@@ -466,12 +466,21 @@ function route() {
    favourite toggle, and a sheet's own "Save favourite" button must not
    close the sheet under the user's finger. */
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+/* Comp navigation scroll (7 Dec 2026): opening a comp detail (card,
+   pivot or variant link) starts at the top of the new comp; returning
+   to the comps list restores where the list was left. Other pages load
+   at the top as before. */
+let _lastHash = location.hash || "#/";
+let _compsListScrollY = 0;
 window.addEventListener("hashchange", () => {
-  clearSheets(); route();
-  /* Every page loads scrolled to the top, except composition pages
-     (#/comps and #/comp/…) which keep their scroll behaviour. */
+  const prevPage = (_lastHash || "#/").replace(/^#\//, "").split("/")[0];
   const page = (location.hash || "#/").replace(/^#\//, "").split("/")[0];
-  if (page !== "comps" && page !== "comp") {
+  if (prevPage === "comps") _compsListScrollY = window.scrollY;
+  _lastHash = location.hash || "#/";
+  clearSheets(); route();
+  if (page === "comps" && prevPage === "comp") {
+    requestAnimationFrame(() => window.scrollTo(0, _compsListScrollY));
+  } else if (page !== "comps") {
     requestAnimationFrame(() => window.scrollTo(0, 0));
   }
 });

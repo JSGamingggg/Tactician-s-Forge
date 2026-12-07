@@ -219,14 +219,22 @@ function setShowSkins(on) {
 const BASE_ICON_KEYS = { wukong: "MonkeyKing", renataglasc: "Renata", nunuwillump: "Nunu",
   drmundo: "DrMundo", ksante: "KSante", leesin: "LeeSin", missfortune: "MissFortune",
   twistedfate: "TwistedFate", kaisa: "Kaisa" };
-const TFT_ONLY_ICONS = { alune: "DA_Alune19.png", locke: "DA_Locke19.png",
-  smeech: "DA_Smeech19.png", tibbers: "DA_Tibbers19.png",
-  baronnashor: "DA_BaronNashor19_Splash.png", kobuko: "DA_Kobuko19_Splash.png" };
+/* TFT-only units: skins-off must show genuinely different art, not the
+   same set-skin icon re-cropped. Alune/Kobuko use their older-set art,
+   Baron Nashor his previous-set art, Smeech/Tibbers (no older art
+   exists) their full splash. Locke is a League champion, so the normal
+   base-icon path below already resolves him. */
+const TFT_ONLY_ICONS = {
+  alune: "14.14.1/img/tft-champion/TFT11_Alune.png",
+  smeech: "16.23.1/img/tft-champion/DA_Smeech19_Splash.png",
+  tibbers: "16.23.1/img/tft-champion/DA_Tibbers19_Splash.png",
+  baronnashor: "16.20.1/img/tft-champion/TFT16_BaronNashor_splash_centered_0.png",
+  kobuko: "16.23.1/img/tft-champion/TFT15_Kobuko.png" };
 function baseChampIcon19(name) {
   const norm = normKey(name).replace(/kda$|truedamage$/, "");
   if (!norm) return "";
   const host = "https://dd" + "ragon.leagueoflegends.com/cdn/16.23.1/img/";
-  if (TFT_ONLY_ICONS[norm]) return host + "tft-champion/" + TFT_ONLY_ICONS[norm];
+  if (TFT_ONLY_ICONS[norm]) return "https://dd" + "ragon.leagueoflegends.com/cdn/" + TFT_ONLY_ICONS[norm];
   const key = BASE_ICON_KEYS[norm] || norm.replace(/^./, c => c.toUpperCase());
   return host + "champion/" + key + ".png";
 }
@@ -2480,7 +2488,13 @@ function renderTerms() {
 let globalSearchQ = "";
 function globalSearchResultsHtml() {
   const q = globalSearchQ.trim().toLowerCase();
-  if (!q) return `<p class="muted">Start typing to search ${d19Champs().length} champions, ${(D19.items || []).length} items, ${(D19.augments || []).length} augments and ${compsForEnv().length} comps.</p>`;
+  if (!q) return `<p class="muted">Start typing to search ${d19Champs().length} champions, ${(D19.items || []).length} items, ${(D19.augments || []).length} augments and ${compsForEnv().length} comps.</p>
+    <div class="search-quick">
+      <a class="card" href="#/comps"><h3>♛ Comps</h3><p class="meta">${compsForEnv().length} meta comps with tiers and stats</p></a>
+      <a class="card" href="#/champs"><h3>▦ Champions</h3><p class="meta">${d19Champs().length} champions, costs and traits</p></a>
+      <a class="card" href="#/items"><h3>◆ Items &amp; augments</h3><p class="meta">${(D19.items || []).length} items · ${(D19.augments || []).length} augments</p></a>
+      <a class="card" href="#/builder"><h3>🧩 Team builder</h3><p class="meta">Build a board and copy a Team Planner code</p></a>
+    </div>`;
   const hit = (...fields) => fields.some(f => String(f || "").toLowerCase().includes(q));
   const champs = d19Champs().filter(c => hit(c.name, ...(c.traits || []).map(traitDisplayName)))
     .sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name)).slice(0, 12);

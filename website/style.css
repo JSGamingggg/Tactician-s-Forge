@@ -764,3 +764,38 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .board.comp-board .cell-items img{width:22px; height:22px; border-radius:5px}
   .board.comp-board .cell-name{font-size:11px; line-height:15px; padding:0 2px 3px}
 }
+
+/* ---------- Fill the screen, no dead space (7 Dec 2026) ----------
+   Short pages stretch to the viewport and their content distributes
+   over the spare height instead of leaving a blank lower half. This
+   also fixes the APK (WebView) home/comp rendering: dvh units track
+   the WebView height, and sections are flex columns so content
+   always reaches the bottom nav. */
+body{min-height:100vh; min-height:100dvh}
+main{min-height:0}
+main>section{flex:1; display:flex; flex-direction:column; width:100%; min-height:0}
+.home{min-height:0}
+.home-split{flex:1; min-height:0}
+.home-half{min-height:0}
+.home-tools{flex:none}
+.empty{flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; min-height:160px}
+#globalSearchResults{flex:1; display:flex; flex-direction:column; min-height:0}
+.search-quick{flex:1; display:grid; grid-template-rows:repeat(4,1fr); gap:10px; margin-top:12px; min-height:320px}
+.search-quick .card{margin:0; display:flex; flex-direction:column; justify-content:center}
+@media (min-width:900px){
+  .search-quick{grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr}
+  main>section>.card:only-of-type{flex:1}
+}
+/* Privacy/terms/favourites: the last card sits at the bottom and
+   grows into spare height on short screens. */
+main>section>.card:last-child{margin-top:auto}
+@media (max-width:899px){
+  .home-split{grid-template-rows:1fr 1fr}
+  .home-half{min-height:0}
+  .browse-wrap.chooser{flex:1; min-height:0}
+}
+@media (orientation:landscape) and (max-height:500px){
+  .home-split{flex:1; min-height:0}
+  .home-half{min-height:0}
+  .search-quick{grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; min-height:0}
+}

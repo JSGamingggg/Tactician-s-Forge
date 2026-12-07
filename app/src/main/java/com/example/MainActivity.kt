@@ -146,9 +146,18 @@ private fun WebsiteShell() {
                         WebView(ctx).apply {
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
-                            settings.loadWithOverviewMode = true
-                            settings.useWideViewPort = true
+                            settings.databaseEnabled = true
+                            /* Match the mobile website exactly: wide-viewport
+                               + overview zoom scaled the page down inside
+                               the APK, leaving home half-empty and comp
+                               detail blank below the stats. */
+                            settings.loadWithOverviewMode = false
+                            settings.useWideViewPort = false
+                            settings.textZoom = 100
                             settings.setSupportZoom(false)
+                            settings.builtInZoomControls = false
+                            settings.displayZoomControls = false
+                            settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
                             webChromeClient = WebChromeClient()
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(

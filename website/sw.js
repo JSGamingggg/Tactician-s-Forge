@@ -29,7 +29,10 @@ self.addEventListener("fetch", e => {
   if (url.pathname.startsWith("/api/")) return;
   const isData = url.pathname.includes("/data/");
   const isNav = e.request.mode === "navigate";
-  if (isData || isNav) {
+  /* Shell code is network-first too: cache-first app.js/style.css left
+     the APK running stale code against fresh data (blank comp detail). */
+  const isShell = /\/(app\.js|style\.css|index\.html)$/.test(url.pathname);
+  if (isData || isNav || isShell) {
     /* Network first, cache fallback — data must be fresh when online. */
     e.respondWith(fetch(e.request).then(res => {
       const copy = res.clone();

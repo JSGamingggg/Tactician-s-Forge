@@ -69,7 +69,9 @@ data class EnvironmentSnapshot(
     val items: List<ItemTierEntry>,
     val augments: List<AugmentTierEntry>,
     val patches: List<PatchUpdateRecord>,
-    val cacheStatus: OfflineCacheStatus
+    val cacheStatus: OfflineCacheStatus,
+    val liveCompCount: Int = comps.count { it.environment == TftEnvironment.LIVE && !it.id.startsWith("custom_") },
+    val pbeCompCount: Int = comps.count { it.environment == TftEnvironment.PBE && !it.id.startsWith("custom_") }
 )
 
 /**
@@ -264,15 +266,29 @@ class MainViewModel(
         bundle: OfflineMetaBundle = _metaBundle.value,
         offlineFallback: Boolean = _isOfflineFallback.value
     ): EnvironmentSnapshot {
+        val comps = metaRepository.getComps(env, bundle)
+        val items = metaRepository.getItems(env, bundle)
+        val augments = metaRepository.getAugments(env, bundle)
+        // Browse shows both environments' comp counts even though the
+        // active snapshot only carries the selected environment's list.
+        // Custom comps are local additions, not website catalogue comps.
+        val liveCompCount = bundle.liveComps.count { !it.id.startsWith("custom_") }
+        val pbeCompCount = bundle.pbeComps.count { !it.id.startsWith("custom_") }
         return EnvironmentSnapshot(
             environment = env,
-            comps = metaRepository.getComps(env, bundle),
+            comps = comps,
             champions = metaRepository.getChampions(env, bundle),
             traits = metaRepository.getTraits(env, bundle),
-            items = metaRepository.getItems(env, bundle),
-            augments = metaRepository.getAugments(env, bundle),
+            items = items,
+            augments = augments,
             patches = metaRepository.getPatches(env, bundle),
-            cacheStatus = bundle.toCacheStatus(isOfflineFallback = offlineFallback, environment = env)
+            cacheStatus = bundle.toCacheStatus(isOfflineFallback = offlineFallback, environment = env).copy(
+                compsCount = if (env == TftEnvironment.PBE) pbeCompCount else liveCompCount,
+                itemsCount = items.size,
+                augmentsCount = augments.size
+            ),
+            liveCompCount = liveCompCount,
+            pbeCompCount = pbeCompCount
         )
     }
 

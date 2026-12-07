@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.Locale
@@ -47,12 +48,19 @@ import java.util.concurrent.TimeUnit
 object SharedCatalogSync {
 
     const val COMPS_URL = "https://js-tft.co.uk/data/set19_comps.json"
+    const val CATALOG_URL = "https://js-tft.co.uk/data/set19_pbe_catalog_preload.json"
     const val VERSION_URL = "https://js-tft.co.uk/data/catalog_version.json"
 
     private const val PREFS_NAME = "tft_shared_catalog"
     private const val KEY_VERSION = "shared_catalog_version"
     private const val KEY_SHA = "shared_catalog_sha256"
     private const val KEY_SYNCED_AT = "shared_catalog_synced_at_ms"
+    private const val KEY_CATALOG_JSON = "shared_catalog_membership_json"
+    private const val CATALOG_ASSET = "set19_pbe_catalog_preload.json"
+
+    @Volatile private var cachedCatalogHash: String = ""
+    @Volatile private var cachedCatalog: SharedCatalog? = null
+    @Volatile private var bundledCatalog: SharedCatalog? = null
 
     private const val METATFT_LIVE_URL = "https://www.metatft.com/comps"
     private const val METATFT_PBE_URL = "https://www.metatft.com/pbe-comps"
@@ -79,6 +87,237 @@ object SharedCatalogSync {
             .apply()
     }
 
+    data class SharedCatalogItem(
+        val name: String,
+        val description: String = "",
+        val components: List<String> = emptyList(),
+        val artifact: Boolean = false,
+        val radiant: Boolean = false
+    )
+
+    data class SharedCatalogAugment(
+        val id: String,
+        val name: String,
+        val tier: String = "",
+        val description: String = ""
+    )
+
+    /**
+     * The website catalogue's exact item/augment membership. The app's
+     * refresh merge unions several sources and can expand beyond the
+     * website (124 items / 318 augments vs the website's 103 / 216 on
+     * 7 Dec 2026), so Browse membership comes from this shared file.
+     * Exact names are preserved, including augment "+" variants.
+     */
+    data class SharedCatalog(
+        val items: List<SharedCatalogItem>,
+        val augments: List<SharedCatalogAugment>
+    )
+
+    fun parseSharedCatalog(json: String): SharedCatalog? {
+        return try {
+            val root = JSONObject(json)
+            val setNumber = when {
+                root.has("pbeSetNumber") -> root.optInt("pbeSetNumber", -1)
+                root.has("setNumber") -> root.optInt("setNumber", -1)
+                root.has("set") -> root.optInt("set", -1)
+                else -> 19
+            }
+            if (setNumber != 19) return null
+
+            fun textList(value: Any?): List<String> = when (value) {
+                is JSONArray -> (0 until value.length())
+                    .map { value.optString(it).trim() }
+                    .filter { it.isNotBlank() }
+                is String -> listOf(value.trim()).filter { it.isNotBlank() }
+                else -> emptyList()
+            }
+
+            val items = ArrayList<SharedCatalogItem>()
+            val itemNames = HashSet<String>()
+            val itemArr = root.optJSONArray("items") ?: return null
+            for (i in 0 until itemArr.length()) {
+                val obj = itemArr.optJSONObject(i) ?: continue
+                val name = obj.optString("name").trim()
+                if (name.isBlank() || !itemNames.add(name.lowercase(Locale.US))) continue
+                val description = textList(obj.opt("bonus")).joinToString(" ")
+                    .ifBlank { obj.optString("description").trim() }
+                items.add(
+                    SharedCatalogItem(
+                        name = name,
+                        description = description,
+                        components = textList(obj.opt("combine")),
+                        artifact = obj.optBoolean("artifact", false),
+                        radiant = obj.optBoolean("radiant", false)
+                    )
+                )
+            }
+
+            val augments = ArrayList<SharedCatalogAugment>()
+            val augmentNames = HashSet<String>()
+            val augmentArr = root.optJSONArray("augments") ?: return null
+            for (i in 0 until augmentArr.length()) {
+                val obj = augmentArr.optJSONObject(i) ?: continue
+                val name = obj.optString("name").trim()
+                if (name.isBlank() || !augmentNames.add(name.lowercase(Locale.US))) continue
+                val description = textList(obj.opt("bonus")).joinToString(" ")
+                    .ifBlank { obj.optString("description").trim() }
+                augments.add(
+                    SharedCatalogAugment(
+                        id = obj.optString("id").trim(),
+                        name = name,
+                        tier = obj.optString("tier").trim(),
+                        description = description
+                    )
+                )
+            }
+            if (items.isEmpty() || augments.isEmpty()) null
+            else SharedCatalog(items, augments)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Last verified website catalogue, or the bundled copy before the
+     * first successful sync. This keeps Browse counts/lists identical
+     * to the website even when the offline bundle contains extra
+     * entries merged from other sources.
+     */
+    fun cachedSharedCatalog(context: Context?): SharedCatalog? {
+        if (context == null) return null
+        val storedJson = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_CATALOG_JSON, null)
+            ?.takeIf { it.isNotBlank() }
+        if (storedJson != null) {
+            val hash = sha256Hex(storedJson)
+            if (hash == cachedCatalogHash) cachedCatalog?.let { return it }
+            val parsed = parseSharedCatalog(storedJson)
+            if (parsed != null) {
+                cachedCatalogHash = hash
+                cachedCatalog = parsed
+                return parsed
+            }
+        }
+        bundledCatalog?.let { return it }
+        val bundled = runCatching {
+            context.assets.open(CATALOG_ASSET).bufferedReader().use { it.readText() }
+        }.getOrNull()?.let { parseSharedCatalog(it) }
+        bundledCatalog = bundled
+        return bundled
+    }
+
+    private fun storeSharedCatalog(context: Context?, json: String, catalog: SharedCatalog) {
+        cachedCatalogHash = sha256Hex(json)
+        cachedCatalog = catalog
+        if (context == null) return
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_CATALOG_JSON, json)
+            .apply()
+    }
+
+    /**
+     * catalog_version.json's catalogSha256 is a canonical-content hash,
+     * not a raw-file hash: the website drops sourceUrl, reduces icon
+     * locations to file names, sorts object keys and uses compact JSON.
+     * Mirror publish_catalog_ping.catalog_sha256 exactly or every live
+     * catalogue download would be rejected as a hash mismatch.
+     */
+    fun canonicalCatalogSha256(json: String): String? {
+        return try {
+            val root = JSONObject(json)
+            root.remove("sourceUrl")
+            val out = StringBuilder()
+
+            fun writeString(value: String) {
+                val normalized = if (
+                    value.startsWith("http://") ||
+                    value.startsWith("https://") ||
+                    value.startsWith("assets/")
+                ) {
+                    value.substringAfterLast('/')
+                } else {
+                    value
+                }
+                out.append('"')
+                for (ch in normalized) {
+                    when (ch) {
+                        '"' -> out.append("\\\"")
+                        '\\' -> out.append("\\\\")
+                        '\b' -> out.append("\\b")
+                        '\u000C' -> out.append("\\f")
+                        '\n' -> out.append("\\n")
+                        '\r' -> out.append("\\r")
+                        '\t' -> out.append("\\t")
+                        else -> {
+                            if (ch.code < 0x20) {
+                                out.append("\\u")
+                                out.append(ch.code.toString(16).padStart(4, '0'))
+                            } else {
+                                out.append(ch)
+                            }
+                        }
+                    }
+                }
+                out.append('"')
+            }
+
+            fun writeValue(value: Any?) {
+                when (value) {
+                    null, JSONObject.NULL -> out.append("null")
+                    is JSONObject -> {
+                        out.append('{')
+                        val keys = value.keys().asSequence().toList().sorted()
+                        keys.forEachIndexed { index, key ->
+                            if (index > 0) out.append(',')
+                            writeString(key)
+                            out.append(':')
+                            writeValue(value.opt(key))
+                        }
+                        out.append('}')
+                    }
+                    is JSONArray -> {
+                        out.append('[')
+                        for (i in 0 until value.length()) {
+                            if (i > 0) out.append(',')
+                            writeValue(value.opt(i))
+                        }
+                        out.append(']')
+                    }
+                    is String -> writeString(value)
+                    is Boolean -> out.append(value.toString())
+                    is Number -> out.append(value.toString())
+                    else -> writeString(value.toString())
+                }
+            }
+
+            writeValue(root)
+            sha256Hex(out.toString())
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun fetchAndStoreSharedCatalog(
+        http: OkHttpClient,
+        context: Context?,
+        version: Int,
+        announcedSha: String
+    ): SharedCatalog? {
+        val catalogJson = runCatching {
+            http.newCall(
+                Request.Builder().url("$CATALOG_URL?v=$version")
+                    .header("Cache-Control", "no-cache").get().build()
+            ).execute().use { resp ->
+                if (!resp.isSuccessful) null else resp.body?.string()
+            }
+        }.getOrNull() ?: return null
+        if (announcedSha.isNotBlank() && canonicalCatalogSha256(catalogJson) != announcedSha) return null
+        val parsed = parseSharedCatalog(catalogJson) ?: return null
+        storeSharedCatalog(context, catalogJson, parsed)
+        return parsed
+    }
+
     private fun shortTimeoutClient(client: OkHttpClient): OkHttpClient =
         client.newBuilder()
             .callTimeout(15, TimeUnit.SECONDS)
@@ -100,7 +339,8 @@ object SharedCatalogSync {
         val state: FetchState,
         val comps: Pair<List<MetaComp>, List<MetaComp>>? = null,
         val livePatch: String = "",
-        val pbePatch: String = ""
+        val pbePatch: String = "",
+        val catalog: SharedCatalog? = null
     )
 
     /**
@@ -157,8 +397,14 @@ object SharedCatalogSync {
                     livePatch.ifBlank { livePatchVersion },
                     pbePatch.ifBlank { pbePatchVersion }
                 ) ?: return@withContext FetchResult(FetchState.FAILED)
+                val catalog = fetchAndStoreSharedCatalog(
+                    http = http,
+                    context = context,
+                    version = version,
+                    announcedSha = versionObj.optString("catalogSha256", "").lowercase(Locale.US)
+                )
                 storeVersion(context, version, announcedSha)
-                return@withContext FetchResult(FetchState.UPDATED, parsed, livePatch, pbePatch)
+                return@withContext FetchResult(FetchState.UPDATED, parsed, livePatch, pbePatch, catalog)
             } catch (_: Exception) {
                 return@withContext FetchResult(FetchState.FAILED)
             }
@@ -203,6 +449,12 @@ object SharedCatalogSync {
             }
             val parsed = parseSharedComps(compsJson, livePatchVersion, pbePatchVersion)
                 ?: return@withContext null
+            fetchAndStoreSharedCatalog(
+                http = http,
+                context = context,
+                version = version,
+                announcedSha = versionObj.optString("catalogSha256", "").lowercase(Locale.US)
+            )
             storeVersion(context, version, announcedSha)
             parsed
         } catch (_: Exception) {

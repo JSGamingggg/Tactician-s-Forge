@@ -3,8 +3,10 @@ package com.example.data.repository
 import android.content.Context
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
+import com.example.data.model.AugmentTier
 import com.example.data.model.AugmentTierEntry
 import com.example.data.model.ChampionTierEntry
+import com.example.data.model.ItemCategory
 import com.example.data.model.ItemTierEntry
 import com.example.data.model.LiveVersionInfo
 import com.example.data.model.MetaComp
@@ -35,6 +37,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Request
+import java.util.Locale
 
 object MetaCacheUpdates {
     private val _lastCacheWriteMillis = MutableStateFlow(0L)
@@ -151,17 +154,111 @@ class MetaRepository(
             }
         }
 
-    fun getItems(environment: TftEnvironment, bundle: OfflineMetaBundle = loadOfflineBundle()): List<ItemTierEntry> =
-        when (environment) {
+    // Browse membership is the website catalogue exactly. The offline
+    // bundle can contain extra entries unioned from refresh sources;
+    // those must not change the app's item/augment counts or lists.
+    // Matched entries keep the app's tier/stats; any shared entry the
+    // bundle collapsed or missed is restored unrated (0.0 = no data).
+    private fun sharedCatalogKey(name: String): String =
+        name.lowercase(Locale.US).filter { it.isLetterOrDigit() || it == '+' }
+
+    fun getItems(environment: TftEnvironment, bundle: OfflineMetaBundle = loadOfflineBundle()): List<ItemTierEntry> {
+        val existing = when (environment) {
             TftEnvironment.LIVE -> bundle.liveItems
             TftEnvironment.PBE -> bundle.pbeItems
         }
+        val shared = SharedCatalogSync.cachedSharedCatalog(appContext) ?: return existing
+        val existingByKey = LinkedHashMap<String, ItemTierEntry>()
+        existing.forEach { item ->
+            val key = sharedCatalogKey(item.name)
+            val current = existingByKey[key]
+            if (current == null || (current.tier == TierRank.X && item.tier != TierRank.X)) {
+                existingByKey[key] = item
+            }
+        }
+        val prefix = if (environment == TftEnvironment.PBE) "pbe_item" else "live_item"
+        return shared.items.map { sharedItem ->
+            val matched = existingByKey[sharedCatalogKey(sharedItem.name)]
+            if (matched != null) {
+                matched.copy(
+                    name = sharedItem.name,
+                    environment = environment,
+                    components = matched.components.ifEmpty { sharedItem.components },
+                    statsSummary = matched.statsSummary.ifBlank { sharedItem.description }
+                )
+            } else {
+                ItemTierEntry(
+                    id = "${prefix}_${sharedCatalogKey(sharedItem.name)}",
+                    name = sharedItem.name,
+                    tier = TierRank.X,
+                    environment = environment,
+                    category = when {
+                        sharedItem.description.contains("ability power", ignoreCase = true) -> ItemCategory.AP
+                        sharedItem.description.contains("attack speed", ignoreCase = true) -> ItemCategory.ATTACK_SPEED
+                        sharedItem.description.contains("armor", ignoreCase = true) ||
+                            sharedItem.description.contains("magic resist", ignoreCase = true) ||
+                            sharedItem.description.contains("health", ignoreCase = true) -> ItemCategory.TANK
+                        else -> ItemCategory.AD
+                    },
+                    components = sharedItem.components,
+                    statsSummary = sharedItem.description,
+                    avgPlacement = 0.0,
+                    top4Rate = 0.0,
+                    bestHolders = emptyList()
+                )
+            }
+        }
+    }
 
-    fun getAugments(environment: TftEnvironment, bundle: OfflineMetaBundle = loadOfflineBundle()): List<AugmentTierEntry> =
-        when (environment) {
+    fun getAugments(environment: TftEnvironment, bundle: OfflineMetaBundle = loadOfflineBundle()): List<AugmentTierEntry> {
+        val existing = when (environment) {
             TftEnvironment.LIVE -> bundle.liveAugments
             TftEnvironment.PBE -> bundle.pbeAugments
         }
+        val shared = SharedCatalogSync.cachedSharedCatalog(appContext) ?: return existing
+        val existingByKey = LinkedHashMap<String, AugmentTierEntry>()
+        existing.forEach { augment ->
+            val key = sharedCatalogKey(augment.name)
+            val current = existingByKey[key]
+            if (current == null || (current.tier == TierRank.X && augment.tier != TierRank.X)) {
+                existingByKey[key] = augment
+            }
+        }
+        val prefix = if (environment == TftEnvironment.PBE) "pbe_aug" else "live_aug"
+        return shared.augments.map { sharedAugment ->
+            val augmentTier = when (sharedAugment.tier.lowercase(Locale.US)) {
+                "silver" -> AugmentTier.SILVER
+                "prismatic" -> AugmentTier.PRISMATIC
+                else -> AugmentTier.GOLD
+            }
+            val matched = existingByKey[sharedCatalogKey(sharedAugment.name)]
+            if (matched != null) {
+                matched.copy(
+                    name = sharedAugment.name,
+                    augmentTier = augmentTier,
+                    environment = environment,
+                    description = matched.description.ifBlank { sharedAugment.description }
+                )
+            } else {
+                AugmentTierEntry(
+                    id = sharedAugment.id.ifBlank { "${prefix}_${sharedCatalogKey(sharedAugment.name)}" },
+                    name = sharedAugment.name,
+                    tier = TierRank.X,
+                    augmentTier = augmentTier,
+                    environment = environment,
+                    category = if (
+                        sharedAugment.name.contains("Emblem", ignoreCase = true) ||
+                        sharedAugment.name.contains("Crest", ignoreCase = true) ||
+                        sharedAugment.name.contains("Crown", ignoreCase = true)
+                    ) "Trait / Emblem" else "Combat / Items",
+                    avgPlacement = 0.0,
+                    top4Rate = 0.0,
+                    description = sharedAugment.description,
+                    synergyComps = emptyList()
+                )
+            }
+        }
+    }
 
     fun getPatches(environment: TftEnvironment, bundle: OfflineMetaBundle = loadOfflineBundle()): List<PatchUpdateRecord> =
         when (environment) {

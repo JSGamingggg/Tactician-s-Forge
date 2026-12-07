@@ -637,6 +637,8 @@ private fun MainWorkspace(
                                             onSignInRequested = {},
                                             patches = patchFeed,
                                             comps = metaComps,
+                                            liveCompCount = activeEnvSnapshot.liveCompCount,
+                                            pbeCompCount = activeEnvSnapshot.pbeCompCount,
                                             favoriteIds = favIds,
                                             pinnedIds = pinIds,
                                             onToggleFavorite = mainViewModel::toggleFavorite,

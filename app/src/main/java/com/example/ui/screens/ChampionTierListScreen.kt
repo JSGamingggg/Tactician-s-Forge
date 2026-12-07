@@ -121,6 +121,8 @@ fun ChampionTierListScreen(
     traits: List<TraitTierEntry> = emptyList(),
     patches: List<PatchUpdateRecord> = emptyList(),
     comps: List<MetaComp> = emptyList(),
+    liveCompCount: Int = comps.count { it.environment == TftEnvironment.LIVE && !it.id.startsWith("custom_") },
+    pbeCompCount: Int = comps.count { it.environment == TftEnvironment.PBE && !it.id.startsWith("custom_") },
     favoriteIds: Set<String> = emptySet(),
     pinnedIds: Set<String> = emptySet(),
     onToggleFavorite: ((MetaComp) -> Unit)? = null,
@@ -401,8 +403,8 @@ fun ChampionTierListScreen(
         return
     }
     if (showChooser) {
-        val liveN = comps.count { it.environment == TftEnvironment.LIVE }
-        val pbeN = comps.count { it.environment == TftEnvironment.PBE }
+        val liveN = liveCompCount
+        val pbeN = pbeCompCount
         Column(modifier = modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("\u2190 Home", color = Color(0xFF2DD4BF), fontSize = 15.sp)
             Text("Browse the set", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color(0xFFEEF1FF))

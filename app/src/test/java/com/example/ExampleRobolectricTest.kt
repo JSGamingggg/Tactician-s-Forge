@@ -5959,6 +5959,64 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun browseCatalogMembershipMatchesWebsiteExactly() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        ctx.getSharedPreferences("tft_shared_catalog", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+
+        val parsed = com.example.data.repository.SharedCatalogSync.parseSharedCatalog(
+            """
+            {
+              "pbeSetNumber": 19,
+              "items": [{"name": "B.F. Sword", "bonus": ["10 Attack damage."]}],
+              "augments": [
+                {"id": "DA_AdvancedLoan", "name": "Advanced Loan", "tier": "Gold"},
+                {"id": "DA_AdvancedLoanPlus", "name": "Advanced Loan+", "tier": "Gold"}
+              ]
+            }
+            """.trimIndent()
+        )
+        assertNotNull(parsed)
+        assertEquals(1, parsed!!.items.size)
+        assertEquals(listOf("Advanced Loan", "Advanced Loan+"), parsed.augments.map { it.name })
+        // catalogSha256 is canonical content, not the raw file bytes:
+        // sourceUrl dropped, asset paths reduced to file names, keys sorted.
+        assertEquals(
+            "1b378e6d8204e180d76f9374e1a12fbe91c55e5240e39369bbfafe3388983fac",
+            com.example.data.repository.SharedCatalogSync.canonicalCatalogSha256(
+                """{"sourceUrl":"https://example.com/x","b":"assets/icons/a.png","a":[1,true,null,"é/\""]}"""
+            )
+        )
+
+        val seeded = OfflineMetaCacheStore(ctx).readOrSeedBundle()
+        val polluted = seeded.copy(
+            liveItems = seeded.liveItems + seeded.liveItems.first().copy(
+                id = "live_item_not_on_website",
+                name = "Not On Website Item"
+            ),
+            liveAugments = seeded.liveAugments + seeded.liveAugments.first().copy(
+                id = "live_aug_not_on_website",
+                name = "Not On Website Augment"
+            )
+        )
+        val repository = MetaRepository(ctx)
+        val items = repository.getItems(TftEnvironment.LIVE, polluted)
+        val augments = repository.getAugments(TftEnvironment.LIVE, polluted)
+
+        val asset = org.json.JSONObject(
+            ctx.assets.open("set19_pbe_catalog_preload.json").bufferedReader().use { it.readText() }
+        )
+        fun assetNames(key: String): List<String> {
+            val arr = asset.getJSONArray(key)
+            return (0 until arr.length()).map { arr.getJSONObject(it).getString("name") }
+        }
+        assertEquals(assetNames("items"), items.map { it.name })
+        assertEquals(assetNames("augments"), augments.map { it.name })
+        assertEquals(103, items.size)
+        assertEquals(216, augments.size)
+    }
+
+    @Test
     fun activeSetCatalogPurgesStaleSet18ChampionsAndBlocksCdragonSetRegression() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val cacheStore = OfflineMetaCacheStore(ctx)

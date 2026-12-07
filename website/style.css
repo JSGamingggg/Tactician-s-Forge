@@ -43,6 +43,12 @@ header{position:sticky; top:0; z-index:40; background:rgba(10,17,40,.94); backdr
 .header-in .spacer{flex:1}
 .icon-btn{width:38px; height:38px; border-radius:50%; border:1px solid var(--line); background:var(--card); font-size:18px; display:flex; align-items:center; justify-content:center; flex:none}
 .icon-btn.on{color:var(--gold); border-color:var(--gold)}
+/* Discord button next to search: blurple circle, white Clyde mark */
+.discord-btn{background:#5865F2; border-color:#5865F2; color:#fff}
+.discord-btn svg{width:21px; height:21px; fill:currentColor; display:block}
+/* Header About link: desktop only (phones use the bottom nav) */
+.header-about{display:none; color:var(--muted); font-size:14px; font-weight:600; padding:8px 4px}
+@media (min-width:900px){.header-about{display:block}}
 /* Mobile back button (phones only, every page except Home — shown by
    route() toggling .show). Lives in the sticky header, top-left, so it
    never covers page content or clashes with the bottom nav. */

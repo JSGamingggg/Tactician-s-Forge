@@ -366,7 +366,7 @@ function goMobileBack() {
 }
 
 /* ---------- router ---------- */
-const NAVPAGE = { home: "home", browse: "browse", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", comp: "comps", builder: "comps", finder: "comps", patches: "patches", search: "browse", privacy: "home", terms: "home" };
+const NAVPAGE = { home: "home", browse: "browse", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", comp: "comps", builder: "comps", finder: "comps", patches: "patches", search: "browse", about: "about", privacy: "home", terms: "home" };
 function route() {
   const h = (location.hash || "#/").replace(/^#/, "");
   const parts = h.split("/").filter(Boolean);
@@ -3362,6 +3362,9 @@ function moversHtml() {
 
 /* ---------- boot ---------- */
 $("#favBtn").addEventListener("click", () => { location.hash = "#/favs"; });
+/* Header Discord button follows DISCORD_INVITE_URL; hidden while unset. */
+const _discordBtn = document.getElementById("discordBtn");
+if (_discordBtn) { if (DISCORD_INVITE_URL) _discordBtn.href = DISCORD_INVITE_URL; else _discordBtn.remove(); }
 $("#mobileBackBtn").addEventListener("click", goMobileBack);
 /* PWA: installable, offline cache of the current patch's data (sw.js).
    Guarded — a failed registration (e.g. plain http preview) must never

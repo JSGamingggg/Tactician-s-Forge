@@ -402,7 +402,7 @@ function goMobileBack() {
 }
 
 /* ---------- router ---------- */
-const NAVPAGE = { home: "home", browse: "browse", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", comp: "comps", builder: "comps", finder: "comps", patches: "patches", search: "browse", about: "about", privacy: "home", terms: "home" };
+const NAVPAGE = { home: "home", browse: "browse", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", comp: "comps", builder: "comps", finder: "comps", tierlist: "champs", patches: "patches", search: "browse", about: "about", privacy: "home", terms: "home" };
 function route() {
   const h = (location.hash || "#/").replace(/^#/, "");
   const parts = h.split("/").filter(Boolean);
@@ -442,6 +442,7 @@ function route() {
   if (page === "home") return renderHome();
   if (page === "browse") return renderBrowse(parts[1] || null);
   if (page === "champs") return renderChamps19();
+  if (page === "tierlist") return renderTierList();
   if (page === "items") { item19UI.tab = "items"; return renderItems19(); }
   if (page === "comps") return renderComps();
   if (page === "champ" && parts[1]) { renderChamps19(); return openChamp19Sheet(decodeURIComponent(parts[1]), "#/champs"); }
@@ -775,6 +776,7 @@ function renderHome() {
       <a class="home-tool" href="#/builder"><b>🧩 Team builder</b><span>Build a board, see traits live, copy a Team Planner code</span></a>
       <a class="home-tool" href="#/finder"><b>🎯 Comp finder</b><span>Tick what you own — comps ranked by overlap</span></a>
       <a class="home-tool" href="#/tools"><b>🧮 Calculators</b><span>Roll odds, DPS, tankiness and augment odds</span></a>
+      <a class="home-tool" href="#/tierlist"><b>🏆 Champion tier list</b><span>Every champion ranked S to X by the comps they appear in</span></a>
     </div>
     <p class="home-foot">Unofficial companion — not endorsed by Riot Games. No ads · fast · works offline once installed.</p>
   </section>`;
@@ -972,6 +974,7 @@ function renderChamps19(root) {
       <select class="dd-select" id="costSel" aria-label="Filter by cost">${costs.map(c => `<option value="${c}"${champ19UI.cost === c ? " selected" : ""}>${c === "all" ? "All costs" : c + "-cost"}</option>`).join("")}</select>
       <select class="dd-select" id="traitSel" aria-label="Filter by trait"><option value="all">All traits</option>${traits.map(t => `<option ${champ19UI.trait === t ? "selected" : ""} value="${esc(t)}">${esc(traitDisplayName(t))}</option>`).join("")}</select>
     </div>
+    <p class="muted small" style="margin:0 0 10px"><a href="#/tierlist">🏆 View as a tier list →</a></p>
     <div id="champList"></div>
     <p class="muted small" style="margin-top:10px">A champion's tier is the highest tier of the comps it appears in (core board). Sort by tier, cost or name.</p>
   </section>`;
@@ -1025,6 +1028,37 @@ function renderChamp19List(scope) {
     if (!group.length) return "";
     return `<div class="cost-head"><b class="c${cost}">${cost}-cost</b><span class="bar"></span><span class="muted small">${group.length}</span></div>` + gridHtml(group);
   }).join("");
+}
+/* Champion tier list (9 Dec 2026, parity with the app): same grounded
+   tier derivation as the Champions page — highest tier of the comps a
+   champion appears in, current env — laid out as tier rows. No invented
+   ratings; champions in no listed comp sit in their own row. */
+function renderTierList() {
+  const tmap = champTierMap19();
+  const rankOf = c => { const r = tmap[String(c.name || "").toLowerCase().replace(/[^a-z0-9]/g, "")]; return r == null ? 5 : r; };
+  const champs = d19Champs().slice().sort((a, b) => rankOf(a) - rankOf(b) || a.cost - b.cost || a.name.localeCompare(b.name));
+  const rows = [0, 1, 2, 3, 4, 5].map(r => {
+    const group = champs.filter(c => rankOf(c) === r);
+    if (!group.length) return "";
+    const head = r < 5
+      ? `<div class="tier-head">${tierPill(CHAMP_TIER_LETTER[r])}<span class="bar"></span><span class="muted small">${group.length}</span></div>`
+      : `<div class="tier-head"><b>Not in a listed comp</b><span class="bar"></span><span class="muted small">${group.length}</span></div>`;
+    return head + `<div class="grid">${group.map(c => `
+      <button type="button" class="unit ${COST[c.cost] || "c1"}" data-pop="champ:${esc(c.name)}">
+        ${faceHtml(champIcon19(c.name), c.name)}
+        <span class="nm">${esc(c.name)}</span>
+        <span class="sub2">${c.cost} cost · ${esc((c.traits || []).map(traitDisplayName).join(" · "))}</span>
+      </button>`).join("")}</div>`;
+  }).join("");
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/">← Home</a> · <a href="#/champs">Champions</a> · <a href="#/comps">Comps</a></p>
+    <h1>Champion tier list — ${env === "pbe" ? "PBE" : "LIVE"}</h1>
+    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · tap a champion for the full detail sheet</p>
+    ${envToggleHtml()}
+    ${rows || `<div class="empty">No champions in the data.</div>`}
+    <p class="muted small" style="margin-top:10px">A champion's tier is the highest tier of the comps it appears in (core board), so it moves with the comps and the LIVE/PBE toggle.</p>
+  </section>`;
 }
 function openChamp19Sheet(name, returnTo) {
   const c = D19.championDetails && D19.championDetails[name];
@@ -1183,7 +1217,7 @@ document.addEventListener("click", e => {
 });
 
 /* ---------- ITEMS / AUGMENTS / TRAITS — SET 19 LIVE ---------- */
-const item19UI = { tab: "items", q: "", cat: "all", augTier: "all", augSort: "tierDesc" };
+const item19UI = { tab: "items", q: "", cat: "all", augTier: "all", augSort: "tierDesc", recipe: "" };
 /* ---------- ITEM CATEGORIES (Items page filter) ----------
    Every item lands in exactly one of six groups, classified from the
    catalog's own fields — no guessing, no invented data:
@@ -1238,6 +1272,32 @@ function itemCatCounts() {
 /* root: optional container (Browse right pane). tab may be passed as the
    first argument from the old call sites — renderItems19("items") still
    works: a string first argument is treated as the tab. */
+/* Item recipe quick-view (9 Dec 2026): tap a component to see everything
+   it builds into, with the partner component — straight from the
+   catalog's into/combine fields, stale refs filtered by knownItems19. */
+function recipeComponents19() {
+  return (D19.items || []).filter(i => !(i.combine || []).length && knownItems19(i.into).length)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+function recipeQuickHtml() {
+  const comps = recipeComponents19();
+  if (!comps.length) return "";
+  const sel = comps.find(c => c.name === item19UI.recipe) || null;
+  let results = "";
+  if (sel) {
+    const into = knownItems19(sel.into).slice().sort();
+    results = `<div class="list-2col" style="margin-top:8px">${into.map(n => {
+      const it = (D19.items || []).find(x => x.name === n) || {};
+      const partner = knownItems19(it.combine).filter(x => x !== sel.name)[0] || sel.name;
+      return `<button type="button" class="row" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}<span class="body"><b>${esc(n)}</b><span>${esc(sel.name)} + ${esc(partner)}</span></span><span class="chev">›</span></button>`;
+    }).join("")}</div>`;
+  }
+  return `<div class="recipe-quick">
+    <p class="muted small" style="margin:0 0 6px">Recipe quick-view — tap a component to see what it builds into:</p>
+    <div class="chips" style="margin-bottom:0">${comps.map(c => `<button type="button" class="chip${sel && sel.name === c.name ? " on teal-on" : ""}" data-recipe="${esc(c.name)}" aria-pressed="${sel && sel.name === c.name ? "true" : "false"}">${esc(c.name)}</button>`).join("")}</div>
+    ${results}
+  </div>`;
+}
 function renderItems19(root, tab) {
   if (typeof root === "string") { tab = root; root = null; }
   const view = root || $("#view");
@@ -1258,6 +1318,7 @@ function renderItems19(root, tab) {
     ${item19UI.tab === "items" ? `<select class="dd-select" id="itemCatSel" aria-label="Filter by category" style="margin-bottom:10px">${(() => { const counts = itemCatCounts(); return ITEM_CATS.filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, l]) => `<option value="${k}"${item19UI.cat === k ? " selected" : ""}>${esc(l)} · ${counts[k] || 0}</option>`).join(""); })()}</select>` : ""}
     ${item19UI.tab === "augments" ? `<select class="dd-select" id="augTierSel" aria-label="Filter by tier" style="margin-bottom:10px">${(() => { const counts = { all: (D19.augments || []).length, Silver: 0, Gold: 0, Prismatic: 0 }; (D19.augments || []).forEach(a => { if (counts[a.tier] != null) counts[a.tier]++; }); return [["all", "All"], ["Silver", "Silver"], ["Gold", "Gold"], ["Prismatic", "Prismatic"]].filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, l]) => `<option value="${k}"${item19UI.augTier === k ? " selected" : ""}>${esc(l)} · ${counts[k] || 0}</option>`).join(""); })()}</select>` : ""}
     ${item19UI.tab === "augments" ? `<select class="dd-select" id="augSortSel" aria-label="Sort augments" style="margin-bottom:10px">${[["tierDesc", "Tier (Prismatic → Silver)"], ["tierAsc", "Tier (Silver → Prismatic)"], ["name", "Name (A–Z)"]].map(([k, l]) => `<option value="${k}"${item19UI.augSort === k ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}
+    ${item19UI.tab === "items" ? `<div id="recipeQuick">${recipeQuickHtml()}</div>` : ""}
     <input class="search" id="iq" type="search" placeholder="Search…" value="${esc(item19UI.q)}" autocomplete="off">
     <div id="itemList"></div>
   </section>`;
@@ -1269,6 +1330,13 @@ function renderItems19(root, tab) {
   const augSortSel = view.querySelector("#augSortSel");
   if (augSortSel) augSortSel.addEventListener("change", e => { item19UI.augSort = e.target.value; renderItem19List(view); });
   view.querySelector("#iq").addEventListener("input", e => { item19UI.q = e.target.value; renderItem19List(view); });
+  const rq = view.querySelector("#recipeQuick");
+  if (rq) rq.addEventListener("click", e => {
+    const b = e.target.closest ? e.target.closest("[data-recipe]") : null;
+    if (!b) return;
+    item19UI.recipe = item19UI.recipe === b.dataset.recipe ? "" : b.dataset.recipe;
+    rq.innerHTML = recipeQuickHtml();
+  });
   renderItem19List(view);
 }
 function renderItem19List(scope) {
@@ -3010,8 +3078,12 @@ function renderBuilder(parts) {
     const urlEl = $("#builderShareUrl"); if (urlEl) urlEl.textContent = url;
     const done = () => toast("Share link copied — it carries this exact board.");
     const fail = () => toast("Copy failed — the link is shown below the buttons.");
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, () => fallbackCopy(url, done, fail));
-    else fallbackCopy(url, done, fail);
+    const copy = () => {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, () => fallbackCopy(url, done, fail));
+      else fallbackCopy(url, done, fail);
+    };
+    if (navigator.share) navigator.share({ title: "Tactician's Forge team", text: builderName || "My Tactician's Forge board", url }).catch(err => { if (!err || err.name !== "AbortError") copy(); });
+    else copy();
   });
   view.querySelector("#builderCopyCodeBtn").addEventListener("click", () => {
     if (!teamCodeLookup()) { toast("The Team Planner code table has not loaded yet."); return; }

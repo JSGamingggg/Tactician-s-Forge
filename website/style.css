@@ -858,7 +858,7 @@ main>section>.card:last-child{margin-top:auto}
 .home-split{grid-template-columns:1fr; grid-template-rows:1fr 1fr; flex:1.6; min-height:300px}
 .home-half{min-height:140px}
 .home-half-faces{display:flex; bottom:96px}
-.home-tools{grid-template-columns:1fr; grid-template-rows:repeat(3,1fr); flex:1; min-height:180px}
+.home-tools{grid-template-columns:1fr; grid-template-rows:repeat(4,1fr); flex:1; min-height:240px}
 .home-tool{display:flex; flex-direction:column; justify-content:center}
 @media (max-width:899px){
   .home{min-height:calc(100dvh - var(--nav-h) - 150px)}
@@ -1003,3 +1003,7 @@ header:has(.mobile-back:not(.show)){display:none}
   .browse-wrap.chooser .browse-cat-body i{display:block}
   .browse-tools{flex:none}
 }
+
+/* Recipe quick-view (9 Dec 2026) */
+.recipe-quick{margin:0 0 12px}
+.recipe-quick .chip{cursor:pointer}

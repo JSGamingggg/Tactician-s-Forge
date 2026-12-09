@@ -406,7 +406,7 @@ fun NativeBuilderScreen(
                         message = "Saved “$name” on this device."
                     }
                 }
-                WebButton("🔗 Copy share code", "teal", Modifier.weight(1f)) {
+                WebButton("🔗 Copy share link", "teal", Modifier.weight(1f)) {
                     if (units.isEmpty()) message = "Add at least one champion before sharing."
                     else {
                         val payload = JSONObject().put("v", 1).put("n", teamName)
@@ -416,10 +416,11 @@ fun NativeBuilderScreen(
                                         .put(JSONArray(unit.items)))
                                 }
                             }).toString()
-                        shareText = Base64.encodeToString(payload.toByteArray(),
-                            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+                        shareText = "https://js-tft.co.uk/#/builder/" +
+                            Base64.encodeToString(payload.toByteArray(),
+                                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
                         clipboard.setText(AnnotatedString(shareText))
-                        message = "Share code copied — it carries this exact board."
+                        message = "Share link copied — it carries this exact board."
                     }
                 }
             }
@@ -470,7 +471,7 @@ fun NativeBuilderScreen(
                 } else {
                     val decoded = runCatching {
                         JSONObject(String(Base64.decode(
-                            importCode.trim().let { it + "=".repeat((4 - it.length % 4) % 4) },
+                            importCode.trim().substringAfter("#/builder/").let { it + "=".repeat((4 - it.length % 4) % 4) },
                             Base64.URL_SAFE or Base64.NO_WRAP)))
                     }.getOrNull()
                     val rows = decoded?.optJSONArray("u")

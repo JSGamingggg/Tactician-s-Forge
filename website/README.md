@@ -40,6 +40,14 @@ mobile-app UI. Phones keep the bottom nav plus a back button (see below).
   augment quality rating (fields are bonus/id/name/tier/tierlist, and the
   undocumented `tierlist` 1–4 number does not behave like a quality
   scale), so no ratings are invented — that needs a ratings source first.
+- **Champion tier list (`#/tierlist`, 9 Dec 2026)** — every champion in
+  S/A/B/C/X rows (plus "Not in a listed comp"), tier = highest tier of
+  the comps it appears in, following the LIVE/PBE toggle; linked from
+  Home and Champions. Items page gained a **recipe quick-view**: tap a
+  component to list everything it builds into with the partner
+  component. Team-builder share links use the native share sheet where
+  available (copy fallback) and the app now copies/imports the same
+  full `https://js-tft.co.uk/#/builder/…` link.
 - **Comps** — full meta comp lists, LIVE and PBE, with tiers, hex boards,
   level guides, early/final boards, augments, carousel and tips (see Comps)
 - **Patches** — LIVE 19.1 / NEXT 19.2 / PBE 19.2-PBE cards with the **full

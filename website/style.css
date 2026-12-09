@@ -33,7 +33,7 @@ input,select{font:inherit; color:var(--text)}
 .face .init,.thumb .init{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-weight:800; color:var(--muted); z-index:0}
 
 /* Header */
-header{position:sticky; top:0; z-index:40; background:rgba(10,17,40,.94); backdrop-filter:blur(6px); border-bottom:1px solid var(--line)}
+header{position:sticky; top:0; z-index:40; background:rgba(10,17,40,.97); border-bottom:1px solid var(--line)}
 .header-in{max-width:var(--content-w); margin:0 auto; padding:10px 14px; display:flex; align-items:center; gap:10px}
 .logo{display:flex; align-items:center; gap:10px; min-width:0}
 .logo-mark{width:36px; height:36px; border-radius:10px; background:linear-gradient(135deg,var(--gold),#8a5f04); display:flex; align-items:center; justify-content:center; font-size:20px; font-weight:800; color:#1a1200; flex:none; position:relative; overflow:hidden}
@@ -353,7 +353,7 @@ select option{background:var(--bg2); color:var(--text)}
 
 /* Comp list */
 .comp-grid{display:grid; grid-template-columns:1fr; gap:10px; margin-bottom:6px}
-.comp-card{display:block; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; min-width:0}
+.comp-card{content-visibility:auto; contain-intrinsic-size:auto 180px; display:block; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; min-width:0}
 .comp-card:hover{border-color:var(--gold)}
 .comp-card .comp-top{display:flex; align-items:center; justify-content:space-between; gap:8px}
 .comp-card .comp-top b{font-size:15px}

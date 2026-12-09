@@ -283,11 +283,11 @@ function safeUrl(u) {
 function faceHtml(url, name, extraCls, items, carry) {
   const itemsAttr = Array.isArray(items) ? ` data-champ-items="${esc(JSON.stringify(items))}"` : "";
   const safe = safeUrl(url);
-  return `<span class="face ${extraCls || ""}" data-champ="${esc(name)}"${itemsAttr}><span class="init">${esc(initials(name))}</span>${safe ? `<img src="${esc(safe)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}${carry ? `<span class="carry-badge" title="Carry" aria-label="Carry">⚔</span>` : ""}</span>`;
+  return `<span class="face ${extraCls || ""}" data-champ="${esc(name)}"${itemsAttr}><span class="init">${esc(initials(name))}</span>${safe ? `<img src="${esc(safe)}" alt="${esc(name)}" loading="lazy" decoding="async" onerror="this.remove()">` : ""}${carry ? `<span class="carry-badge" title="Carry" aria-label="Carry">⚔</span>` : ""}</span>`;
 }
 function thumbHtml(url, name, extraCls) {
   const safe = safeUrl(url);
-  return `<span class="thumb${extraCls ? " " + esc(extraCls) : ""}"><span class="init">${esc(initials(name))}</span>${safe ? `<img src="${esc(safe)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}</span>`;
+  return `<span class="thumb${extraCls ? " " + esc(extraCls) : ""}"><span class="init">${esc(initials(name))}</span>${safe ? `<img src="${esc(safe)}" alt="${esc(name)}" loading="lazy" decoding="async" onerror="this.remove()">` : ""}</span>`;
 }
 /* Augment tier (from the catalog — the source of truth) and its icon with
    a tier frame, so the frame always matches the augment's real tier even
@@ -312,7 +312,7 @@ function knownItems19(names) {
 function ufaceHtml(url, name, costCls, items, carry) {
   const itemsAttr = Array.isArray(items) ? ` data-champ-items="${esc(JSON.stringify(items))}"` : "";
   const safe = safeUrl(url);
-  return `<span class="uface ${costCls || ""}" data-champ="${esc(name)}"${itemsAttr}><span class="init">${esc(initials(name))}</span>${safe ? `<img src="${esc(safe)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}${carry ? `<span class="carry-badge" title="Carry" aria-label="Carry">⚔</span>` : ""}</span>`;
+  return `<span class="uface ${costCls || ""}" data-champ="${esc(name)}"${itemsAttr}><span class="init">${esc(initials(name))}</span>${safe ? `<img src="${esc(safe)}" alt="${esc(name)}" loading="lazy" decoding="async" onerror="this.remove()">` : ""}${carry ? `<span class="carry-badge" title="Carry" aria-label="Carry">⚔</span>` : ""}</span>`;
 }
 
 const COST = { 1: "c1", 2: "c2", 3: "c3", 4: "c4", 5: "c5", 7: "c7" };
@@ -751,7 +751,7 @@ function renderHome() {
   $("#view").innerHTML = `
   <section class="home">
     <div class="home-banner">
-      <img class="home-logo" src="icon-512.png" alt="Tactician's Forge logo" onerror="this.remove()">
+      <img class="home-logo" src="icon-192.png" width="64" height="64" decoding="async" alt="Tactician's Forge logo" onerror="this.remove()">
       <div class="home-banner-text">
         <h1 class="home-title">Tactician's Forge</h1>
         <p class="home-sub">Unofficial companion for Teamfight Tactics · ${esc(LIVE_SET_LABEL)} · LIVE patch ${esc(livePatchLabel())}</p>
@@ -1506,7 +1506,7 @@ function hexBoardHtml(comp) {
     if (!h) return `<div class="cell"></div>`;
     const cost = (D19.championCosts && D19.championCosts[h.unit]) || h.cost || 3;
     const items = (h.items || []).slice(0, 3);
-    return `<div class="cell filled ${COST[cost] || "c1"}" title="${esc(h.unit)} · ${cost} cost${h.carry ? " · carry" : ""}${items.length ? " · " + esc(items.join(", ")) : ""}">${faceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items, h.carry)}${h.stars >= 3 ? `<span class="hex-stars">★★★</span>` : ""}${items.length ? `<span class="cell-items">${items.map(n => `<img src="${esc(safeUrl(itemIcon19(n)))}" alt="${esc(n)}" title="${esc(n)}" loading="lazy" onerror="this.remove()">`).join("")}</span>` : ""}<span class="cell-name">${esc(h.unit)}</span></div>`;
+    return `<div class="cell filled ${COST[cost] || "c1"}" title="${esc(h.unit)} · ${cost} cost${h.carry ? " · carry" : ""}${items.length ? " · " + esc(items.join(", ")) : ""}">${faceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items, h.carry)}${h.stars >= 3 ? `<span class="hex-stars">★★★</span>` : ""}${items.length ? `<span class="cell-items">${items.map(n => `<img src="${esc(safeUrl(itemIcon19(n)))}" alt="${esc(n)}" title="${esc(n)}" loading="lazy" decoding="async" onerror="this.remove()">`).join("")}</span>` : ""}<span class="cell-name">${esc(h.unit)}</span></div>`;
   }).join("")}</div>`;
 }
 function unitRowHtml(h) {
@@ -1831,7 +1831,7 @@ function renderAbout() {
   <section class="about-page">
     <p><a href="#/">← Home</a></p>
     <div class="card about-hero">
-      <img class="about-logo" src="icon-512.png" alt="Tactician's Forge logo" width="96" height="96">
+      <img class="about-logo" src="icon-192.png" alt="Tactician's Forge logo" width="96" height="96" loading="lazy" decoding="async">
       <div class="about-hero-text">
         <h1>About Tactician's Forge</h1>
         <p class="about-tagline">An unofficial companion for Teamfight Tactics — meta comps, team builder, comp finder and a full champion, item, augment and trait reference, on web and Android.</p>
@@ -2616,9 +2616,9 @@ function builderFaceHtml(name, items) {
   const url = safeUrl(champIcon19(name));
   const itemIcons = (items || []).slice(0, 3).map(n => {
     const iu = safeUrl(itemIcon19(n));
-    return iu ? `<img src="${esc(iu)}" alt="" loading="lazy" onerror="this.remove()">` : "";
+    return iu ? `<img src="${esc(iu)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : "";
   }).join("");
-  return `<span class="face"><span class="init">${esc(initials(name))}</span>${url ? `<img src="${esc(url)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">` : ""}</span>${itemIcons ? `<span class="cell-items">${itemIcons}</span>` : ""}`;
+  return `<span class="face"><span class="init">${esc(initials(name))}</span>${url ? `<img src="${esc(url)}" alt="${esc(name)}" loading="lazy" decoding="async" onerror="this.remove()">` : ""}</span>${itemIcons ? `<span class="cell-items">${itemIcons}</span>` : ""}`;
 }
 /* --- Team Planner code table (same match rules as fetch_comps.py) --- */
 const TEAM_CODE_ALIASES = {
@@ -2853,7 +2853,7 @@ function builderPickerListHtml() {
     const cell = onBoard.get(c.name);
     const url = safeUrl(champIcon19(c.name));
     return `<button type="button" class="unit builder-pick ${COST[c.cost] || "c1"}${cell != null ? " on-board" : ""}${builderUI.sel === cell && cell != null ? " sel" : ""}" data-pick="${esc(c.name)}" title="${esc(c.name)} · ${c.cost} cost${cell != null ? " · on board" : ""}">
-      <span class="face"><span class="init">${esc(initials(c.name))}</span>${url ? `<img src="${esc(url)}" alt="${esc(c.name)}" loading="lazy" onerror="this.remove()">` : ""}</span>
+      <span class="face"><span class="init">${esc(initials(c.name))}</span>${url ? `<img src="${esc(url)}" alt="${esc(c.name)}" loading="lazy" decoding="async" onerror="this.remove()">` : ""}</span>
       ${cell != null ? `<span class="pick-badge">On board</span>` : ""}
       <span class="nm">${esc(c.name)}</span>
       <span class="sub2">${c.cost} cost · ${esc((c.traits || []).map(traitDisplayName).join(" · "))}</span>

@@ -244,7 +244,7 @@ fun ChampionTierListScreen(
         selectedTraits = emptySet()
     }
     val hasActiveChampionFilters =
-        searchQuery.isNotBlank() || selectedTier != null || selectedCosts.isNotEmpty() || selectedTraits.isNotEmpty()
+        searchQuery.isNotBlank() || selectedCosts.isNotEmpty() || selectedTraits.isNotEmpty()
 
     val toggleItemCategorySelection: (ItemCategory) -> Unit = { category ->
         selectedItemCategories =
@@ -292,14 +292,14 @@ fun ChampionTierListScreen(
             selectedAugmentTiers.isNotEmpty() ||
             selectedAugmentCategories.isNotEmpty()
 
-    val filteredChampions = remember(activeSubTab, champions, searchQuery, selectedCosts, selectedTier, selectedTraits) {
+    val filteredChampions = remember(activeSubTab, champions, searchQuery, selectedCosts, selectedTraits) {
         if (activeSubTab != TierCatalogTab.CHAMPIONS) {
             emptyList()
         } else {
             filterChampionTiers(
                 champions = champions,
                 searchQuery = searchQuery,
-                selectedTier = selectedTier,
+                selectedTier = null,
                 selectedCosts = selectedCosts,
                 selectedTraits = selectedTraits
             )
@@ -558,10 +558,6 @@ fun ChampionTierListScreen(
                             filteredCount = filteredChampions.size,
                             availableCosts = availableCosts,
                             availableTraits = availableTraitOptions,
-                            selectedTier = selectedTier,
-                            onSelectTier = { tier ->
-                                selectedTier = if (tier != null && selectedTier == tier) null else tier
-                            },
                             selectedCosts = selectedCosts,
                             onToggleCost = toggleCostSelection,
                             onClearCosts = { selectedCosts = emptySet() },
@@ -642,7 +638,7 @@ fun ChampionTierListScreen(
                         HextechEmptyState(
                             icon = Icons.Default.MilitaryTech,
                             title = "No Champions Match Filters",
-                            subtitle = "Clear cost, trait, search, or tier filters to inspect the full ${environment.label} roster.",
+                            subtitle = "Clear cost, trait, or search filters to inspect the full ${environment.label} roster.",
                             action = if (hasActiveChampionFilters) {
                                 {
                                     FilledTonalButton(

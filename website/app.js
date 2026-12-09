@@ -920,7 +920,7 @@ document.addEventListener("click", e => {
   else if (parts[0] === "trait") openTrait19Sheet(name, location.hash);
 });
 /* ---------- CHAMPIONS — SET 19 LIVE ---------- */
-const champ19UI = { q: "", cost: "all", trait: "all", sort: "tier" };
+const champ19UI = { q: "", cost: "all", trait: "all", sort: "costAsc" };
 /* Champion tier, grounded in real data (never invented): a champion's tier
    is the highest tier of the comps it appears in — S=0 … X=4, 5 = in no
    listed comp. Names are normalised (K'Sante -> ksante) because comp
@@ -966,7 +966,6 @@ function renderChamps19(root) {
     <input class="search" id="cq" type="search" placeholder="Search champions…" value="${esc(champ19UI.q)}" autocomplete="off">
     <div class="comp-controls">
       <select class="dd-select" id="sortSel" aria-label="Sort champions">
-        <option value="tier"${champ19UI.sort === "tier" ? " selected" : ""}>Tier (S → C)</option>
         <option value="costAsc"${champ19UI.sort === "costAsc" ? " selected" : ""}>Cost: low → high</option>
         <option value="costDesc"${champ19UI.sort === "costDesc" ? " selected" : ""}>Cost: high → low</option>
         <option value="name"${champ19UI.sort === "name" ? " selected" : ""}>Name (A–Z)</option>
@@ -976,7 +975,7 @@ function renderChamps19(root) {
     </div>
     <p class="muted small" style="margin:0 0 10px"><a href="#/tierlist">🏆 View as a tier list →</a></p>
     <div id="champList"></div>
-    <p class="muted small" style="margin-top:10px">A champion's tier is the highest tier of the comps it appears in (core board). Sort by tier, cost or name.</p>
+    <p class="muted small" style="margin-top:10px">A champion's tier is the highest tier of the comps it appears in (core board). Sort by cost or name.</p>
   </section>`;
   view.querySelector("#cq").addEventListener("input", e => { champ19UI.q = e.target.value; renderChamp19List(view); });
   view.querySelector("#sortSel").addEventListener("change", e => { champ19UI.sort = e.target.value; renderChamp19List(view); });
@@ -993,7 +992,6 @@ function renderChamp19List(scope) {
   const el = (scope || document).querySelector("#champList");
   if (!list.length) { el.innerHTML = `<div class="empty">No champions match that filter.</div>`; return; }
   const tmap = champTierMap19();
-  const rankOf = c => { const r = tmap[String(c.name || "").toLowerCase().replace(/[^a-z0-9]/g, "")]; return r == null ? 5 : r; };
   const byName = (a, b) => a.name.localeCompare(b.name);
   const unitHtml = c => {
     const tier = champTier19(c.name, tmap);
@@ -1005,18 +1003,6 @@ function renderChamp19List(scope) {
       </button>`;
   };
   const gridHtml = group => `<div class="grid">${group.map(unitHtml).join("")}</div>`;
-  if (champ19UI.sort === "tier") {
-    list.sort((a, b) => rankOf(a) - rankOf(b) || byName(a, b));
-    el.innerHTML = [0, 1, 2, 3, 4, 5].map(r => {
-      const group = list.filter(c => rankOf(c) === r);
-      if (!group.length) return "";
-      const head = r < 5
-        ? `<div class="tier-head">${tierPill(CHAMP_TIER_LETTER[r])}<span class="bar"></span><span class="muted small">${group.length}</span></div>`
-        : `<div class="tier-head"><b>Not in a listed comp</b><span class="bar"></span><span class="muted small">${group.length}</span></div>`;
-      return head + gridHtml(group);
-    }).join("");
-    return;
-  }
   if (champ19UI.sort === "name") {
     list.sort(byName);
     el.innerHTML = gridHtml(list);

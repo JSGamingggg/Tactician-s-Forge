@@ -405,8 +405,6 @@ internal fun ChampionFilterPanel(
     filteredCount: Int,
     availableCosts: List<Int>,
     availableTraits: List<ChampionTraitOption>,
-    selectedTier: TierRank?,
-    onSelectTier: (TierRank?) -> Unit,
     selectedCosts: Set<Int>,
     onToggleCost: (Int) -> Unit,
     onClearCosts: () -> Unit,
@@ -418,8 +416,7 @@ internal fun ChampionFilterPanel(
     hasActiveFilters: Boolean,
     onClearAllFilters: () -> Unit
 ) {
-    val activeFilterCount =
-        (if (selectedTier != null) 1 else 0) + selectedCosts.size + selectedTraits.size
+    val activeFilterCount = selectedCosts.size + selectedTraits.size
     val orderedTraits = remember(availableTraits, selectedTraits) {
         if (selectedTraits.isEmpty()) {
             availableTraits
@@ -445,12 +442,6 @@ internal fun ChampionFilterPanel(
                 hasActiveFilters = hasActiveFilters,
                 clearButtonTag = "champion_clear_filters_button",
                 onClearAllFilters = onClearAllFilters
-            )
-
-            TierRankFilterRow(
-                selectedTier = selectedTier,
-                onSelectTier = onSelectTier,
-                tagPrefix = "champ_filter_tier"
             )
 
             LazyRow(

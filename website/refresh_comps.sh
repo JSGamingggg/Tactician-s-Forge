@@ -7,7 +7,7 @@
 # polling) permanently up to date without manual commits:
 #   1. Checks for a brand-new TFT set (fetch_catalog.py) and automatically
 #      upgrades the catalog while dropping all old-set champions/traits/items.
-#   2. Refreshes Riot patch notes every 30 min (or immediately on set change)
+#   2. Refreshes Riot patch notes every 5 min (or immediately on set change)
 #      via fetch_patch_notes.py, dropping old-set patches automatically.
 #   3. Refreshes LIVE + PBE comps every 5 min via fetch_comps.py, adding new
 #      compositions and removing dropped ones automatically.
@@ -54,11 +54,11 @@ if [ -f "$CATALOG_FILE" ] && ! cmp -s "$TMP_CATALOG" "$CATALOG_FILE"; then
   log "catalog upgraded to a new set!"
 fi
 
-# 2. Check official Riot patch notes every 30 min (or immediately if set changed)
+# 2. Check official Riot patch notes every 5 min (or immediately if set changed)
 NOW_EPOCH="$(date +%s)"
 LAST_NOTES="$(cat "$NOTES_STAMP" 2>/dev/null || echo 0)"
 NOTES_CHANGED=0
-if [ "$CATALOG_CHANGED" -eq 1 ] || [ $((NOW_EPOCH - LAST_NOTES)) -ge 1800 ]; then
+if [ "$CATALOG_CHANGED" -eq 1 ] || [ $((NOW_EPOCH - LAST_NOTES)) -ge 300 ]; then
   if python3 "$SRC_DIR/fetch_patch_notes.py" "$SRC_DIR" >>"$LOG" 2>&1; then
     echo "$NOW_EPOCH" > "$NOTES_STAMP"
   else

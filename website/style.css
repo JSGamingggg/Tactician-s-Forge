@@ -1007,3 +1007,5 @@ header:has(.mobile-back:not(.show)){display:none}
 /* Recipe quick-view (9 Dec 2026) */
 .recipe-quick{margin:0 0 12px}
 .recipe-quick .chip{cursor:pointer}
+
+.nav-badge{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--gold,#f2b01e);margin-left:5px;vertical-align:super}

@@ -63,6 +63,7 @@ class LocalPreferencesStore(context: Context) {
         val LAST_NOTIFIED_PBE_TAG = stringPreferencesKey("last_notified_pbe_tag")
         val LAST_NOTIFIED_COMP_IDS = stringPreferencesKey("last_notified_comp_ids")
         val LAST_NOTIFIED_COMPS_SIGNATURE = stringPreferencesKey("last_notified_comps_signature")
+        val LAST_NOTIFIED_PATCH_NOTES_KEYS = stringPreferencesKey("last_notified_patch_notes_keys")
         val LOCAL_FAVORITES_JSON = stringPreferencesKey("local_favorites_json")
         val LOCAL_PLAYERS_JSON = stringPreferencesKey("local_players_json")
         val IS_GUEST_MODE = booleanPreferencesKey("is_guest_mode")
@@ -223,6 +224,21 @@ class LocalPreferencesStore(context: Context) {
         if (signature.isBlank()) return
         appContext.tftDataStore.edit { prefs ->
             prefs[Keys.LAST_NOTIFIED_COMPS_SIGNATURE] = signature
+        }
+    }
+
+    /** Patch-notes publication watermark: keys like "LIVE_19.2" /
+     *  "PBE_19.2-PBE" already notified (or seeded) on this device.
+     *  Null = never seeded. Device-only, like every other pref here. */
+    suspend fun getNotifiedPatchNotesKeys(): Set<String>? {
+        val raw = appContext.tftDataStore.data.first()[Keys.LAST_NOTIFIED_PATCH_NOTES_KEYS]
+            ?: return null
+        return raw.split('\n').filter { it.isNotBlank() }.toSet()
+    }
+
+    suspend fun saveNotifiedPatchNotesKeys(keys: Set<String>) {
+        appContext.tftDataStore.edit { prefs ->
+            prefs[Keys.LAST_NOTIFIED_PATCH_NOTES_KEYS] = keys.sorted().joinToString("\n")
         }
     }
 

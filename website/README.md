@@ -217,6 +217,20 @@ scripts, no styles), and writes `data/patch_notes.json` (committed, so
 builds work offline). `build.sh` runs it on every build and validates
 the result; a failed fetch keeps the committed copy.
 
+Patch notes are re-checked every 5 minutes by `refresh_comps.sh`
+(the same cron tick as comps), so a newly published LIVE or PBE article
+lands within about 5 minutes plus the open-page 60s poll. When new notes
+publish, the website shows a banner and a dot on the Patches nav item
+until viewed/dismissed (seen keys in localStorage on that device only;
+first visit seeds silently), and visitors who tap "Notify me" on the
+Patches page and grant browser permission also get a browser
+notification while the site/installed PWA is open — there is no account,
+no push server and no stored subscription. The Android app's
+15-minute PatchMonitorWorker posts a phone notification when official
+notes newly publish (including LIVE notes published before go-live,
+without flipping the LIVE label early), subject to the Android
+notification permission and the in-app patch/PBE alert toggles.
+
 The Patches page renders the full notes inline under each patch card
 (LIVE 19.1, NEXT 19.2, PBE 19.2-PBE), expandable per patch, with Riot
 attribution and the source link kept visible. If a patch's notes aren't

@@ -65,10 +65,6 @@ class RiotTftPatchNotesFetcher(
                     summaryRecord(candidate, null, published = false)
                 else -> null
             }
-        }.filter { record ->
-            // A LIVE article published before its go-live date is NEXT,
-            // not LIVE: never list it in the LIVE feed early.
-            record.environment == TftEnvironment.PBE || isLiveNow(record.version)
         }.distinctBy { it.environment.name + "_" + normalizePatchVersionKey(it.version) }
 
         val live = records.filter { it.environment == TftEnvironment.LIVE }
@@ -102,7 +98,14 @@ class RiotTftPatchNotesFetcher(
             title = title,
             releaseDate = releaseDate,
             isMajorPatch = bare.isNotEmpty() && !bare.last().isLetter(),
-            headline = if (published) {
+            headline = if (published && !candidate.isPbe && !isLiveNow(candidate.version)) {
+                // Notes out before go-live: show them as NEXT (the LIVE
+                // label itself is gated in MetaRepository), so the app
+                // matches the website and can notify on publication.
+                "Official patch $bare notes are published — the patch goes live " +
+                    (goLiveDate(candidate.version) ?: "soon") +
+                    ". Read the full notes on Riot's site."
+            } else if (published) {
                 "Official patch $bare notes are published — read the full notes on Riot's site."
             } else {
                 "Official patch $bare notes aren't published yet — they will appear on Riot's site when they land."
@@ -176,6 +179,9 @@ class RiotTftPatchNotesFetcher(
         // Scheduled LIVE go-live dates: notes publishing early must not
         // flip a patch into the LIVE feed before this date.
         private val PATCH_GO_LIVE = mapOf("19.2" to "2026-12-15")
+
+        fun goLiveDate(version: String): String? =
+            PATCH_GO_LIVE[version.removeSuffix("-PBE").trim()]
 
         fun isLiveNow(version: String): Boolean {
             val bare = version.removeSuffix("-PBE").trim()

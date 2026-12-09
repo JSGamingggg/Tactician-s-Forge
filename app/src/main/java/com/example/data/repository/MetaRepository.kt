@@ -492,7 +492,10 @@ class MetaRepository(
             // hardcoded patch that mislabels the app after a flip.
             fun isLiveSet19Patch(raw: String?): Boolean {
                 val v = raw?.trim().orEmpty()
-                return v.startsWith("19.") && !v.contains("PBE", ignoreCase = true)
+                // Notes publishing early must not flip the LIVE label
+                // before the scheduled go-live date (website parity).
+                return v.startsWith("19.") && !v.contains("PBE", ignoreCase = true) &&
+                    RiotTftPatchNotesFetcher.isLiveNow(v)
             }
             val liveVersion = listOf(
                 sharedResult?.livePatch?.takeIf { isLiveSet19Patch(it) },

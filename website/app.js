@@ -183,7 +183,8 @@ function isFav(kind, id) { return (favs[kind] || []).includes(id); }
    is the only place any of it lives. */
 const LOCAL_DATA_KEYS = [FAV_KEY, "tfh-skins-v1", "tfh-env-v1", "tfh-player-searches-v1",
   "tfh-my-riot-id-v1", "tfh-builder-teams-v1", "tfh-builder-draft-v1",
-  "tfh-finder-v1"];
+  "tfh-finder-v1", "tfh-patch-notes-seen-v1",
+  "tfh-patch-notes-notified-v1"];
 function clearLocalData() {
   favs = { champs: [], comps: [], items: [], augments: [] };
   LOCAL_DATA_KEYS.forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
@@ -1760,6 +1761,88 @@ function renderCompDetail(id) {
     });
   }
 }
+/* ---------- patch-notes alerts (device-only, no account/push server) ----------
+   Published patch keys are remembered in localStorage. First visit seeds
+   the current notes silently; a later newly-published LIVE or PBE patch
+   (detected on load and by the 60s live-sync poll) shows a banner + a dot
+   on the Patches nav item until viewed/dismissed. If the visitor opts in
+   on the Patches page and grants browser notification permission, the
+   same detection also shows a browser notification while the site/PWA is
+   open. There is no push server and no subscription is stored anywhere. */
+const PATCH_SEEN_KEY = "tfh-patch-notes-seen-v1";
+const PATCH_NOTIFIED_KEY = "tfh-patch-notes-notified-v1";
+function publishedPatchKeys() {
+  return Object.keys((PATCH_NOTES && PATCH_NOTES.patches) || {})
+    .filter(k => PATCH_NOTES.patches[k] && PATCH_NOTES.patches[k].status === "published")
+    .sort();
+}
+function patchKeyLabel(k) {
+  return (/ -pbe$/i.test(k) || /-pbe$/i.test(k) ? "PBE " : "LIVE ") + k.replace(/-pbe$/i, "");
+}
+function readPatchKeySet(key) {
+  try { const v = JSON.parse(localStorage.getItem(key) || "null"); return Array.isArray(v) ? new Set(v) : null; }
+  catch (e) { return null; }
+}
+function writePatchKeySet(key, set) {
+  try { localStorage.setItem(key, JSON.stringify([...set].slice(-50))); } catch (e) {}
+}
+function markPatchNotesSeen() {
+  const seen = readPatchKeySet(PATCH_SEEN_KEY) || new Set();
+  publishedPatchKeys().forEach(k => seen.add(k));
+  writePatchKeySet(PATCH_SEEN_KEY, seen);
+  const b = document.getElementById("patchBanner"); if (b) b.remove();
+  document.querySelectorAll(".nav-badge").forEach(el => el.remove());
+}
+function showBrowserPatchNotification(keys) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const notified = readPatchKeySet(PATCH_NOTIFIED_KEY) || new Set();
+  const fresh = keys.filter(k => !notified.has(k));
+  if (!fresh.length) return;
+  fresh.forEach(k => notified.add(k));
+  writePatchKeySet(PATCH_NOTIFIED_KEY, notified);
+  const title = "New TFT patch notes: " + fresh.map(patchKeyLabel).join(", ");
+  const opts = { body: "Official patch notes are published — open Patches to read them.", tag: "tfh-patch-" + fresh.join("-"), icon: "icon-192.png" };
+  try {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.getRegistration().then(reg => {
+        if (reg && reg.showNotification) reg.showNotification(title, opts);
+        else new Notification(title, opts);
+      }).catch(() => { try { new Notification(title, opts); } catch (e) {} });
+    } else new Notification(title, opts);
+  } catch (e) {}
+}
+function checkPatchAlerts() {
+  const published = publishedPatchKeys();
+  if (!published.length) return;
+  const seen = readPatchKeySet(PATCH_SEEN_KEY);
+  if (!seen) { writePatchKeySet(PATCH_SEEN_KEY, new Set(published)); return; }
+  const unseen = published.filter(k => !seen.has(k));
+  if (!unseen.length) return;
+  showBrowserPatchNotification(unseen);
+  const nav = document.querySelector('[data-nav="patches"]');
+  if (nav && !nav.querySelector(".nav-badge")) {
+    const dot = document.createElement("span");
+    dot.className = "nav-badge"; dot.setAttribute("aria-label", "New patch notes");
+    nav.appendChild(dot);
+  }
+  if (document.getElementById("patchBanner")) return;
+  const d = document.createElement("div");
+  d.id = "patchBanner"; d.className = "catalog-banner"; d.setAttribute("role", "status");
+  d.innerHTML = `New TFT patch notes published: <b>${esc(unseen.map(patchKeyLabel).join(", "))}</b> ` +
+    `<button id="patchBannerView" type="button">View</button><button id="patchBannerDismiss" type="button">Dismiss</button>`;
+  document.body.appendChild(d);
+  d.querySelector("#patchBannerView").addEventListener("click", () => { markPatchNotesSeen(); location.hash = "#/patches"; });
+  d.querySelector("#patchBannerDismiss").addEventListener("click", markPatchNotesSeen);
+}
+function patchNotifyButtonHtml() {
+  if (!("Notification" in window)) return "";
+  if (Notification.permission === "granted")
+    return `<p class="muted small">Browser patch notifications are on for this device (they show while the site or installed app is open; there is no account or push server).</p>`;
+  if (Notification.permission === "denied")
+    return `<p class="muted small">Browser patch notifications are blocked in this browser's site settings. The in-site banner and Patches dot still appear here.</p>`;
+  return `<p class="muted small">Get a browser notification on this device when new patch notes publish (while the site or installed app is open). <button class="btn gold" data-patch-notify type="button">Notify me</button></p>`;
+}
+
 /* ---------- PATCHES ----------
    Full official patch notes are fetched at build time
    (fetch_patch_notes.py) into data/patch_notes.json and rendered inline
@@ -1824,7 +1907,7 @@ function renderPatches() {
         ${patchNotesHtml(k, k.replace(/-pbe$/i, ""), riotPatchUrlFor(k))}
       </div>`).join("")}
     </div>
-    <div class="notice">Patch alerts (push notifications when a new patch ships) are an Android-only feature in the app. Patch notes and comps here refresh automatically alongside the app.</div>
+    <div class="notice">Patch notes are checked every few minutes and this page updates itself. A banner and a dot on Patches appear here when new notes publish; the Android app also sends a phone notification.${patchNotifyButtonHtml()}</div>
     <h2 class="teal">What changed — buffs &amp; nerfs with before → after</h2>
     ${patchDiffHtml()}
     <h2 class="teal">What moved — trend since the last update</h2>
@@ -1833,6 +1916,7 @@ function renderPatches() {
     ${pbeLiveDiffHtml()}
     <p class="muted small">New patches and sets appear here automatically once Riot publishes them — old sets and retired comps are removed automatically.</p>
   </section>`;
+  markPatchNotesSeen();
 }
 
 /* ---------- DISCORD ----------
@@ -3638,6 +3722,14 @@ window.__tfRefreshComps = async function () {
 document.addEventListener("click", e => {
   const c = e.target && e.target.closest ? e.target.closest("[data-check-comp-update]") : null;
   if (c) { window.__tfRefreshComps(); return; }
+  const pn = e.target && e.target.closest ? e.target.closest("[data-patch-notify]") : null;
+  if (pn && "Notification" in window) {
+    Notification.requestPermission().then(perm => {
+      toast(perm === "granted" ? "Patch notifications on for this device." : "Patch notifications not enabled.");
+      route();
+    }).catch(() => toast("Patch notifications could not be enabled."));
+    return;
+  }
   const u = e.target && e.target.closest ? e.target.closest("[data-check-app-update]") : null;
   if (u && window.TacticiansForgeApp && window.TacticiansForgeApp.checkForUpdates) {
     window.TacticiansForgeApp.checkForUpdates();
@@ -3749,6 +3841,7 @@ async function applyCatalogVersion(v) {
       liveSyncCatalogSha = v.catalogSha256;
     }
     syncActiveSetMeta();
+    checkPatchAlerts();
     route();
     toast(`Comps updated (${LIVE_SET_LABEL}) — ${next.live.length} LIVE · ${next.pbe.length} PBE`);
     return true;
@@ -3780,5 +3873,5 @@ async function startLiveSync() {
   setInterval(pollCatalogVersion, 60000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) pollCatalogVersion(); });
 }
-window.TFH_READY = loadData().then(() => { startLiveSync(); route(); });
+window.TFH_READY = loadData().then(() => { checkPatchAlerts(); startLiveSync(); route(); });
 

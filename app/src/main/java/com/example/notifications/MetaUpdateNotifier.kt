@@ -37,6 +37,11 @@ object MetaUpdateNotifier {
         )
         prefsStore.saveNotifiedCompIds(allCompIds)
         prefsStore.setLastNotifiedCompsSignature(currentSig)
+        val publishedKeys = (bundle.livePatches + bundle.pbePatches)
+            .filter { it.headline.contains("notes are published", ignoreCase = true) }
+            .map { it.environment.name + "_" + it.version }.toSet()
+        val known = prefsStore.getNotifiedPatchNotesKeys().orEmpty()
+        prefsStore.saveNotifiedPatchNotesKeys(known + publishedKeys)
     }
 
     /**
@@ -218,6 +223,54 @@ object MetaUpdateNotifier {
             } else {
                 nextCompsSig = currentCompsSig
             }
+        }
+
+        // Patch-notes publication alerts: a record whose headline says
+        // the official notes are published, not seen before on this
+        // device, notifies even when the version label has not flipped
+        // yet (notes usually publish the day before go-live, and the
+        // PBE label is seeded before its notes land). First run seeds
+        // silently. Permission-denied posts stay unmarked and retry.
+        val publishedNotes = (bundle.livePatches + bundle.pbePatches)
+            .filter { it.headline.contains("notes are published", ignoreCase = true) }
+            .distinctBy { it.environment.name + "_" + it.version }
+        val knownNotesKeys = prefsStore.getNotifiedPatchNotesKeys()
+        if (knownNotesKeys == null) {
+            if (seedBaselineOnFirstRun) {
+                prefsStore.saveNotifiedPatchNotesKeys(
+                    publishedNotes.map { it.environment.name + "_" + it.version }.toSet()
+                )
+            }
+        } else {
+            val updatedNotesKeys = knownNotesKeys.toMutableSet()
+            for (rec in publishedNotes) {
+                val key = rec.environment.name + "_" + rec.version
+                if (key in knownNotesKeys) continue
+                val alertsOn = if (rec.environment == TftEnvironment.PBE) {
+                    prefs.pbeAlertsEnabled
+                } else {
+                    prefs.patchAlertsEnabled
+                }
+                if (!alertsOn) {
+                    updatedNotesKeys.add(key)
+                    continue
+                }
+                val bare = rec.version.removeSuffix("-PBE")
+                val posted = TftNotificationHelper.postPatchOrBalanceNotification(
+                    context = context,
+                    title = "TFT ${rec.environment.label} Patch $bare Notes Published",
+                    shortBody = rec.headline,
+                    expandedBody = rec.headline,
+                    environment = rec.environment,
+                    notificationId = if (rec.environment == TftEnvironment.PBE) 10_012 else 10_011
+                )
+                if (posted) {
+                    updatedNotesKeys.add(key)
+                    if (rec.environment == TftEnvironment.PBE) pbePatchNotified = true
+                    else livePatchNotified = true
+                }
+            }
+            prefsStore.saveNotifiedPatchNotesKeys(updatedNotesKeys)
         }
 
         prefsStore.setLastNotifiedVersions(newLastLive, newLastPbe)

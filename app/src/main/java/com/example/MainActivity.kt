@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -309,6 +310,22 @@ private fun MainWorkspace(
     var currentTab by rememberSaveable {
         mutableStateOf(AppTab.fromKey(initialTabKey))
     }
+    // In-app back stack of tab keys: edge-swipe / system back returns to
+    // the page the user was on before, and only exits the app at the root
+    // (empty history). Inner screens register their own BackHandlers for
+    // sub-pages, which take precedence over this one.
+    var tabHistory by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val navigateToTab: (AppTab) -> Unit = { tab ->
+        if (tab != currentTab) {
+            tabHistory = (tabHistory + currentTab.key).takeLast(50)
+            currentTab = tab
+        }
+    }
+    BackHandler(enabled = tabHistory.isNotEmpty()) {
+        val previous = tabHistory.last()
+        tabHistory = tabHistory.dropLast(1)
+        currentTab = AppTab.fromKey(previous)
+    }
     // Every tab except Meta (compositions) starts scrolled to the top
     // on each visit: bumping this counter gives non-Meta tabs a fresh
     // saveable-state key, so their scroll state resets.
@@ -322,7 +339,7 @@ private fun MainWorkspace(
             lastResetTab = tab
             tabResetCount++
         } else {
-            currentTab = tab
+            navigateToTab(tab)
         }
     }
     LaunchedEffect(currentTab) { tabVisitCount++ }
@@ -333,7 +350,7 @@ private fun MainWorkspace(
 
     LaunchedEffect(pendingTabKey, pendingEnvironmentKey) {
         if (!pendingTabKey.isNullOrBlank()) {
-            currentTab = AppTab.fromKey(pendingTabKey)
+            navigateToTab(AppTab.fromKey(pendingTabKey))
         }
         if (!pendingEnvironmentKey.isNullOrBlank()) {
             mainViewModel.setEnvironment(TftEnvironment.fromRaw(pendingEnvironmentKey))
@@ -419,13 +436,13 @@ private fun MainWorkspace(
                         Column(modifier = Modifier.fillMaxWidth()) {
                             BottomActionBar(
                                 isOverlayRunning = isOverlayRunning,
-                                onSearch = { currentTab = AppTab.META },
+                                onSearch = { navigateToTab(AppTab.META) },
                                 onDiscord = {
                                     runCatching {
                                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://discord.gg/umsXNkMbSe")))
                                     }
                                 },
-                                onFavourites = { favouritesSignal++; currentTab = AppTab.META },
+                                onFavourites = { favouritesSignal++; navigateToTab(AppTab.META) },
                                 onToggleOverlay = toggleOverlayAction
                             )
                             HorizontalDivider(
@@ -575,9 +592,9 @@ private fun MainWorkspace(
                                         championCount = championTiers.size,
                                         itemCount = itemTiers.size,
                                         augmentCount = augmentTiers.size,
-                                        onBrowse = { currentTab = AppTab.TIERS },
-                                        onComps = { currentTab = AppTab.META },
-                                        onPatches = { currentTab = AppTab.PATCHES },
+                                        onBrowse = { navigateToTab(AppTab.TIERS) },
+                                        onComps = { navigateToTab(AppTab.META) },
+                                        onPatches = { navigateToTab(AppTab.PATCHES) },
                                         modifier = contentModifier
                                     )
                                      AppTab.META -> MetaSnapshotsScreen(
@@ -607,7 +624,7 @@ private fun MainWorkspace(
                                         patches = patchFeed,
                                         favouritesSignal = favouritesSignal,
                                         openCompSignal = openCompSignal,
-                                        onGoHome = { currentTab = AppTab.HOME },
+                                        onGoHome = { navigateToTab(AppTab.HOME) },
                                         champions = championTiers,
                                         items = itemTiers,
                                         modifier = contentModifier
@@ -645,11 +662,11 @@ private fun MainWorkspace(
                                             onTogglePin = mainViewModel::toggleOverlayPin,
                                             copiedCompId = copiedCompId,
                                             onCopyCompCode = mainViewModel::copyCompTeamCode,
-                                            onOpenComps = { currentTab = AppTab.META },
-                                            onOpenPatches = { currentTab = AppTab.PATCHES },
+                                            onOpenComps = { navigateToTab(AppTab.META) },
+                                            onOpenPatches = { navigateToTab(AppTab.PATCHES) },
                                             onOpenComp = { compId ->
                                                 openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
-                                                currentTab = AppTab.META
+                                                navigateToTab(AppTab.META)
                                             },
                                             modifier = contentModifier
                                         )

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +46,8 @@ fun NativeGuidesScreen(
 ) {
     val data = rememberNativeCatalog() ?: run { NativeLoading(modifier); return }
     var page by rememberSaveable { mutableStateOf("hub") }
+    // Edge-swipe from a guide detail returns to the guides hub first.
+    BackHandler(enabled = page != "hub") { page = "hub" }
     if (page != "hub") {
         NativeGuideDetail(page, data, onBack = { page = "hub" }, onOpenNative = onOpenNative, modifier = modifier)
         return

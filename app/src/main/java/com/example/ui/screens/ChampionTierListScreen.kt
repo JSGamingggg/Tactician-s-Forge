@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -136,6 +137,26 @@ fun ChampionTierListScreen(
 ) {
     var showChooser by rememberSaveable { mutableStateOf(true) }
     var nativePage by rememberSaveable { mutableStateOf("") }
+    // Sub-page back stack (guides/builder/finder/tools): edge-swipe goes
+    // back one in-app page instead of leaving the app.
+    var nativePageHistory by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val openNativePage: (String) -> Unit = { page ->
+        if (page != nativePage) {
+            nativePageHistory = (nativePageHistory + nativePage).takeLast(20)
+            nativePage = page
+        }
+    }
+    val closeNativePage: () -> Unit = {
+        nativePage = ""
+        nativePageHistory = emptyList()
+    }
+    BackHandler(enabled = nativePage.isNotBlank()) {
+        nativePage = nativePageHistory.lastOrNull().orEmpty()
+        nativePageHistory = nativePageHistory.dropLast(1)
+    }
+    BackHandler(enabled = nativePage.isBlank() && !showChooser) {
+        showChooser = true
+    }
     var builderCompId by rememberSaveable { mutableStateOf("") }
     var activeSubTab by rememberSaveable { mutableStateOf(TierCatalogTab.CHAMPIONS) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -381,8 +402,8 @@ fun ChampionTierListScreen(
     if (nativePage.isNotBlank()) {
         when (nativePage) {
             "guides" -> NativeGuidesScreen(
-                onBack = { nativePage = "" },
-                onOpenNative = { nativePage = it },
+                onBack = closeNativePage,
+                onOpenNative = openNativePage,
                 onOpenPatches = onOpenPatches,
                 modifier = modifier
             )
@@ -391,8 +412,8 @@ fun ChampionTierListScreen(
                 onSelectEnvironment = onSelectEnvironment,
                 comps = comps,
                 initialCompId = builderCompId.ifBlank { null },
-                onBack = { nativePage = "" },
-                onOpenFinder = { nativePage = "finder" },
+                onBack = closeNativePage,
+                onOpenFinder = { openNativePage("finder") },
                 onOpenComps = onOpenComps,
                 modifier = modifier
             )
@@ -400,14 +421,19 @@ fun ChampionTierListScreen(
                 environment = environment,
                 onSelectEnvironment = onSelectEnvironment,
                 comps = comps,
-                onBack = { nativePage = "" },
-                onOpenBuilder = { compId -> builderCompId = compId.orEmpty(); nativePage = "builder" },
+                onBack = closeNativePage,
+                onOpenBuilder = { compId -> builderCompId = compId.orEmpty(); openNativePage("builder") },
                 onOpenComps = onOpenComps,
                 onOpenComp = onOpenComp,
                 modifier = modifier
             )
             "tools" -> NativeCalculatorsScreen(
-                onBack = { nativePage = "guides" },
+                onBack = {
+                    // UI back label is "Guides"; keep the stack consistent
+                    // so the next edge-swipe returns to the chooser.
+                    nativePage = "guides"
+                    nativePageHistory = emptyList()
+                },
                 modifier = modifier
             )
         }
@@ -428,10 +454,10 @@ fun ChampionTierListScreen(
                 BrowseCard("Augments", "Every augment in the set, by tier", "${augments.count { it.environment == environment }} augments", "https://js-tft.co.uk/assets/home/browse-augments.jpg", Modifier.weight(1f)) { activeSubTab = TierCatalogTab.AUGMENTS; showChooser = false }
                 BrowseCard("Compositions", "Meta comps with tiers, hex boards and level guides", "$liveN live \u00b7 $pbeN PBE", "https://js-tft.co.uk/assets/home/Yone_0.jpg", Modifier.weight(1f)) { onOpenComps() }
             }
-            BrowseCard("Guides", "Set 19 gameplay guides \u2014 beginner, econ, levelling, positioning", "12 guides & tools", "https://js-tft.co.uk/assets/home/browse-guides.jpg", Modifier.fillMaxWidth().weight(0.8f)) { nativePage = "guides" }
+            BrowseCard("Guides", "Set 19 gameplay guides \u2014 beginner, econ, levelling, positioning", "12 guides & tools", "https://js-tft.co.uk/assets/home/browse-guides.jpg", Modifier.fillMaxWidth().weight(0.8f)) { openNativePage("guides") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Team builder" to "builder", "Comp finder" to "finder", "Calculators" to "tools").forEach { (label, page) ->
-                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF141B3D), border = BorderStroke(1.dp, Color(0xFF2A3560)), modifier = Modifier.weight(1f).clickable { if (page == "builder") builderCompId = ""; nativePage = page }) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF141B3D), border = BorderStroke(1.dp, Color(0xFF2A3560)), modifier = Modifier.weight(1f).clickable { if (page == "builder") builderCompId = ""; openNativePage(page) }) {
                         Text(label, color = Color(0xFFF2B01E), fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp))
                     }
                 }

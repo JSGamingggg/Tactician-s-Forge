@@ -327,6 +327,17 @@ fun ChampionTierListScreen(
         }
     }
 
+    val recipeComponent = selectedItemComponents.singleOrNull()
+    val recipeResults = remember(items, recipeComponent) {
+        if (recipeComponent == null) emptyList() else items
+            .filter { item -> item.components.any { itemComponentMatches(it, recipeComponent) } }
+            .sortedBy { it.name.lowercase(Locale.US) }
+            .map { item ->
+                val partner = item.components.map { normalizeFilterLabel(it) }
+                    .firstOrNull { !it.equals(recipeComponent, ignoreCase = true) } ?: recipeComponent
+                RecipeResult(item.id, item.name, partner)
+            }
+    }
     val clearTraitFilters = {
         searchQuery = ""
         selectedTier = null
@@ -602,7 +613,15 @@ fun ChampionTierListScreen(
                             showAllComponents = showAllItemComponents,
                             onToggleShowAllComponents = { showAllItemComponents = !showAllItemComponents },
                             hasActiveFilters = hasActiveItemFilters,
-                            onClearAllFilters = clearItemFilters
+                            onClearAllFilters = clearItemFilters,
+                            recipeComponent = recipeComponent,
+                            recipeResults = recipeResults,
+                            onRecipeItemClick = { itemId ->
+                                expandedId = itemId
+                                searchQuery = ""
+                                selectedTier = null
+                                selectedItemCategories = emptySet()
+                            }
                         )
                     }
                     TierCatalogTab.AUGMENTS -> {

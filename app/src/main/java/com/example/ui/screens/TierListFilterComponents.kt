@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +68,8 @@ internal data class ItemCategoryOption(
     val category: ItemCategory,
     val itemCount: Int
 )
+
+internal data class RecipeResult(val itemId: String, val itemName: String, val partner: String)
 
 internal data class ItemComponentOption(
     val name: String,
@@ -639,7 +642,10 @@ internal fun ItemFilterPanel(
     showAllComponents: Boolean,
     onToggleShowAllComponents: () -> Unit,
     hasActiveFilters: Boolean,
-    onClearAllFilters: () -> Unit
+    onClearAllFilters: () -> Unit,
+    recipeComponent: String? = null,
+    recipeResults: List<RecipeResult> = emptyList(),
+    onRecipeItemClick: (String) -> Unit = {}
 ) {
     val activeFilterCount =
         (if (selectedTier != null) 1 else 0) + selectedCategories.size + selectedComponents.size
@@ -737,9 +743,9 @@ internal fun ItemFilterPanel(
                 ) {
                     Text(
                         text = if (selectedComponents.isEmpty()) {
-                            "Components (${orderedComponents.size})"
+                            "Recipe quick-view — tap a component to see what it builds into"
                         } else {
-                            "Components (${selectedComponents.size} selected)"
+                            "Recipe quick-view (${selectedComponents.size} selected)"
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -811,6 +817,38 @@ internal fun ItemFilterPanel(
                                 onClick = { onToggleComponent(option.name) }
                             )
                         }
+                    }
+                }
+            }
+            if (recipeComponent != null && recipeResults.isNotEmpty()) {
+                Text(
+                    text = "$recipeComponent builds into:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("item_recipe_quick_view")
+                )
+                recipeResults.forEach { result ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onRecipeItemClick(result.itemId) }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("item_recipe_result_${filterTestTagSlug(result.itemName)}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(result.itemName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "$recipeComponent + ${result.partner}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text("›")
                     }
                 }
             }

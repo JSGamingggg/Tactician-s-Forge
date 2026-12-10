@@ -1,5 +1,8 @@
 #!/bin/bash
-# Tactician's Forge — 5-minute automatic refresh (cron).
+# Tactician's Forge — automatic refresh (cron every 5 minutes; the script
+# then loops internally, re-checking LIVE + PBE comps every 60 seconds
+# until just before the next cron tick, so a comp change at the source is
+# live on the website and in the app within about a minute).
 #
 #   */5 * * * * /root/tft-website/refresh_comps.sh >> /root/tft-website/update.log 2>&1
 #
@@ -9,16 +12,35 @@
 #      upgrades the catalog while dropping all old-set champions/traits/items.
 #   2. Refreshes Riot patch notes every 5 min (or immediately on set change)
 #      via fetch_patch_notes.py, dropping old-set patches automatically.
-#   3. Refreshes LIVE + PBE comps every 5 min via fetch_comps.py, adding new
+#   3. Refreshes LIVE + PBE comps every 60s via fetch_comps.py, adding new
 #      compositions and removing dropped ones automatically.
-#   4. Rebuilds & deploys atomically ONLY when catalog,
-#      patch notes, or comps actually changed.
+#   4. Comps-only changes publish fast (comps + version file copied into
+#      the live dir and Caddy container, no full rebuild); catalog or
+#      patch-notes changes rebuild & deploy atomically as before.
 set -uo pipefail
 
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 LOG="$SRC_DIR/update.log"
 
 log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [refresh] $*" | tee -a "$LOG"; }
+
+# Cron only fires every 5 minutes, so loop inside the slot: run one
+# refresh cycle, then repeat every 60s until ~4m30s have passed. Each
+# cycle takes the shared lock itself, so a GitHub deploy (poll.sh) can
+# still interleave between cycles. TF_REFRESH_SINGLE=1 runs one cycle.
+if [ "${TF_REFRESH_SINGLE:-0}" != "1" ]; then
+  LOOP_START=$(date +%s)
+  while :; do
+    CYCLE_START=$(date +%s)
+    TF_REFRESH_SINGLE=1 "$0" || true
+    ELAPSED=$(( $(date +%s) - LOOP_START ))
+    [ "$ELAPSED" -ge 270 ] && break
+    WAIT=$(( 60 - ( $(date +%s) - CYCLE_START ) ))
+    [ "$WAIT" -gt 0 ] && sleep "$WAIT"
+    [ $(( $(date +%s) - LOOP_START )) -ge 270 ] && break
+  done
+  exit 0
+fi
 
 exec 9>"$SRC_DIR/poll.lock"
 # Never queue behind a deploy or another refresh: queueing here starved
@@ -44,9 +66,17 @@ cp "$COMPS_FILE" "$TMP_COMPS" 2>/dev/null || { log "ERROR: no current comps file
 [ -f "$CATALOG_FILE" ] && cp "$CATALOG_FILE" "$TMP_CATALOG" 2>/dev/null || true
 [ -f "$NOTES_FILE" ] && cp "$NOTES_FILE" "$TMP_NOTES" 2>/dev/null || true
 
-# 1. Check for a new live TFT set (fast no-op when same set)
-python3 "$SRC_DIR/fetch_catalog.py" "$SRC_DIR" >>"$LOG" 2>&1 \
-  || log "ALARM: catalog check failed — keeping current catalog (stale)"
+# 1. Check for a new live TFT set at most every 5 min (the 60s loop
+#    cycles only re-check comps, so sources are not hammered).
+CATALOG_STAMP="$SRC_DIR/.last_catalog_check"
+LAST_CATALOG="$(cat "$CATALOG_STAMP" 2>/dev/null || echo 0)"
+if [ $(( $(date +%s) - LAST_CATALOG )) -ge 300 ]; then
+  if python3 "$SRC_DIR/fetch_catalog.py" "$SRC_DIR" >>"$LOG" 2>&1; then
+    date +%s > "$CATALOG_STAMP"
+  else
+    log "ALARM: catalog check failed — keeping current catalog (stale)"
+  fi
+fi
 
 CATALOG_CHANGED=0
 if [ -f "$CATALOG_FILE" ] && ! cmp -s "$TMP_CATALOG" "$CATALOG_FILE"; then
@@ -70,7 +100,7 @@ if [ "$CATALOG_CHANGED" -eq 1 ] || [ $((NOW_EPOCH - LAST_NOTES)) -ge 300 ]; then
   fi
 fi
 
-# 3. Fetch latest LIVE + PBE comps (every 5 minutes)
+# 3. Fetch latest LIVE + PBE comps (every 60s loop cycle)
 if ! python3 "$SRC_DIR/fetch_comps.py" "$SRC_DIR" >>"$LOG" 2>&1; then
   log "ALARM: comps fetch failed — keeping current comps (stale; site banner shows data age)"
   if [ "$CATALOG_CHANGED" -eq 0 ] && [ "$NOTES_CHANGED" -eq 0 ]; then
@@ -86,6 +116,24 @@ fi
 if [ "$COMPS_CHANGED" -eq 0 ] && [ "$CATALOG_CHANGED" -eq 0 ] && [ "$NOTES_CHANGED" -eq 0 ]; then
   log "comps, patches, and catalog unchanged — no rebuild"
   exit 0
+fi
+
+# Fast path: only comps changed. Publish the comps + version files
+# straight into the live dir and Caddy container — seconds, no rebuild.
+# Any failure falls through to the full atomic rebuild below.
+if [ "$COMPS_CHANGED" -eq 1 ] && [ "$CATALOG_CHANGED" -eq 0 ] && [ "$NOTES_CHANGED" -eq 0 ] \
+   && [ -d /root/tft/data ]; then
+  if python3 "$SRC_DIR/publish_catalog_ping.py" "$SRC_DIR" --write-only >>"$LOG" 2>&1 \
+     && cp "$COMPS_FILE" /root/tft/data/set19_comps.json \
+     && cp "$SRC_DIR/data/catalog_version.json" /root/tft/data/catalog_version.json \
+     && cp "$SRC_DIR/data/teamplanner_codes.json" /root/tft/data/teamplanner_codes.json 2>/dev/null \
+     && docker cp /root/tft/data/set19_comps.json caddy:/srv/tft/data/set19_comps.json >>"$LOG" 2>&1 \
+     && docker cp /root/tft/data/teamplanner_codes.json caddy:/srv/tft/data/teamplanner_codes.json >>"$LOG" 2>&1 \
+     && docker cp /root/tft/data/catalog_version.json caddy:/srv/tft/data/catalog_version.json >>"$LOG" 2>&1; then
+    log "comps fast-published (LIVE+PBE) without rebuild"
+    exit 0
+  fi
+  log "fast publish failed — falling back to full rebuild"
 fi
 
 log "data changed (comps=$COMPS_CHANGED patches=$NOTES_CHANGED catalog=$CATALOG_CHANGED) — rebuilding"

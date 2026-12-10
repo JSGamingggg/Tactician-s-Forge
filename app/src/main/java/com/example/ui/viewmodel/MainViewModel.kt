@@ -449,8 +449,8 @@ class MainViewModel(
      * https://js-tft.co.uk/data/catalog_version.json via
      * SharedCatalogSync.fetchIfNewer and downloads the SHA-256-verified
      * shared comps file only when a newer version exists. Refreshes run
-     * on launch, on resume after 90s, on stale tab switches, every
-     * 2 minutes while the app is open (this loop), and from the
+     * on launch, on resume after 30s, on stale tab switches, every
+     * 30 seconds while the app is open (this loop), and from the
      * 15-minute PatchMonitorWorker in the background. Offline or with
      * nothing newer, the bundled/cached catalog and the app's own
      * merger flow are used exactly as before.
@@ -1069,10 +1069,10 @@ class MainViewModel(
 
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5000L
-        const val TAB_SWITCH_STALE_INTERVAL_MS = 60_000L
-        const val CONNECTIVITY_RECOVERY_MIN_INTERVAL_MS = 60_000L
-        const val RESUME_COMP_REFRESH_INTERVAL_MS = 90_000L
-        const val FOREGROUND_LIVE_SYNC_INTERVAL_MS = 120_000L
+        const val TAB_SWITCH_STALE_INTERVAL_MS = 30_000L
+        const val CONNECTIVITY_RECOVERY_MIN_INTERVAL_MS = 30_000L
+        const val RESUME_COMP_REFRESH_INTERVAL_MS = 30_000L
+        const val FOREGROUND_LIVE_SYNC_INTERVAL_MS = 30_000L
         const val FOREGROUND_MAX_BACKOFF_MS = 10L * 60L * 1000L
     }
 }

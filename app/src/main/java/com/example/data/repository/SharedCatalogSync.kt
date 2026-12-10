@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit
  *   exactly as before, with the bundled/offline cache as fallback.
  * - There is no push signal and no account: refreshes are triggered by
  *   polling — on launch, on resume, on stale tab switches, every
- *   2 minutes while the app is open, and by the 15-minute
+ *   30 seconds while the app is open, and by the 15-minute
  *   PatchMonitorWorker in the background (see MainViewModel).
  *
  * The data always comes over HTTPS from js-tft.co.uk and is

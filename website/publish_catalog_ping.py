@@ -8,7 +8,7 @@ a new version promptly — no hourly wait, no manual refresh.
 This script hashes the served data files (set19_comps.json,
 patch_notes.json, set19_pbe_catalog_preload.json) and, if anything
 changed since the last write, bumps the version and writes
-data/catalog_version.json. Open pages poll that file every 60s (plus
+data/catalog_version.json. Open pages poll that file every 20s (plus
 on tab-visible) and apply the new data after verifying its SHA-256
 against the version file, so a bad signal can at most trigger one
 extra re-fetch, never inject data.

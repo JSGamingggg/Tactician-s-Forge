@@ -1764,7 +1764,7 @@ function renderCompDetail(id) {
 /* ---------- patch-notes alerts (device-only, no account/push server) ----------
    Published patch keys are remembered in localStorage. First visit seeds
    the current notes silently; a later newly-published LIVE or PBE patch
-   (detected on load and by the 60s live-sync poll) shows a banner + a dot
+   (detected on load and by the 20s live-sync poll) shows a banner + a dot
    on the Patches nav item until viewed/dismissed. If the visitor opts in
    on the Patches page and grants browser notification permission, the
    same detection also shows a browser notification while the site/PWA is
@@ -3766,7 +3766,7 @@ if (window.TacticiansForgeApp) {
    The comps on this site come from ONE pipeline (fetch_comps.py ->
    data/set19_comps.json). When that data changes, this page picks it
    up on its own — no reload, no button, no hourly wait: it polls
-   data/catalog_version.json every 60s (same-origin, network-first
+   data/catalog_version.json every 20s (same-origin, network-first
    through the service worker), plus an immediate check whenever the
    tab becomes visible again. The announced version is only a
    *signal*: the new comps file is re-fetched over HTTPS and its
@@ -3870,7 +3870,7 @@ async function startLiveSync() {
       if (v.catalogSha256) liveSyncCatalogSha = v.catalogSha256;
     }
   } catch (e) { /* version file absent on old deploys — polling still works */ }
-  setInterval(pollCatalogVersion, 60000);
+  setInterval(pollCatalogVersion, 20000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) pollCatalogVersion(); });
 }
 window.TFH_READY = loadData().then(() => { checkPatchAlerts(); startLiveSync(); route(); });

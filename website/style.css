@@ -1009,3 +1009,11 @@ header:has(.mobile-back:not(.show)){display:none}
 .recipe-quick .chip{cursor:pointer}
 
 .nav-badge{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--gold,#f2b01e);margin-left:5px;vertical-align:super}
+
+/* Builder board items below portrait (11 Dec 2026): tray is its own row
+   under the face, never over it — same stacking as comp boards. */
+.builder-board .builder-cell.filled{display:flex; flex-direction:column; aspect-ratio:.8}
+.builder-board .builder-cell.filled .face{position:relative; inset:auto; flex:1 1 auto; min-height:0; width:100%}
+.builder-board .cell-items{position:static; order:2; display:flex; gap:2px; justify-content:center; align-items:center; padding:2px 1px; background:rgba(3,6,16,.92)}
+.builder-board .cell-items img{width:13px; height:13px}
+@media (min-width:700px){ .builder-board .cell-items img{width:16px; height:16px} }

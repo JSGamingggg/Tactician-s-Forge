@@ -115,16 +115,20 @@ internal fun computeHexBoardLayoutMetrics(
         if (compact) 50f else 60f
     )
     val hexHeightDp = hexWidthDp * 1.12f
-    val itemIconSizeDp = ((hexWidthDp + 14f - 6f) / 3f).coerceIn(
-        if (compact) 16f else 18f,
-        if (compact) 20f else 23f
+    // Items sit in their own tray row BELOW the portrait (never straddling
+    // it — at overlay size the old straddle covered faces, 11 Dec 2026),
+    // so icons are capped smaller and each row reserves tray + name room.
+    val itemIconSizeDp = ((hexWidthDp + 8f) / 3f).coerceIn(
+        if (compact) 12.5f else 14.5f,
+        if (compact) 15f else 17f
     )
     val namePillHeightDp = if (compact) 13.5f else 16f
-    // Provide clear vertical room below each hex so item tray + name pill sit cleanly
-    // above the next row's portrait while preserving the staggered TFT hex silhouette.
-    val rowStepYDp = hexHeightDp + if (compact) 20f else 24f
+    // Row clearance = 1dp gap + tray (icon + 3dp padding) + 3dp gap +
+    // name pill + 4dp before the next row's portrait.
+    val badgeClearanceDp = itemIconSizeDp + namePillHeightDp + 11f
+    val rowStepYDp = hexHeightDp + badgeClearanceDp
     val totalBoardWidthDp = sideMarginDp * 2f + hexWidthDp * 7.5f + gapDp * 7f
-    val bottomClearanceDp = if (compact) 29f else 34f
+    val bottomClearanceDp = badgeClearanceDp + 2f
     val totalBoardHeightDp = hexHeightDp + rowStepYDp * (TFT_HEX_ROWS - 1) + bottomClearanceDp
     return HexBoardLayoutMetrics(
         hexWidthDp = hexWidthDp,
@@ -795,11 +799,13 @@ private fun TftHexUnitBadgesOverlay(
         unit.isCarry -> Color(0xFFFFE082)
         else -> Color(0xFFF8FAFF)
     }
-    val itemTrayTopY = hexHeight - itemIconSize * 0.92f
+    // Tray fully below the hex portrait, name pill below the tray —
+    // neither covers the face (11 Dec 2026 overlap fix).
+    val itemTrayTopY = hexHeight + 1.dp
     val namePillTopY = if (hasItems) {
-        itemTrayTopY + itemIconSize + (if (compact) 3.5.dp else 4.dp)
+        itemTrayTopY + itemIconSize + 6.dp
     } else {
-        hexHeight - (if (compact) 2.dp else 2.5.dp)
+        hexHeight + 1.dp
     }
 
     Box(

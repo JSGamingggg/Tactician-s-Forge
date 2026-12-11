@@ -1228,13 +1228,15 @@ class ExampleUnitTest {
         val phoneFull = com.example.ui.components.computeHexBoardLayoutMetrics(maxWidthDp = 340f, compact = false)
         assertTrue("Full item icon size should be >= 14.5dp", phoneFull.itemIconSizeDp >= 14.5f)
         assertTrue("Row step must exceed hex height so name pills sit clear of lower rows", phoneFull.rowStepYDp > phoneFull.hexHeightDp + 15f)
-        val fullRow3NameBottom = phoneFull.rowStepYDp * 3f + phoneFull.hexHeightDp - phoneFull.itemIconSizeDp * 0.92f + phoneFull.itemIconSizeDp + 4f + phoneFull.namePillHeightDp
+        val fullRow3NameBottom = phoneFull.rowStepYDp * 3f + phoneFull.hexHeightDp + 1f + phoneFull.itemIconSizeDp + 6f + phoneFull.namePillHeightDp
+        assertTrue("Item tray + name must fit below portrait before next row", phoneFull.rowStepYDp >= phoneFull.hexHeightDp + phoneFull.itemIconSizeDp + phoneFull.namePillHeightDp + 11f)
         assertTrue("Bottom row name pill must fit cleanly inside board height", fullRow3NameBottom <= phoneFull.totalBoardHeightDp)
 
         val overlayCompact = com.example.ui.components.computeHexBoardLayoutMetrics(maxWidthDp = 280f, compact = true)
         assertTrue("Compact item icon size should be >= 12dp", overlayCompact.itemIconSizeDp >= 12f)
         assertTrue("Compact row step must exceed hex height", overlayCompact.rowStepYDp > overlayCompact.hexHeightDp + 12f)
-        val compactRow3NameBottom = overlayCompact.rowStepYDp * 3f + overlayCompact.hexHeightDp - overlayCompact.itemIconSizeDp * 0.92f + overlayCompact.itemIconSizeDp + 3.5f + overlayCompact.namePillHeightDp
+        val compactRow3NameBottom = overlayCompact.rowStepYDp * 3f + overlayCompact.hexHeightDp + 1f + overlayCompact.itemIconSizeDp + 6f + overlayCompact.namePillHeightDp
+        assertTrue("Compact item tray + name must fit below portrait before next row", overlayCompact.rowStepYDp >= overlayCompact.hexHeightDp + overlayCompact.itemIconSizeDp + overlayCompact.namePillHeightDp + 11f)
         assertTrue("Compact bottom row name pill must fit cleanly inside board height", compactRow3NameBottom <= overlayCompact.totalBoardHeightDp)
     }
 

@@ -1392,10 +1392,15 @@ let compSearchOpen = false; // the Search drop-down panel (open = search field v
 function fmtNum(n) { return Number(n || 0).toLocaleString("en-GB"); }
 function compsUpdatedLine() {
   if (!COMPS || !COMPS.updatedAt) return "";
+  /* Per-environment stamp + games: PBE stats come from far fewer games
+     and move minute to minute; LIVE stats are backed by far more games
+     and change slowly. One shared stamp hid that (11 Dec 2026). */
+  const stamp = (env === "pbe" ? COMPS.pbeUpdatedAt : COMPS.liveUpdatedAt) || COMPS.updatedAt;
   let t = "";
-  try { t = new Date(COMPS.updatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); } catch (e) {}
-  const g = COMPS.gamesTotal ? " · " + fmtNum(COMPS.gamesTotal) + " games" : "";
-  return "Updated " + t + g;
+  try { t = new Date(stamp).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); } catch (e) {}
+  const games = (COMPS[env] || []).reduce((s, c) => s + (Number(c.games) || 0), 0);
+  const g = games ? " · " + fmtNum(games) + " games" : "";
+  return (env === "pbe" ? "PBE" : "LIVE") + " updated " + t + g;
 }
 function trendHtml(c) {
   if (!hasRealStats(c)) return `<span class="muted">trend — stats forming</span>`;
@@ -1463,7 +1468,7 @@ function renderComps(root) {
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · ${list.length} comps${compsUpdatedLine() ? " · " + esc(compsUpdatedLine()) : ""}</p>
     ${envToggleHtml()}
     <details class="comps-note"><summary>About these stats · 🎯 Comp finder · 🧩 Team builder</summary>
-      <p class="muted small">Got units or items already? <a href="#/finder">Comp finder</a> ranks comps by overlap. Building your own? <a href="#/builder">Team builder</a>.${env === "pbe" ? " PBE comps carry PBE stats — boards are the same as LIVE." : ""} Avg Place, Win %, Top 4 % and Pick Rate are ranked-game stats; Games is games behind that comp. Guide-only comps show "stats forming". Trend is avg-place change vs last update.</p>
+      <p class="muted small">Got units or items already? <a href="#/finder">Comp finder</a> ranks comps by overlap. Building your own? <a href="#/builder">Team builder</a>.${env === "pbe" ? " PBE comps carry PBE stats — boards are the same as LIVE." : ""} Avg Place, Win %, Top 4 % and Pick Rate are ranked-game stats; Games is games behind that comp. Guide-only comps show "stats forming". Trend is avg-place change vs last update. PBE stats come from far fewer games, so PBE numbers move minute to minute; LIVE stats are backed by far more games, so they change slowly — both refresh every minute.</p>
     </details>
     <div class="comp-controls">
       <button type="button" class="dd-btn" id="compSearchBtn" aria-expanded="${compSearchOpen}"><span class="dd-label" id="compSearchLabel">🔍 ${compUI.q ? "“" + esc(compUI.q) + "”" : "Search"}</span><span class="dd-chev">▾</span></button>

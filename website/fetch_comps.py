@@ -964,7 +964,17 @@ def cluster_comp(cat, cid, obj, stats, env):
         top4 = st.get("top4", 52.0)
         win = st.get("win", 13.0)
         pick = st.get("pick", 1.1)
-    count = overall.get("count") or st.get("count", 0)  # real games, not histogram
+    # Games behind THIS environment's stats. The comps_data feed returns
+    # the same (LIVE) cluster definitions and overall counts for
+    # queue=pbe — verified 11 Dec 2026: results byte-identical — so for
+    # PBE the overall count is a LIVE number and must never be shown as
+    # PBE games. PBE uses its own stats histogram count (hundreds of
+    # games, which is also why PBE averages move every minute while
+    # LIVE averages, backed by far more games, barely move).
+    if env == "pbe":
+        count = st.get("count", 0)
+    else:
+        count = overall.get("count") or st.get("count", 0)
     tier = tier_from_avg(avg)
     lev = str(obj.get("levelling") or "").strip()
     if "lvl 5" in lev.lower() or "slow roll 5" in lev.lower():
@@ -1485,6 +1495,7 @@ def main():
                                 -(c["top4Rate"] or 0), c["title"].lower()))
 
     prev_by_id = {}
+    _prev = {}
     try:
         with open(out_path, encoding="utf-8") as fh:
             _prev = json.load(fh)
@@ -1493,6 +1504,7 @@ def main():
                 prev_by_id[_c.get("id")] = _c
     except Exception:
         prev_by_id = {}
+        _prev = {}
     for _c in live + pbe:
         _p = prev_by_id.get(_c.get("id"))
         if (_p and isinstance(_p.get("avgPlacement"), (int, float))
@@ -1521,13 +1533,31 @@ def main():
             log("  WARN %s: team code skips unencodable units %s" % (comp["id"], skipped))
     log("  team codes encoded: %d live, %d pbe (Set %d)" % (len(live), len(pbe), live_set))
 
+    _now = __import__("datetime").datetime.now(
+        __import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def _env_stamp(key, comps):
+        """Last time this environment's comps actually changed (trend
+        excluded — it changes by construction). Carried forward while
+        unchanged, so the site/app can show honestly that PBE moves
+        minute to minute and LIVE, backed by far more games, changes
+        slowly — instead of one shared stamp implying both just moved."""
+        def _strip(cs):
+            return [{k: v for k, v in c.items() if k != "trend"}
+                    for c in (cs or [])]
+        if _prev.get("set") == live_set and _strip(_prev.get(key)) == _strip(comps):
+            return _prev.get(key + "UpdatedAt") or _prev.get("updatedAt") or _now
+        return _now
+
     payload = {
         "set": live_set,
         "pbeSet": pbe_set,
         "setName": live_set_name,
         "livePatch": live_patch,
         "pbePatch": pbe_patch,
-        "updatedAt": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "updatedAt": _now,
+        "liveUpdatedAt": _env_stamp("live", live),
+        "pbeUpdatedAt": _env_stamp("pbe", pbe),
         "gamesTotal": games_total,
         "live": live,
         "pbe": pbe,
@@ -1594,7 +1624,9 @@ def main():
                 and prev.get("livePatch") == payload["livePatch"]
                 and prev.get("pbePatch") == payload["pbePatch"]
                 and prev.get("live") == payload["live"]
-                and prev.get("pbe") == payload["pbe"])
+                and prev.get("pbe") == payload["pbe"]
+                and prev.get("liveUpdatedAt") == payload["liveUpdatedAt"]
+                and prev.get("pbeUpdatedAt") == payload["pbeUpdatedAt"])
     except Exception:
         same = False
     if same:

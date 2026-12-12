@@ -86,11 +86,18 @@ private fun itemStatSums(data: NativeCatalog, names: List<String>): Map<String, 
 }
 
 @Composable
-fun NativeCalculatorsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun NativeCalculatorsScreen(
+    onBack: () -> Unit,
+    // Label follows the entry point: Home tile passes "\u2190 Home";
+    // the Browse/Guides-hosted call returns to the guides hub, so the
+    // default stays "\u2190 Guides".
+    backLabel: String = "\u2190 Guides",
+    modifier: Modifier = Modifier
+) {
     val data = rememberNativeCatalog() ?: run { NativeLoading(modifier); return }
     val g = data.guides
     NativePage(modifier) {
-        WebBack("← Guides", onBack)
+        WebBack(backLabel, onBack)
         WebH1("Tools — calculators & item builder")
         WebSub("Set 19 · ${g.optString("setName")} · Only Set 19 items are ever shown here — recipes come from the current set's catalog.")
         RollCalculator(data)

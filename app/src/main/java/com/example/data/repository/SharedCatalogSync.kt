@@ -471,8 +471,22 @@ object SharedCatalogSync {
         return try {
             val root = JSONObject(json)
             if (root.optInt("set", -1) != 19) return null
-            val live = parseCompList(root.optJSONArray("live"), TftEnvironment.LIVE, livePatchVersion)
-            val pbe = parseCompList(root.optJSONArray("pbe"), TftEnvironment.PBE, pbePatchVersion)
+            // Per-environment "updated" stamps + set label ride on every
+            // comp so the Comps header can show the same
+            // "LIVE updated HH:MM · n games" line as the website, from
+            // the comps list alone (also after an offline-cache reload).
+            val setName = root.optString("setName", "").trim()
+            val updatedAt = parseInstantMillis(root.optString("updatedAt", ""))
+            val liveUpdatedAt = parseInstantMillis(root.optString("liveUpdatedAt", ""))
+                .takeIf { it > 0L } ?: updatedAt
+            val pbeUpdatedAt = parseInstantMillis(root.optString("pbeUpdatedAt", ""))
+                .takeIf { it > 0L } ?: updatedAt
+            val live = parseCompList(
+                root.optJSONArray("live"), TftEnvironment.LIVE, livePatchVersion, setName, liveUpdatedAt
+            )
+            val pbe = parseCompList(
+                root.optJSONArray("pbe"), TftEnvironment.PBE, pbePatchVersion, setName, pbeUpdatedAt
+            )
             if (live.isEmpty() && pbe.isEmpty()) return null
             live to pbe
         } catch (_: Exception) {
@@ -480,20 +494,38 @@ object SharedCatalogSync {
         }
     }
 
+    private fun parseInstantMillis(raw: String): Long {
+        val text = raw.trim()
+        if (text.isBlank()) return 0L
+        return runCatching { java.time.Instant.parse(text).toEpochMilli() }.getOrElse {
+            runCatching { java.time.OffsetDateTime.parse(text).toInstant().toEpochMilli() }
+                .getOrDefault(0L)
+        }
+    }
+
     private fun parseCompList(
         arr: org.json.JSONArray?,
         env: TftEnvironment,
-        patchTag: String
+        patchTag: String,
+        setName: String,
+        updatedAtMillis: Long
     ): List<MetaComp> {
         if (arr == null) return emptyList()
         val out = ArrayList<MetaComp>(arr.length())
         for (i in 0 until arr.length()) {
-            parseComp(arr.optJSONObject(i) ?: continue, env, patchTag)?.let { out.add(it) }
+            parseComp(arr.optJSONObject(i) ?: continue, env, patchTag, setName, updatedAtMillis)
+                ?.let { out.add(it) }
         }
         return out
     }
 
-    private fun parseComp(obj: JSONObject, env: TftEnvironment, patchTag: String): MetaComp? {
+    private fun parseComp(
+        obj: JSONObject,
+        env: TftEnvironment,
+        patchTag: String,
+        setName: String,
+        updatedAtMillis: Long
+    ): MetaComp? {
         val id = obj.optString("id", "").trim()
         if (id.isBlank()) return null
         val title = obj.optString("title", "").trim().ifBlank { return null }
@@ -556,12 +588,23 @@ object SharedCatalogSync {
             }
         }
         // Missing stats stay missing (0.0 = no data). Defaults here
-        // would be invented numbers presented as real stats.
-        val avg = obj.optDouble("avgPlacement", 0.0)
-        val top4 = obj.optDouble("top4Rate", 0.0)
-        val win = obj.optDouble("winRate", 0.0)
-        val games = obj.optLong("games", 0L)
-        val trend = if (obj.has("trend") && !obj.isNull("trend")) obj.optDouble("trend", 0.0) else null
+        // would be invented numbers presented as real stats. Guide-only
+        // comps carry null stats + statsForming in the shared file.
+        fun nullableDouble(key: String): Double? =
+            if (obj.has(key) && !obj.isNull(key)) obj.optDouble(key, Double.NaN)
+                .takeIf { !it.isNaN() } else null
+        val avgOrNull = nullableDouble("avgPlacement")
+        val avg = avgOrNull ?: 0.0
+        val top4 = nullableDouble("top4Rate") ?: 0.0
+        val win = nullableDouble("winRate") ?: 0.0
+        val pick = nullableDouble("pickRate") ?: 0.0
+        val games = if (obj.has("games") && !obj.isNull("games")) {
+            obj.optLong("games", 0L).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val statsForming = obj.optBoolean("statsForming", false) || avgOrNull == null || games <= 0L
+        val trend = nullableDouble("trend")
         val trendText = when {
             trend == null -> "new"
             kotlin.math.abs(trend) < 0.005 -> "steady"
@@ -583,11 +626,11 @@ object SharedCatalogSync {
             environment = env,
             title = title,
             tier = tier,
-            playstyle = obj.optString("playstyle", "Fast 8").ifBlank { "Fast 8" },
+            playstyle = obj.optString("playstyle", "").trim(),
             avgPlacement = avg,
             top4Rate = top4,
             winRate = win,
-            pickRate = obj.optDouble("pickRate", 0.0),
+            pickRate = pick,
             trendDelta = trendText,
             isTrending = trend != null && trend < -0.005,
             patchTag = patchTag,
@@ -598,12 +641,19 @@ object SharedCatalogSync {
             augmentPriorities = augments,
             levelingGuide = "",
             notes = "",
+            setName = setName.ifBlank { env.setName },
             sourceUrl = sourceUrl,
             teamPlannerCode = obj.optString("teamPlannerCode", ""),
             levelGuideStages = stages,
             earlyUnits = earlyUnits,
             earlyItemHolder = earlyItemHolder,
-            levelUpUnits = levelUpUnits
+            levelUpUnits = levelUpUnits,
+            games = games,
+            trend = trend,
+            statsForming = statsForming,
+            metaTitle = obj.optString("metaTitle", "").trim(),
+            difficulty = obj.optString("difficulty", "").trim(),
+            updatedAtMillis = updatedAtMillis
         )
     }
 

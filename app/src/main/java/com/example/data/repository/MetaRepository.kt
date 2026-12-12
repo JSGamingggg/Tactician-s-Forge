@@ -116,12 +116,19 @@ class MetaRepository(
         // core board contains the champion. A champion in no comp is
         // unrated (TierRank.X) — never graded from cost or a constant.
         // Average/top-4 are left as stored (0.0 = no data).
+        // Names are normalised the website's way (K'Sante -> ksante)
+        // because comp boards spell a few names with punctuation the
+        // catalog drops; the core board (hex) is the source of truth.
+        fun normKey(raw: String): String =
+            raw.lowercase(Locale.US).filter { it.isLetterOrDigit() }
         val bestTierByChampion = HashMap<String, TierRank>()
         for (comp in comps) {
             if (comp.id.startsWith("custom_")) continue
-            val units = (comp.coreUnits + comp.hexPlacements.map { it.unitName }).distinct()
+            val units = comp.hexPlacements.map { it.unitName }
+                .ifEmpty { comp.coreUnits }
+                .distinct()
             for (unit in units) {
-                val key = unit.trim().lowercase()
+                val key = normKey(unit)
                 if (key.isBlank()) continue
                 val current = bestTierByChampion[key]
                 if (current == null || comp.tier.sortOrder < current.sortOrder) {
@@ -131,7 +138,7 @@ class MetaRepository(
         }
         if (bestTierByChampion.isEmpty()) return champions
         return champions.map { champ ->
-            val derived = bestTierByChampion[champ.name.trim().lowercase()] ?: TierRank.X
+            val derived = bestTierByChampion[normKey(champ.name)] ?: TierRank.X
             if (derived == champ.tier) champ else champ.copy(tier = derived)
         }
     }
@@ -177,14 +184,28 @@ class MetaRepository(
             }
         }
         val prefix = if (environment == TftEnvironment.PBE) "pbe_item" else "live_item"
+        // "Builds into" from the shared catalogue's own recipes, so the
+        // Browse rows and web item categories match the website exactly.
+        val buildsIntoByKey = HashMap<String, MutableList<String>>()
+        shared.items.forEach { sharedItem ->
+            sharedItem.components.forEach { component ->
+                buildsIntoByKey.getOrPut(sharedCatalogKey(component)) { mutableListOf() }
+                    .add(sharedItem.name)
+            }
+        }
         return shared.items.map { sharedItem ->
             val matched = existingByKey[sharedCatalogKey(sharedItem.name)]
+            val buildsInto = buildsIntoByKey[sharedCatalogKey(sharedItem.name)]
+                .orEmpty().distinct().sorted()
             if (matched != null) {
                 matched.copy(
                     name = sharedItem.name,
                     environment = environment,
-                    components = matched.components.ifEmpty { sharedItem.components },
-                    statsSummary = matched.statsSummary.ifBlank { sharedItem.description }
+                    components = sharedItem.components.ifEmpty { matched.components },
+                    statsSummary = sharedItem.description.ifBlank { matched.statsSummary },
+                    artifact = sharedItem.artifact,
+                    radiant = sharedItem.radiant,
+                    buildsInto = buildsInto
                 )
             } else {
                 ItemTierEntry(
@@ -204,7 +225,10 @@ class MetaRepository(
                     statsSummary = sharedItem.description,
                     avgPlacement = 0.0,
                     top4Rate = 0.0,
-                    bestHolders = emptyList()
+                    bestHolders = emptyList(),
+                    artifact = sharedItem.artifact,
+                    radiant = sharedItem.radiant,
+                    buildsInto = buildsInto
                 )
             }
         }
@@ -237,7 +261,7 @@ class MetaRepository(
                     name = sharedAugment.name,
                     augmentTier = augmentTier,
                     environment = environment,
-                    description = matched.description.ifBlank { sharedAugment.description }
+                    description = sharedAugment.description.ifBlank { matched.description }
                 )
             } else {
                 AugmentTierEntry(

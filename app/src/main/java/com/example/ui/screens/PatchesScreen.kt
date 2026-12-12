@@ -1,13 +1,21 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,20 +23,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,26 +36,71 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.DeltaType
 import com.example.data.model.LiveVersionInfo
 import com.example.data.model.PatchUpdateRecord
 import com.example.data.model.TftEnvironment
 import com.example.notifications.PatchMonitorWorker
-import com.example.ui.components.DeltaBadge
+import com.example.notifications.TftNotificationHelper
 import com.example.ui.components.EnvironmentToggleBar
-import com.example.ui.components.HextechPanelCard
-import com.example.ui.components.PatchTierAlertBanner
-import com.example.ui.components.PatchTierDetailsDialog
-import com.example.ui.components.TftAugmentIcon
-import com.example.ui.components.TftChampionAvatar
-import com.example.ui.components.TftItemIcon
-import com.example.ui.components.environmentSlideTransitionSpec
 import com.example.ui.components.sanitizeExternalSourceMentions
-import com.example.ui.theme.LocalHextechColors
+
+/* Patches — native parity with the website #/patches page (phone portrait):
+   ← Home, "Patches — LIVE|PBE", subline, env toggle, LIVE (gold) + NEXT
+   (teal) status cards (PBE card on PBE), extra published-patch cards,
+   notification explainer notice, "What changed" before → after section
+   when balance data exists, footer line. No Sync button, no spotlight
+   banner, no balance-feed-first layout; data fetching still runs on entry. */
+
+private val PatchPink = Color(0xFFF472B6)
+private val PatchOnGold = Color(0xFF1A1200)
+private val PatchOnTeal = Color(0xFF04211D)
+
+/** Scheduled go-live dates, mirroring the website: notes publishing early
+ *  must not flip LIVE before the patch actually goes live. */
+private val PatchGoLiveDates = mapOf("19.2" to "15 Dec 2026")
+
+private fun patchKeyOf(version: String): String =
+    version.trim().lowercase().removeSuffix("-pbe")
+
+private fun isPbeRecord(patch: PatchUpdateRecord): Boolean =
+    patch.version.contains("PBE", ignoreCase = true) ||
+        patch.sourceUrl.contains("-pbe", ignoreCase = true)
+
+private fun riotPatchUrl(key: String): String =
+    "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/" +
+        "teamfight-tactics-patch-${key.lowercase().replace('.', '-')}/"
+
+/** "2026-12-01" -> "1 Dec 2026"; anything else is shown as supplied. */
+private fun formatPatchDate(raw: String): String {
+    val clean = sanitizeExternalSourceMentions(raw).trim().ifBlank { raw.trim() }
+    val match = Regex("""^(\d{4})-(\d{2})-(\d{2})""").find(clean) ?: return clean
+    val months = listOf(
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    )
+    val month = match.groupValues[2].toIntOrNull()?.let { months.getOrNull(it - 1) }
+        ?: return clean
+    val day = match.groupValues[3].toIntOrNull() ?: return clean
+    return "$day $month ${match.groupValues[1]}"
+}
+
+private fun nextPatchKey(livePatch: String): String {
+    val match = Regex("""^(\d+)\.(\d+)""").find(livePatch) ?: return ""
+    val minor = match.groupValues[2].toIntOrNull() ?: return ""
+    return "${match.groupValues[1]}.${minor + 1}"
+}
 
 @Composable
 fun PatchesScreen(
@@ -68,434 +110,694 @@ fun PatchesScreen(
     liveVersionInfo: LiveVersionInfo?,
     isRefreshingVersions: Boolean,
     onRefreshVersions: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onNavigateHome: (() -> Unit)? = null,
+    onOpenComps: (() -> Unit)? = null,
+    championCount: Int? = null,
+    pbeCompCount: Int? = null
 ) {
     val context = LocalContext.current
-    // LIVE shows only live patches, PBE only PBE patches, whatever a
-    // stale cache or misclassified record claims.
-    val uniquePatches = remember(patches, environment) {
-        patches.filter { patch ->
-            val isPbe = patch.version.contains("PBE", ignoreCase = true) ||
-                patch.sourceUrl.contains("-pbe", ignoreCase = true)
-            patch.sourceUrl.contains("leagueoflegends.com", ignoreCase = true) &&
-                if (environment == TftEnvironment.PBE) isPbe else !isPbe
-        }.distinctBy { it.id.trim().lowercase().ifBlank { "${it.environment.name}_${it.version.lowercase()}" } }
-    }
-    val chunkedPatches = remember(uniquePatches) { uniquePatches.chunked(2) }
-    val latestPatch = uniquePatches.firstOrNull()
-    var inspectedPatch by remember { mutableStateOf<PatchUpdateRecord?>(null) }
+    val isPbe = environment == TftEnvironment.PBE
 
-    LaunchedEffect(uniquePatches) {
-        val active = inspectedPatch ?: return@LaunchedEffect
-        inspectedPatch = uniquePatches.firstOrNull {
-            it.id == active.id || (it.environment == active.environment && it.version.equals(active.version, ignoreCase = true))
+    // Data fetching is kept (the old Sync button is gone): check once on
+    // entry; the background monitor and live sync keep it fresh after that.
+    var fetchStarted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!fetchStarted) {
+            fetchStarted = true
+            onRefreshVersions()
+            PatchMonitorWorker.enqueueImmediateCheck(
+                context = context,
+                expedited = true,
+                replaceExisting = true
+            )
         }
     }
 
-    inspectedPatch?.let { activePatch ->
-        PatchTierDetailsDialog(
-            patch = activePatch,
-            onDismiss = { inspectedPatch = null }
-        )
+    // LIVE shows only live patches, PBE only PBE patches, whatever a
+    // stale cache or misclassified record claims.
+    val envPatches = remember(patches, environment) {
+        patches.filter { patch ->
+            patch.sourceUrl.contains("leagueoflegends.com", ignoreCase = true) &&
+                if (isPbe) isPbeRecord(patch) else !isPbeRecord(patch)
+        }.distinctBy {
+            it.id.trim().lowercase()
+                .ifBlank { "${it.environment.name}_${it.version.lowercase()}" }
+        }
+    }
+    val liveRecords = remember(patches) {
+        patches.filter {
+            it.sourceUrl.contains("leagueoflegends.com", ignoreCase = true) &&
+                !isPbeRecord(it)
+        }
+    }
+    val pbeRecords = remember(patches) {
+        patches.filter {
+            it.sourceUrl.contains("leagueoflegends.com", ignoreCase = true) &&
+                isPbeRecord(it)
+        }
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val isWideLandscape = maxWidth >= 680.dp
+    val setLabel = liveVersionInfo?.liveSetName?.takeIf { it.isNotBlank() }
+        ?: environment.setName
+    val setNumber = Regex("""\d+""").find(setLabel)?.value ?: ""
 
+    // Patch labels are data-driven; unknown stays "patch unknown".
+    val livePatch = liveVersionInfo?.livePatchVersion
+        ?.let { patchKeyOf(it) }?.takeIf { it.isNotBlank() }
+        ?: liveRecords.firstOrNull()?.let { patchKeyOf(it.version) }
+        ?: ""
+    val nextPatch = if (livePatch.isNotBlank()) nextPatchKey(livePatch) else ""
+    val pbePatch = liveVersionInfo?.pbePatchVersion
+        ?.let { patchKeyOf(it) }?.takeIf { it.isNotBlank() }
+        ?: pbeRecords.firstOrNull()?.let { patchKeyOf(it.version) }
+        ?: nextPatch
+    val liveLabel = livePatch.ifBlank { "patch unknown" }
+    val pbeLabel = if (pbePatch.isBlank()) "patch unknown" else "$pbePatch-PBE"
+    val nextLabel = when {
+        nextPatch.isBlank() -> "to be confirmed"
+        PatchGoLiveDates[nextPatch] != null -> "$nextPatch · ${PatchGoLiveDates[nextPatch]}"
+        else -> nextPatch
+    }
+
+    val liveRecord = liveRecords.firstOrNull { patchKeyOf(it.version) == livePatch }
+        ?: liveRecords.firstOrNull()
+    val nextRecord = liveRecords.firstOrNull {
+        nextPatch.isNotBlank() && patchKeyOf(it.version) == nextPatch
+    }
+    val pbeRecord = pbeRecords.firstOrNull { patchKeyOf(it.version) == pbePatch }
+        ?: pbeRecords.firstOrNull()
+    val extraPublished = envPatches.filter { patch ->
+        val key = patchKeyOf(patch.version)
+        key != livePatch && key != nextPatch && key != pbePatch
+    }
+    val changedRecord = (if (isPbe) pbeRecord else liveRecord)
+        ?.takeIf { it.balanceChanges.isNotEmpty() }
+
+    val openRiotNotes: (String) -> Unit = { url ->
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+    }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize().background(WebBg)) {
+        val twoColumns = maxWidth >= 900.dp
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-            // Patch Header (moved off Meta header onto dedicated Patches tab)
             item {
-                val badgeColor = if (environment == TftEnvironment.LIVE) {
-                    LocalHextechColors.current.liveBadge
-                } else {
-                    LocalHextechColors.current.pbeBadge
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "Patches",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = badgeColor.copy(alpha = 0.22f),
-                                border = BorderStroke(1.dp, badgeColor),
-                                modifier = Modifier.testTag("patches_active_version_badge")
-                            ) {
-                                Text(
-                                    text = if (environment == TftEnvironment.LIVE) {
-                                        "LIVE • ${liveVersionInfo?.livePatchVersion ?: "19.1"}"
-                                    } else {
-                                        "PBE • ${liveVersionInfo?.pbePatchVersion ?: "19.2-PBE"}"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = badgeColor,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                        Text(
-                            text = liveVersionInfo?.let {
-                                "Auto-updating • LIVE ${it.livePatchVersion} • PBE ${it.pbePatchVersion}"
-                            } ?: "Auto-updating LIVE & PBE patch notes and balance changes",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            onRefreshVersions()
-                            PatchMonitorWorker.enqueueImmediateCheck(
-                                context = context,
-                                expedited = true,
-                                replaceExisting = true
-                            )
-                        },
-                        enabled = !isRefreshingVersions,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("refresh_patches_button")
-                    ) {
-                        Icon(
-                            Icons.Default.Refresh,
-                            contentDescription = "Check for patch updates",
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Sync", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-
-            // Latest Patch Spotlight Banner (moved off Meta header)
-            if (latestPatch != null) {
-                item {
-                    PatchTierAlertBanner(
-                        latestPatch = latestPatch,
-                        environment = environment,
-                        onOpenDetails = { inspectedPatch = latestPatch }
-                    )
-                }
-            }
-
-            // LIVE vs PBE Patch Feed Switcher
-            item {
+                WebBack("← Home") { onNavigateHome?.invoke() }
+                WebH1("Patches — ${if (isPbe) "PBE" else "LIVE"}")
+                WebSub(
+                    "Live and upcoming patch status for $setLabel — " +
+                        "official notes linked, updated automatically"
+                )
                 EnvironmentToggleBar(
                     selected = environment,
                     onSelect = onSelectEnvironment,
-                    liveLabel = liveVersionInfo?.livePatchVersion ?: "19.1",
-                    pbeLabel = liveVersionInfo?.pbePatchVersion ?: "19.2-PBE",
-                    modifier = Modifier.fillMaxWidth()
+                    liveLabel = liveLabel,
+                    pbeLabel = pbeLabel,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
                 )
             }
 
-            // Section Title
+            // Status cards: LIVE + NEXT, or the PBE card. Two columns on
+            // wide screens, one column on phone (website meta-grid).
             item {
-                Text(
-                    text = if (environment == TftEnvironment.LIVE) {
-                        "LIVE Patch & Balance Feed"
-                    } else {
-                        "PBE Experimental Balance Feed"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            // Patch Update Cards
-            if (isWideLandscape && uniquePatches.size > 1) {
-                itemsIndexed(
-                    items = chunkedPatches,
-                    key = { rowIndex, row -> "row_${rowIndex}_${row.joinToString("_") { it.id }}" }
-                ) { _, rowPatches ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        rowPatches.forEach { patch ->
-                            PatchUpdateCard(
-                                patch = patch,
-                                onReadFullNotes = { inspectedPatch = patch },
-                                modifier = Modifier.weight(1f)
-                            )
+                val cards: List<@Composable (Modifier) -> Unit> = buildList {
+                    if (!isPbe) {
+                        add { cardModifier ->
+                            PatchStatusCard(
+                                borderColor = WebGold.copy(alpha = 0.55f),
+                                modifier = cardModifier
+                            ) {
+                                PatchTagRow {
+                                    PatchSolidPill("LIVE · $liveLabel", WebGold, PatchOnGold)
+                                    liveRecord?.releaseDate
+                                        ?.takeIf { it.isNotBlank() }?.let { date ->
+                                            PatchPlainPill("Published ${formatPatchDate(date)}")
+                                        }
+                                }
+                                PatchMeta(
+                                    if (championCount != null) {
+                                        "$setLabel is live — $championCount champions in " +
+                                            "the current set catalog. Older sets are " +
+                                            "automatically removed."
+                                    } else {
+                                        "$setLabel is live. Older sets are " +
+                                            "automatically removed."
+                                    }
+                                )
+                                PatchNotesLine(
+                                    record = liveRecord,
+                                    patchKey = livePatch,
+                                    label = liveLabel,
+                                    onOpen = openRiotNotes
+                                )
+                            }
                         }
-                        if (rowPatches.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
+                        add { cardModifier ->
+                            PatchStatusCard(
+                                borderColor = WebTeal.copy(alpha = 0.50f),
+                                modifier = cardModifier
+                            ) {
+                                PatchTagRow {
+                                    PatchSolidPill(
+                                        "NEXT · ${nextPatch.ifBlank { "to be confirmed" }}",
+                                        WebTeal,
+                                        PatchOnTeal
+                                    )
+                                    PatchPlainPill("Upcoming $nextLabel")
+                                }
+                                PatchMeta(
+                                    "Next scheduled live balance patch for $setLabel. " +
+                                        "Full notes appear here automatically once " +
+                                        "Riot publishes them."
+                                )
+                                PatchNotesLine(
+                                    record = nextRecord,
+                                    patchKey = nextPatch,
+                                    label = nextPatch.ifBlank { "to be confirmed" },
+                                    onOpen = openRiotNotes
+                                )
+                            }
+                        }
+                    } else {
+                        add { cardModifier ->
+                            PatchStatusCard(
+                                borderColor = WebGold.copy(alpha = 0.55f),
+                                modifier = cardModifier
+                            ) {
+                                PatchTagRow {
+                                    PatchSolidPill(
+                                        "PBE · ${pbePatch.ifBlank { "patch unknown" }}",
+                                        WebTeal,
+                                        PatchOnTeal
+                                    )
+                                    PatchPlainPill("Upcoming $nextLabel")
+                                }
+                                PatchMeta(
+                                    "Preview patch on the Public Beta Environment " +
+                                        "for $setLabel."
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(top = 8.dp)
+                                ) {
+                                    Text(
+                                        text = "PBE comps: ",
+                                        color = WebMuted,
+                                        fontSize = 13.sp,
+                                        lineHeight = 19.sp
+                                    )
+                                    Text(
+                                        text = "Meta comps — PBE",
+                                        color = WebTeal,
+                                        fontSize = 13.sp,
+                                        lineHeight = 19.sp,
+                                        textDecoration = TextDecoration.Underline,
+                                        modifier = Modifier
+                                            .clickable { onOpenComps?.invoke() }
+                                            .testTag("patches_pbe_comps_link")
+                                    )
+                                    if (pbeCompCount != null) {
+                                        Text(
+                                            text = " ($pbeCompCount comps with PBE stats).",
+                                            color = WebMuted,
+                                            fontSize = 13.sp,
+                                            lineHeight = 19.sp
+                                        )
+                                    } else {
+                                        Text(
+                                            text = ".",
+                                            color = WebMuted,
+                                            fontSize = 13.sp,
+                                            lineHeight = 19.sp
+                                        )
+                                    }
+                                }
+                                PatchNotesLine(
+                                    record = pbeRecord,
+                                    patchKey = if (pbePatch.isBlank()) "" else "$pbePatch-pbe",
+                                    label = pbeLabel,
+                                    onOpen = openRiotNotes
+                                )
+                            }
+                        }
+                    }
+                    extraPublished.forEach { patch ->
+                        add { cardModifier ->
+                            PatchStatusCard(borderColor = WebLine, modifier = cardModifier) {
+                                PatchTagRow {
+                                    PatchPlainPill(
+                                        "${if (isPbe) "PBE" else "LIVE"} · " +
+                                            patchKeyOf(patch.version)
+                                    )
+                                    if (setNumber.isNotBlank()) {
+                                        PatchPlainPill("Set $setNumber")
+                                    }
+                                }
+                                PatchNotesLine(
+                                    record = patch,
+                                    patchKey = patchKeyOf(patch.version),
+                                    label = patchKeyOf(patch.version),
+                                    onOpen = openRiotNotes
+                                )
+                            }
                         }
                     }
                 }
-            } else {
-                itemsIndexed(
-                    items = uniquePatches,
-                    key = { index, patch -> "${patch.id}_$index" }
-                ) { _, patch ->
-                    PatchUpdateCard(
-                        patch = patch,
-                        onReadFullNotes = { inspectedPatch = patch }
-                    )
+                if (twoColumns) {
+                    cards.chunked(2).forEach { rowCards ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            rowCards.forEach { card -> card(Modifier.weight(1f)) }
+                            if (rowCards.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                } else {
+                    cards.forEach { card -> card(Modifier.fillMaxWidth()) }
                 }
             }
 
-            item { Spacer(Modifier.height(24.dp)) }
+            item {
+                PatchNotificationNotice(isRefreshing = isRefreshingVersions)
+            }
+
+            // "What changed" from the app's balance-change data, when it
+            // exists. "What moved" / "PBE vs LIVE" need comp trend data,
+            // which this screen is not given, so they are not shown.
+            if (changedRecord != null) {
+                item {
+                    PatchTealH2("What changed — buffs & nerfs with before → after")
+                }
+                item {
+                    PatchStatusCard(borderColor = WebLine) {
+                        Text(
+                            text = changedRecord.title.ifBlank {
+                                "Patch ${patchKeyOf(changedRecord.version)}"
+                            },
+                            color = WebText,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 21.sp
+                        )
+                        val headline = sanitizeExternalSourceMentions(changedRecord.headline)
+                        if (headline.isNotBlank()) PatchMeta(headline)
+                        Spacer(Modifier.height(8.dp))
+                        PatchChangeHeaderRow()
+                        changedRecord.balanceChanges.forEach { change ->
+                            PatchChangeRow(
+                                deltaType = change.deltaType,
+                                what = change.targetName +
+                                    if (change.category.isNotBlank()) {
+                                        " (${change.category})"
+                                    } else {
+                                        ""
+                                    },
+                                before = change.previousValue,
+                                after = change.newValue,
+                                summary = change.summary
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    text = "New patches and sets appear here automatically once Riot " +
+                        "publishes them — old sets and retired comps are removed " +
+                        "automatically.",
+                    color = WebMuted,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 24.dp)
+                )
+            }
         }
     }
 }
 
 @Composable
-internal fun PatchUpdateCard(
-    patch: PatchUpdateRecord,
-    onReadFullNotes: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+private fun PatchStatusCard(
+    borderColor: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
 ) {
-    val cleanReleaseDate = remember(patch.releaseDate) {
-        sanitizeExternalSourceMentions(patch.releaseDate).ifBlank { patch.releaseDate }
-    }
-    val cleanHeadline = remember(patch.headline, patch.version) {
-        sanitizeExternalSourceMentions(patch.headline).ifBlank { "Patch ${patch.version} balance updates." }
-    }
-    val cleanHighlights = remember(patch.highlights) {
-        patch.highlights.map { sanitizeExternalSourceMentions(it) }.filter { it.isNotBlank() }
-    }
-    HextechPanelCard(
-        onClick = onReadFullNotes,
+    Column(
         modifier = modifier
+            .padding(bottom = 12.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(WebCard)
+            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
+            .padding(14.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        content()
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PatchTagRow(content: @Composable () -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun PatchSolidPill(text: String, fill: Color, onFill: Color) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(fill)
+            .padding(horizontal = 10.dp, vertical = 3.dp)
+    ) {
+        Text(text, color = onFill, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun PatchPlainPill(text: String) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(WebBg2)
+            .border(1.dp, WebLine, RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 3.dp)
+    ) {
+        Text(text, color = WebText, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun PatchMeta(text: String) {
+    Text(
+        text = text,
+        color = WebMuted,
+        fontSize = 13.sp,
+        lineHeight = 19.sp,
+        modifier = Modifier.padding(top = 8.dp)
+    )
+}
+
+/** Title/date + link out to Riot; the full notes are never reproduced. */
+@Composable
+private fun PatchNotesLine(
+    record: PatchUpdateRecord?,
+    patchKey: String,
+    label: String,
+    onOpen: (String) -> Unit
+) {
+    if (patchKey.isBlank() && record == null) {
+        PatchMeta("Patch details are not available yet — check back after the next data refresh.")
+        return
+    }
+    val url = record?.sourceUrl
+        ?.takeIf { it.contains("leagueoflegends.com", ignoreCase = true) }
+        ?: riotPatchUrl(patchKey)
+    if (record == null) {
+        PatchLinkLine(
+            prefix = "Full notes for $label aren't published yet — read them on " +
+                "Riot's site when they land: ",
+            linkText = "Riot — TFT patch $label",
+            suffix = ".",
+            onClick = { onOpen(url) }
+        )
+        return
+    }
+    val title = sanitizeExternalSourceMentions(record.title)
+        .ifBlank { "TFT patch $label" }
+    val published = record.releaseDate.takeIf { it.isNotBlank() }
+        ?.let { " · published ${formatPatchDate(it)}" } ?: ""
+    PatchLinkLine(
+        prefix = "$title$published — ",
+        linkText = "read the full notes on Riot's site",
+        suffix = ".",
+        onClick = { onOpen(url) }
+    )
+}
+
+@Composable
+private fun PatchLinkLine(
+    prefix: String,
+    linkText: String,
+    suffix: String,
+    onClick: () -> Unit
+) {
+    Text(
+        text = buildAnnotatedString {
+            append(prefix)
+            withStyle(
+                SpanStyle(color = WebTeal, textDecoration = TextDecoration.Underline)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = "${patch.environment.label} ${patch.version.removeSuffix("-PBE")}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-                Text(
-                    text = cleanReleaseDate,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                append(linkText)
             }
+            append(suffix)
+        },
+        color = WebMuted,
+        fontSize = 12.5.sp,
+        lineHeight = 18.sp,
+        modifier = Modifier
+            .padding(top = 8.dp)
+            .clickable { onClick() }
+            .testTag("patch_riot_notes_link")
+    )
+}
 
-            Text(
-                text = patch.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
+@Composable
+private fun PatchNotificationNotice(isRefreshing: Boolean) {
+    val context = LocalContext.current
+    var hasPermission by remember {
+        mutableStateOf(TftNotificationHelper.hasNotificationPermission(context))
+    }
+    var deniedOnce by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted ->
+            hasPermission = granted &&
+                TftNotificationHelper.hasNotificationPermission(context)
+            if (granted) {
+                deniedOnce = false
+                PatchMonitorWorker.schedulePeriodicAndChainedBackgroundChecks(context)
+                PatchMonitorWorker.enqueueImmediateCheck(context, expedited = true)
+            } else {
+                deniedOnce = true
+            }
+        }
+    )
+    val notifyMe: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !deniedOnce && !hasPermission
+        ) {
+            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            val settingsIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val fallbackIntent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(settingsIntent) }
+                .onFailure { runCatching { context.startActivity(fallbackIntent) } }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(WebGold.copy(alpha = 0.10f))
+            .border(1.dp, WebGold.copy(alpha = 0.40f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 13.dp, vertical = 11.dp)
+    ) {
+        Text(
+            text = "Patch notes are checked every few minutes and this page updates " +
+                "itself. A banner and a dot on Patches appear here when new notes " +
+                "publish; the Android app also sends a phone notification." +
+                if (isRefreshing) " Checking now…" else "",
+            color = WebText,
+            fontSize = 13.5.sp,
+            lineHeight = 20.sp
+        )
+        when {
+            hasPermission -> Text(
+                text = "Phone patch notifications are on for this device (there is " +
+                    "no account or push server).",
+                color = WebMuted,
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(top = 8.dp)
             )
-            Text(
-                text = cleanHeadline,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            deniedOnce -> Text(
+                text = "Phone patch notifications are blocked in Android's " +
+                    "notification settings for this app. The in-app banner and " +
+                    "Patches dot still appear here.",
+                color = WebMuted,
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(top = 8.dp)
             )
-
-            cleanHighlights.forEach { hl ->
+            else -> Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 8.dp)
+            ) {
                 Text(
-                    text = "• $hl",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = "Get a phone notification on this device when new patch " +
+                        "notes publish. ",
+                    color = WebMuted,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.weight(1f)
                 )
-            }
-
-            if (patch.balanceChanges.isNotEmpty()) {
-                val maxInitialChanges = 12
-                var showAllChanges by rememberSaveable(patch.id) { mutableStateOf(false) }
-                val displayedChanges = if (showAllChanges || patch.balanceChanges.size <= maxInitialChanges) {
-                    patch.balanceChanges
-                } else {
-                    patch.balanceChanges.take(maxInitialChanges)
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                displayedChanges.forEach { change ->
-                    val diffText = remember(change.previousValue, change.newValue) {
-                        val prev = change.previousValue.replace(Regex("\\s+"), " ").trim()
-                        val next = change.newValue.replace(Regex("\\s+"), " ").trim()
-                        when {
-                            prev.isNotBlank() && next.isNotBlank() -> "$prev → $next"
-                            next.isNotBlank() -> next
-                            prev.isNotBlank() -> prev
-                            else -> ""
-                        }
-                    }
-                    val cleanSummary = remember(change.summary) {
-                        change.summary.replace(Regex("\\s+"), " ").trim()
-                    }
-                    val showInlineDiff = diffText.isNotBlank() && diffText.length <= 20
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(top = 2.dp)
-                        ) {
-                            DeltaBadge(change.deltaType)
-                            when {
-                                change.category.contains("Champion", ignoreCase = true) ||
-                                    change.category.contains("Unit", ignoreCase = true) -> {
-                                    TftChampionAvatar(
-                                        name = change.targetName,
-                                        cost = 4,
-                                        size = 24.dp,
-                                        environment = patch.environment
-                                    )
-                                }
-                                change.category.contains("Item", ignoreCase = true) -> {
-                                    TftItemIcon(
-                                        itemName = change.targetName,
-                                        size = 22.dp,
-                                        environment = patch.environment
-                                    )
-                                }
-                                change.category.contains("Augment", ignoreCase = true) -> {
-                                    TftAugmentIcon(
-                                        augmentName = change.targetName,
-                                        size = 22.dp,
-                                        environment = patch.environment
-                                    )
-                                }
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "${change.targetName} (${change.category})",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (showInlineDiff) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                                        modifier = Modifier.widthIn(max = 132.dp)
-                                    ) {
-                                        Text(
-                                            text = diffText,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (diffText.isNotBlank() && !showInlineDiff) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                ) {
-                                    Text(
-                                        text = diffText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-
-                            if (cleanSummary.isNotBlank()) {
-                                Text(
-                                    text = cleanSummary,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (patch.balanceChanges.size > maxInitialChanges) {
-                    FilledTonalButton(
-                        onClick = { showAllChanges = !showAllChanges },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("toggle_all_patch_changes_${patch.id}")
-                    ) {
-                        Text(
-                            text = if (showAllChanges) {
-                                "Show fewer changes"
-                            } else {
-                                "Show all ${patch.balanceChanges.size} changes"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
-            if (onReadFullNotes != null) {
-                FilledTonalButton(
-                    onClick = onReadFullNotes,
-                    shape = RoundedCornerShape(12.dp),
+                Spacer(Modifier.width(8.dp))
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("read_full_patch_notes_${patch.id}")
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(WebGold)
+                        .clickable { notifyMe() }
+                        .padding(horizontal = 18.dp, vertical = 12.dp)
+                        .testTag("patch_notify_me_button")
                 ) {
                     Text(
-                        text = if (patch.balanceChanges.isNotEmpty()) {
-                            "Read the full notes on Riot's site"
-                        } else {
-                            "Read the full notes on Riot's site"
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
+                        "Notify me",
+                        color = PatchOnGold,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun PatchTealH2(text: String) {
+    Text(
+        text = text,
+        color = WebTeal,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
+        lineHeight = 21.sp,
+        modifier = Modifier.padding(top = 18.dp, bottom = 8.dp)
+    )
+}
+
+@Composable
+private fun PatchChangeHeaderRow() {
+    Row(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        Spacer(Modifier.width(64.dp))
+        PatchTableHead("What", Modifier.weight(1.4f))
+        PatchTableHead("Before", Modifier.weight(1f))
+        PatchTableHead("After", Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun PatchTableHead(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text.uppercase(),
+        color = WebMuted,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.5.sp,
+        modifier = modifier.padding(horizontal = 4.dp)
+    )
+}
+
+@Composable
+private fun PatchChangeRow(
+    deltaType: DeltaType,
+    what: String,
+    before: String,
+    after: String,
+    summary: String
+) {
+    val (pillText, pillColor) = when (deltaType) {
+        DeltaType.BUFF -> "Buff" to WebTeal
+        DeltaType.NERF -> "Nerf" to PatchPink
+        else -> "Change" to WebText
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 7.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Box(Modifier.width(64.dp)) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(WebBg2)
+                        .border(
+                            1.dp,
+                            if (deltaType == DeltaType.ADJUST ||
+                                deltaType == DeltaType.NEW
+                            ) {
+                                WebLine
+                            } else {
+                                pillColor
+                            },
+                            RoundedCornerShape(999.dp)
+                        )
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        pillText,
+                        color = pillColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+            Text(
+                text = what,
+                color = WebText,
+                fontSize = 13.5.sp,
+                lineHeight = 19.sp,
+                modifier = Modifier.weight(1.4f).padding(horizontal = 4.dp)
+            )
+            Text(
+                text = before.replace(Regex("\\s+"), " ").trim().ifBlank { "—" },
+                color = WebText,
+                fontSize = 13.5.sp,
+                lineHeight = 19.sp,
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
+            )
+            Text(
+                text = after.replace(Regex("\\s+"), " ").trim().ifBlank { "—" },
+                color = WebText,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 19.sp,
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
+            )
+        }
+        val cleanSummary = sanitizeExternalSourceMentions(summary)
+        if (cleanSummary.isNotBlank()) {
+            Text(
+                text = cleanSummary,
+                color = WebMuted,
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(start = 64.dp, top = 2.dp)
+            )
+        }
+    }
+    Box(
+        Modifier.fillMaxWidth().height(1.dp).background(WebLine)
+    )
 }

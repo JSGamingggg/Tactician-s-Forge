@@ -79,8 +79,24 @@ data class MetaComp(
     val levelGuideStages: List<LevelTransitionStage> = emptyList(),
     val earlyUnits: List<String> = emptyList(),
     val earlyItemHolder: String = "",
-    val levelUpUnits: List<String> = emptyList()
+    val levelUpUnits: List<String> = emptyList(),
+    // Website parity fields (set19_comps.json). Defaults mean "unknown":
+    // games 0 / trend null / updatedAtMillis 0 are never shown as numbers.
+    val games: Long = 0L,
+    val trend: Double? = null,
+    val statsForming: Boolean = false,
+    val metaTitle: String = "",
+    val difficulty: String = "",
+    val updatedAtMillis: Long = 0L
 )
+
+/**
+ * Same rule as the website's hasRealStats(): a comp only carries ranked
+ * stats when real games back it. Guide-only / custom comps are
+ * "stats forming" and must never render avg 0.00-style placeholders.
+ */
+val MetaComp.hasRealStats: Boolean
+    get() = !statsForming && games > 0L && avgPlacement > 0.0
 
 data class ChampionTierEntry(
     val id: String,
@@ -145,7 +161,12 @@ data class ItemTierEntry(
     val top4Rate: Double,
     val bestHolders: List<String>,
     val patchDelta: DeltaType? = null,
-    val patchNote: String = ""
+    val patchNote: String = "",
+    // Website catalogue flags, needed for the web item categories
+    // (Radiant / Artifact) and the "builds into n" row sub-line.
+    val artifact: Boolean = false,
+    val radiant: Boolean = false,
+    val buildsInto: List<String> = emptyList()
 )
 
 data class AugmentTierEntry(
@@ -172,8 +193,10 @@ data class TraitTierEntry(
     val description: String = "",
     val champions: List<String> = emptyList(),
     val synergyComps: List<String> = emptyList(),
-    val avgPlacement: Double = 4.25,
-    val top4Rate: Double = 51.0,
+    // 0.0 = unknown. The old 4.25 / 51.0 defaults were invented numbers
+    // dressed as stats; the website never shows trait avg/top-4.
+    val avgPlacement: Double = 0.0,
+    val top4Rate: Double = 0.0,
     val patchDelta: DeltaType? = null,
     val patchNote: String = ""
 )

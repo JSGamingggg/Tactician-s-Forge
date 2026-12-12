@@ -17,55 +17,56 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.MilitaryTech
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -75,18 +76,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.style.TextOverflow
-import coil.compose.AsyncImage
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -95,7 +106,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import coil.compose.AsyncImage
+import com.example.data.model.AugmentTierEntry
+import com.example.data.model.ChampionTierEntry
+import com.example.data.model.FavoriteCompDoc
+import com.example.data.model.ItemTierEntry
+import com.example.data.model.LiveVersionInfo
+import com.example.data.model.MetaComp
 import com.example.data.model.TftEnvironment
+import com.example.data.model.ThemeMode
+import com.example.data.model.TierRank
 import com.example.data.repository.LocalPreferencesStore
 import com.example.data.repository.MetaRepository
 import com.example.notifications.PatchMonitorWorker
@@ -103,11 +123,41 @@ import com.example.notifications.TftNotificationHelper
 import com.example.overlay.OverlayController
 import com.example.ui.components.AppUpdateInAppBanner
 import com.example.ui.components.AppUpdatePromptDialog
+import com.example.ui.components.TftAssetIconResolver
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.ChampionTierListScreen
 import com.example.ui.screens.MetaSnapshotsScreen
+import com.example.ui.screens.NativeBuilderScreen
+import com.example.ui.screens.NativeCalculatorsScreen
+import com.example.ui.screens.NativeFinderScreen
 import com.example.ui.screens.PatchesScreen
+import com.example.ui.theme.BrushedGold
+import com.example.ui.theme.Cost1Color
+import com.example.ui.theme.Cost2Color
+import com.example.ui.theme.Cost3Color
+import com.example.ui.theme.Cost4Color
+import com.example.ui.theme.Cost5Color
+import com.example.ui.theme.Cost7Color
+import com.example.ui.theme.DeepGoldOnPrimary
+import com.example.ui.theme.DeepSlate
+import com.example.ui.theme.DiscordBlurple
+import com.example.ui.theme.MistText
+import com.example.ui.theme.MutedSlateText
+import com.example.ui.theme.ObsidianVoid
+import com.example.ui.theme.OnTierAColor
+import com.example.ui.theme.OnTierBColor
+import com.example.ui.theme.OnTierCColor
+import com.example.ui.theme.OnTierSColor
+import com.example.ui.theme.OnTierXColor
+import com.example.ui.theme.SlateOutline
 import com.example.ui.theme.TacticiansForgeTheme
+import com.example.ui.theme.TierAColor
+import com.example.ui.theme.TierBColor
+import com.example.ui.theme.TierCColor
+import com.example.ui.theme.TierSColor
+import com.example.ui.theme.TierXColor
+import com.example.ui.theme.WebBg2
+import com.example.ui.theme.WebMuted2
 import com.example.ui.util.DisplayRefreshRateHelper
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.UiState
@@ -282,7 +332,6 @@ private fun MainWorkspace(
     )
 
 
-    val themeMode by mainViewModel.themeMode.collectAsStateWithLifecycle()
     val activeEnvSnapshot by mainViewModel.activeEnvSnapshot.collectAsStateWithLifecycle()
     val environment = activeEnvSnapshot.environment
     val metaComps = activeEnvSnapshot.comps
@@ -315,7 +364,14 @@ private fun MainWorkspace(
     // (empty history). Inner screens register their own BackHandlers for
     // sub-pages, which take precedence over this one.
     var tabHistory by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    // Full-page destinations that are not bottom-nav tabs, mirroring the
+    // website routes reached from Home tool tiles and the floating
+    // overlay: "builder", "finder", "tools", "tierlist", "search",
+    // "favourites". Blank = show the current tab.
+    var overlayPage by rememberSaveable { mutableStateOf("") }
+    var builderCompId by rememberSaveable { mutableStateOf("") }
     val navigateToTab: (AppTab) -> Unit = { tab ->
+        overlayPage = ""
         if (tab != currentTab) {
             tabHistory = (tabHistory + currentTab.key).takeLast(50)
             currentTab = tab
@@ -326,6 +382,11 @@ private fun MainWorkspace(
         tabHistory = tabHistory.dropLast(1)
         currentTab = AppTab.fromKey(previous)
     }
+    // Registered after the tab-history handler so back from a tool /
+    // search / favourites page returns to the tab underneath first.
+    BackHandler(enabled = overlayPage.isNotBlank()) {
+        overlayPage = ""
+    }
     // Every tab except Meta (compositions) starts scrolled to the top
     // on each visit: bumping this counter gives non-Meta tabs a fresh
     // saveable-state key, so their scroll state resets.
@@ -335,6 +396,7 @@ private fun MainWorkspace(
     var tabResetCount by remember { mutableStateOf(0) }
     var lastResetTab by remember { mutableStateOf<AppTab?>(null) }
     val selectTab: (AppTab) -> Unit = { tab ->
+        overlayPage = ""
         if (tab == currentTab) {
             lastResetTab = tab
             tabResetCount++
@@ -423,79 +485,36 @@ private fun MainWorkspace(
         }
     }
 
-    TacticiansForgeTheme(themeMode = themeMode) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useNavRail = maxWidth >= 600.dp
+    // Website is dark-only (color-scheme: dark); no theme picker.
+    TacticiansForgeTheme {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize().background(ObsidianVoid)) {
+            // Website: bottom nav + floating overlay on phones (incl.
+            // landscape); only wide (>=900dp) layouts drop the bottom
+            // nav, where the rail takes over and the overlay floats
+            // 16dp above the bottom edge.
+            val useNavRail = maxWidth >= 900.dp
             val compactRailLabels = maxHeight >= 360.dp
 
             Scaffold(
+                containerColor = ObsidianVoid,
                 contentWindowInsets = WindowInsets.safeDrawing,
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                snackbarHost = {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.padding(bottom = 54.dp)
+                    )
+                },
                 bottomBar = {
                     if (!useNavRail) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            BottomActionBar(
-                                isOverlayRunning = isOverlayRunning,
-                                onSearch = { navigateToTab(AppTab.META) },
-                                onDiscord = {
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://discord.gg/umsXNkMbSe")))
-                                    }
-                                },
-                                onFavourites = { favouritesSignal++; navigateToTab(AppTab.META) },
-                                onToggleOverlay = toggleOverlayAction
-                            )
-                            HorizontalDivider(
-                                thickness = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                            )
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                tonalElevation = 4.dp
-                            ) {
-                                val navItemColors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                AppTab.entries.forEach { tab ->
-                                    val selected = currentTab == tab
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { selectTab(tab) },
-                                        colors = navItemColors,
-                                        icon = {
-                                            val navIcon = if (selected) tab.selectedIcon else tab.unselectedIcon
-                                            val showTabBadge = (tab == AppTab.ABOUT && hasPendingAppUpdate) ||
-                                                (tab == AppTab.PATCHES && hasUnreadPatchUpdate)
-                                            if (showTabBadge) {
-                                                BadgedBox(badge = { Badge() }) {
-                                                    Icon(
-                                                        imageVector = navIcon,
-                                                        contentDescription = stringResource(tab.labelRes)
-                                                    )
-                                                }
-                                            } else {
-                                                Icon(
-                                                    imageVector = navIcon,
-                                                    contentDescription = stringResource(tab.labelRes)
-                                                )
-                                            }
-                                        },
-                                        label = {
-                                            Text(
-                                                text = stringResource(tab.labelRes),
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                maxLines = 1
-                                            )
-                                        },
-                                        modifier = Modifier.testTag("nav_${tab.key}")
-                                    )
-                                }
-                            }
-                        }
+                        BottomNavBar(
+                            currentTab = currentTab,
+                            // No tab is highlighted on tool/search/
+                            // favourites pages (website NAVPAGE mapping);
+                            // the Favourites pill highlights instead.
+                            highlightTab = overlayPage.isBlank(),
+                            hasUnreadPatchUpdate = hasUnreadPatchUpdate,
+                            onSelectTab = selectTab
+                        )
                     }
                 }
             ) { innerPadding ->
@@ -506,44 +525,33 @@ private fun MainWorkspace(
                 ) {
                     if (useNavRail) {
                         NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surface
+                            containerColor = WebBg2
                         ) {
                             val railColors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                selectedIconColor = BrushedGold,
+                                selectedTextColor = BrushedGold,
+                                indicatorColor = Color.Transparent,
+                                unselectedIconColor = MutedSlateText,
+                                unselectedTextColor = MutedSlateText
                             )
                             AppTab.entries.forEach { tab ->
-                                val selected = currentTab == tab
+                                val selected = overlayPage.isBlank() && currentTab == tab
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = { selectTab(tab) },
                                     colors = railColors,
                                     alwaysShowLabel = compactRailLabels,
                                     icon = {
-                                        val railIcon = if (selected) tab.selectedIcon else tab.unselectedIcon
-                                        val showRailBadge = (tab == AppTab.ABOUT && hasPendingAppUpdate) ||
-                                            (tab == AppTab.PATCHES && hasUnreadPatchUpdate)
-                                        if (showRailBadge) {
-                                            BadgedBox(badge = { Badge() }) {
-                                                Icon(
-                                                    imageVector = railIcon,
-                                                    contentDescription = stringResource(tab.labelRes)
-                                                )
-                                            }
-                                        } else {
-                                            Icon(
-                                                imageVector = railIcon,
-                                                contentDescription = stringResource(tab.labelRes)
-                                            )
-                                        }
+                                        NavGlyph(
+                                            tab = tab,
+                                            color = if (selected) BrushedGold else MutedSlateText,
+                                            showPatchDot = tab == AppTab.PATCHES && hasUnreadPatchUpdate
+                                        )
                                     },
                                     label = {
                                         Text(
                                             text = stringResource(tab.labelRes),
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            fontSize = 12.5.sp,
                                             maxLines = 1
                                         )
                                     },
@@ -572,8 +580,99 @@ private fun MainWorkspace(
                                 .fillMaxWidth(),
                             contentAlignment = Alignment.TopCenter
                         ) {
-                            val contentModifier = Modifier.fillMaxSize()
+                            val contentModifier = Modifier
+                                .fillMaxSize()
+                                .padding(bottom = if (useNavRail) 64.dp else 54.dp)
                             val tabStateHolder = rememberSaveableStateHolder()
+                            if (overlayPage.isNotBlank()) {
+                                when (overlayPage) {
+                                    "builder" -> NativeBuilderScreen(
+                                        environment = environment,
+                                        onSelectEnvironment = mainViewModel::setEnvironment,
+                                        comps = metaComps,
+                                        initialCompId = builderCompId.ifBlank { null },
+                                        onBack = { overlayPage = "" },
+                                        onOpenFinder = { overlayPage = "finder" },
+                                        onOpenComps = { navigateToTab(AppTab.META) },
+                                        modifier = contentModifier
+                                    )
+                                    "finder" -> NativeFinderScreen(
+                                        environment = environment,
+                                        onSelectEnvironment = mainViewModel::setEnvironment,
+                                        comps = metaComps,
+                                        onBack = { overlayPage = "" },
+                                        onOpenBuilder = { compId ->
+                                            builderCompId = compId.orEmpty()
+                                            overlayPage = "builder"
+                                        },
+                                        onOpenComps = { navigateToTab(AppTab.META) },
+                                        onOpenComp = { compId ->
+                                            openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
+                                            navigateToTab(AppTab.META)
+                                        },
+                                        modifier = contentModifier
+                                    )
+                                    "tools" -> NativeCalculatorsScreen(
+                                        onBack = { overlayPage = "" },
+                                        backLabel = "\u2190 Home",
+                                        modifier = contentModifier
+                                    )
+                                    // Home tier-list tile: ChampionTierListScreen
+                                    // has no initial tier-mode parameter (its
+                                    // showTierList state is internal to Browse),
+                                    // so the overlay keeps this equivalent page
+                                    // (<- Home . Champions . Comps, env toggle,
+                                    // S-X + not-in-a-comp rows).
+                                    "tierlist" -> ChampionTierListPage(
+                                        environment = environment,
+                                        onSelectEnvironment = mainViewModel::setEnvironment,
+                                        champions = championTiers,
+                                        comps = metaComps,
+                                        liveVersionInfo = liveVersionInfo,
+                                        onBack = { overlayPage = "" },
+                                        onOpenChampions = { navigateToTab(AppTab.TIERS) },
+                                        onOpenComps = { navigateToTab(AppTab.META) },
+                                        modifier = contentModifier
+                                    )
+                                    "search" -> GlobalSearchPage(
+                                        environment = environment,
+                                        champions = championTiers,
+                                        items = itemTiers,
+                                        augments = augmentTiers,
+                                        comps = metaComps,
+                                        liveCompCount = activeEnvSnapshot.liveCompCount,
+                                        pbeCompCount = activeEnvSnapshot.pbeCompCount,
+                                        onBack = { overlayPage = "" },
+                                        onOpenComps = { navigateToTab(AppTab.META) },
+                                        onOpenBrowse = { navigateToTab(AppTab.TIERS) },
+                                        onOpenBuilder = {
+                                            builderCompId = ""
+                                            overlayPage = "builder"
+                                        },
+                                        onOpenComp = { compId ->
+                                            openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
+                                            navigateToTab(AppTab.META)
+                                        },
+                                        modifier = contentModifier
+                                    )
+                                    "favourites" -> FavouritesPage(
+                                        favourites = (favoritesState as? UiState.Success)?.data.orEmpty(),
+                                        onBack = { overlayPage = "" },
+                                        onOpenComp = { favourite ->
+                                            val targetEnv = TftEnvironment.fromRaw(favourite.environment)
+                                            if (targetEnv != environment) {
+                                                mainViewModel.setEnvironment(targetEnv)
+                                            }
+                                            val compId = favourite.compId.ifBlank { favourite.id }
+                                            openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
+                                            navigateToTab(AppTab.META)
+                                        },
+                                        onClearLocalData = mainViewModel::clearLocalAppData,
+                                        modifier = contentModifier
+                                    )
+                                    else -> Unit
+                                }
+                            } else {
                         Crossfade(
                             targetState = currentTab,
                             animationSpec = tween(durationMillis = 135),
@@ -588,13 +687,17 @@ private fun MainWorkspace(
                             ) {
                                 when (tab) {
                                      AppTab.HOME -> HomeScreen(
-                                        compCount = metaComps.size,
                                         championCount = championTiers.size,
-                                        itemCount = itemTiers.size,
-                                        augmentCount = augmentTiers.size,
+                                        liveCompCount = activeEnvSnapshot.liveCompCount,
+                                        pbeCompCount = activeEnvSnapshot.pbeCompCount,
+                                        liveVersionInfo = liveVersionInfo,
+                                        environment = environment,
                                         onBrowse = { navigateToTab(AppTab.TIERS) },
                                         onComps = { navigateToTab(AppTab.META) },
-                                        onPatches = { navigateToTab(AppTab.PATCHES) },
+                                        onOpenTool = { page ->
+                                            if (page == "builder") builderCompId = ""
+                                            overlayPage = page
+                                        },
                                         modifier = contentModifier
                                     )
                                      AppTab.META -> MetaSnapshotsScreen(
@@ -625,6 +728,11 @@ private fun MainWorkspace(
                                         favouritesSignal = favouritesSignal,
                                         openCompSignal = openCompSignal,
                                         onGoHome = { navigateToTab(AppTab.HOME) },
+                                        onOpenFinder = { overlayPage = "finder" },
+                                        onOpenBuilder = {
+                                            builderCompId = ""
+                                            overlayPage = "builder"
+                                        },
                                         champions = championTiers,
                                         items = itemTiers,
                                         modifier = contentModifier
@@ -668,6 +776,7 @@ private fun MainWorkspace(
                                                 openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
                                                 navigateToTab(AppTab.META)
                                             },
+                                            onGoHome = { navigateToTab(AppTab.HOME) },
                                             modifier = contentModifier
                                         )
                                     }
@@ -679,14 +788,23 @@ private fun MainWorkspace(
                                         liveVersionInfo = liveVersionInfo,
                                         isRefreshingVersions = isRefreshingVersions,
                                         onRefreshVersions = { mainViewModel.refreshPatchVersions(notifyIfUpdated = true) },
-                                        modifier = contentModifier
+                                        modifier = contentModifier,
+                                        onNavigateHome = { navigateToTab(AppTab.HOME) },
+                                        // "Meta comps - PBE" link: the PBE card
+                                        // only shows with PBE already selected,
+                                        // so the shared environment is correct.
+                                        onOpenComps = { navigateToTab(AppTab.META) },
+                                        championCount = championTiers.size.takeIf { it > 0 },
+                                        pbeCompCount = activeEnvSnapshot.pbeCompCount.takeIf { it > 0 }
                                     )
 
                                     AppTab.ABOUT -> AboutScreen(
                                         environment = environment,
                                         patches = patchFeed,
                                         preferences = preferences,
-                                        themeMode = themeMode,
+                                        // Dead params: picker removed from About UI;
+                                        // signature cleanup is a PatchAlertsScreen follow-up.
+                                        themeMode = ThemeMode.DARK,
                                         isOverlayRunning = isOverlayRunning,
                                         appUpdateState = appUpdateState,
                                          onCheckAppUpdate = { mainViewModel.checkForAppUpdate(userInitiated = true) },
@@ -702,15 +820,33 @@ private fun MainWorkspace(
                                          onOpenGitHubReleaseUpdate = mainViewModel::openGitHubReleasePage,
                                          onOpenAppUpdateDialog = mainViewModel::openAppUpdateDialog,
                                          onUpdateAlertSettings = mainViewModel::updateAlertSettings,
-                                         onSetThemeMode = mainViewModel::setThemeMode,
+                                         onSetThemeMode = {},
                                          onToggleOverlay = toggleOverlayAction,
                                          onShowMessage = mainViewModel::showMessage,
                                          onClearLocalData = mainViewModel::clearLocalAppData,
-                                         modifier = contentModifier
+                                         modifier = contentModifier,
+                                         onNavigateHome = { navigateToTab(AppTab.HOME) },
+                                         onBrowseComps = { navigateToTab(AppTab.META) },
+                                         liveVersionInfo = liveVersionInfo
                                      )
                                  }
                              }
                          }
+                            }
+                            FloatingOverlayPills(
+                                favouritesActive = overlayPage == "favourites",
+                                bottomPadding = if (useNavRail) 16.dp else 6.dp,
+                                onSearch = { overlayPage = "search" },
+                                onDiscord = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://discord.gg/umsXNkMbSe"))
+                                        )
+                                    }
+                                },
+                                onFavourites = { overlayPage = "favourites" },
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
                          }
                      }
                  }
@@ -729,93 +865,1279 @@ private fun MainWorkspace(
  }
 
 
+// ---------------------------------------------------------------------------
+// Chrome + Home + overlay destinations, rebuilt to the website spec
+// (~/workspace/tft-parity/website-spec.md §1, §2, §4.1, §4.4, §4.9, §4.15).
+// Colours/sizes are the website tokens; counts, set name and patch always
+// come from live data, never hardcoded.
+// ---------------------------------------------------------------------------
+
+private val WebTeal = Color(0xFF2DD4BF)
+private val WebOnTeal = Color(0xFF04211D)
+
 @Composable
-private fun BottomActionBar(
-    isOverlayRunning: Boolean,
+private fun NavGlyph(tab: AppTab, color: Color, showPatchDot: Boolean) {
+    val glyph = when (tab) {
+        AppTab.HOME -> "\u2302"
+        AppTab.TIERS -> "\u25A6"
+        AppTab.META -> "\u265B"
+        AppTab.PATCHES -> "\u25A4"
+        AppTab.ABOUT -> "\u24D8"
+    }
+    Box(contentAlignment = Alignment.Center) {
+        Text(
+            text = glyph,
+            color = color,
+            fontSize = 19.sp,
+            lineHeight = 21.sp
+        )
+        if (showPatchDot) {
+            // Website new-patch dot: 8dp gold circle, superscript.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 7.dp, y = (-1).dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(BrushedGold)
+            )
+        }
+    }
+}
+
+/** Website bottom nav: 62dp, rgba(13,21,51,.97), top line border,
+ *  glyph over 12.5sp label, active gold only — no indicator pill. */
+@Composable
+private fun BottomNavBar(
+    currentTab: AppTab,
+    highlightTab: Boolean,
+    hasUnreadPatchUpdate: Boolean,
+    onSelectTab: (AppTab) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(WebBg2.copy(alpha = 0.97f))
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SlateOutline))
+        Row(modifier = Modifier.fillMaxWidth().height(62.dp)) {
+            AppTab.entries.forEach { tab ->
+                val selected = highlightTab && currentTab == tab
+                val color = if (selected) BrushedGold else MutedSlateText
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable { onSelectTab(tab) }
+                        .padding(top = 9.dp, bottom = 10.dp)
+                        .testTag("nav_${tab.key}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    NavGlyph(
+                        tab = tab,
+                        color = color,
+                        showPatchDot = tab == AppTab.PATCHES && hasUnreadPatchUpdate
+                    )
+                    Text(
+                        text = stringResource(tab.labelRes),
+                        color = color,
+                        fontSize = 12.5.sp,
+                        lineHeight = 15.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Website floating actionbar: three 42dp pills, centred, 6dp above
+ *  the bottom nav (16dp in wide/rail mode). The old fourth "Overlay"
+ *  button is gone from here; the floating-overlay feature stays
+ *  reachable from About / Comps via the existing toggle callbacks. */
+@Composable
+private fun FloatingOverlayPills(
+    favouritesActive: Boolean,
+    bottomPadding: androidx.compose.ui.unit.Dp,
     onSearch: () -> Unit,
     onDiscord: () -> Unit,
     onFavourites: () -> Unit,
-    onToggleOverlay: () -> Unit
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier.padding(bottom = bottomPadding),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val items = listOf(
-            Triple(Icons.Filled.Search, "Search", onSearch),
-            Triple(Icons.Filled.Forum, "Discord", onDiscord),
-            Triple(Icons.Filled.Star, "Favourites", onFavourites),
-            Triple(Icons.Filled.Layers, if (isOverlayRunning) "Overlay on" else "Overlay", onToggleOverlay)
-        )
-        items.forEach { (icon, label, action) ->
-            FilledTonalButton(
-                onClick = action,
-                modifier = Modifier.weight(1f).height(44.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 0.dp)
-            ) {
-                Icon(icon, contentDescription = label, modifier = Modifier.height(16.dp))
-                Text(" $label", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
-            }
+        OverlayPill(
+            containerColor = DeepSlate,
+            borderColor = SlateOutline,
+            onClick = onSearch
+        ) {
+            Text("\uD83D\uDD0D", fontSize = 16.sp, lineHeight = 18.sp)
+            Text("Search", color = MistText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
+        OverlayPill(
+            containerColor = DiscordBlurple,
+            borderColor = DiscordBlurple,
+            onClick = onDiscord
+        ) {
+            DiscordGlyph(modifier = Modifier.size(21.dp))
+            Text("Discord", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        OverlayPill(
+            containerColor = DeepSlate,
+            borderColor = if (favouritesActive) BrushedGold else SlateOutline,
+            onClick = onFavourites
+        ) {
+            Text(
+                "\u2606",
+                color = if (favouritesActive) BrushedGold else MistText,
+                fontSize = 16.sp,
+                lineHeight = 18.sp
+            )
+            Text(
+                "Favourites",
+                color = if (favouritesActive) BrushedGold else MistText,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverlayPill(
+    containerColor: Color,
+    borderColor: Color,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(21.dp),
+        color = containerColor,
+        border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
+        shadowElevation = 4.dp,
+        modifier = Modifier.height(42.dp).clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            content()
+        }
+    }
+}
+
+/** White Clyde-style Discord glyph drawn natively (no bundled asset). */
+@Composable
+private fun DiscordGlyph(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        fun x(fraction: Float) = w * fraction
+        fun y(fraction: Float) = h * fraction
+        val body = Path().apply {
+            moveTo(x(0.30f), y(0.16f))
+            lineTo(x(0.18f), y(0.20f))
+            quadraticBezierTo(x(0.08f), y(0.45f), x(0.11f), y(0.79f))
+            quadraticBezierTo(x(0.24f), y(0.89f), x(0.35f), y(0.90f))
+            lineTo(x(0.37f), y(0.80f))
+            quadraticBezierTo(x(0.50f), y(0.85f), x(0.63f), y(0.80f))
+            lineTo(x(0.65f), y(0.90f))
+            quadraticBezierTo(x(0.76f), y(0.89f), x(0.89f), y(0.79f))
+            quadraticBezierTo(x(0.92f), y(0.45f), x(0.82f), y(0.20f))
+            lineTo(x(0.70f), y(0.16f))
+            quadraticBezierTo(x(0.50f), y(0.26f), x(0.30f), y(0.16f))
+            close()
+        }
+        drawPath(body, color = Color.White)
+        drawCircle(DiscordBlurple, radius = w * 0.075f, center = Offset(x(0.36f), y(0.53f)))
+        drawCircle(DiscordBlurple, radius = w * 0.075f, center = Offset(x(0.64f), y(0.53f)))
     }
 }
 
 @Composable
 private fun HomeScreen(
-    compCount: Int,
     championCount: Int,
-    itemCount: Int,
-    augmentCount: Int,
+    liveCompCount: Int,
+    pbeCompCount: Int,
+    liveVersionInfo: LiveVersionInfo?,
+    environment: TftEnvironment,
     onBrowse: () -> Unit,
     onComps: () -> Unit,
-    onPatches: () -> Unit,
+    onOpenTool: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Website home hero
-        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Tactician's Forge", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("Unofficial companion for Teamfight Tactics \u00b7 Set 19: Prismatic Tour \u00b7 LIVE patch 19.1", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                Text("$championCount champions \u00b7 $compCount live comps", color = Color(0xFFFFC94D), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-            }
+    BoxWithConstraints(modifier = modifier.background(ObsidianVoid)) {
+        val wide = maxWidth >= 900.dp
+        val short = maxHeight < 560.dp
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (short) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(start = 14.dp, end = 14.dp, top = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            HomeHeaderCard(
+                championCount = championCount,
+                liveCompCount = liveCompCount,
+                pbeCompCount = pbeCompCount,
+                liveVersionInfo = liveVersionInfo,
+                showCountPill = wide
+            )
+            HomeHero(
+                title = "BROWSE",
+                subtitle = "Champions \u00B7 Items \u00B7 Augments",
+                championName = "Ahri",
+                environment = environment,
+                modifier = if (short) Modifier.height(132.dp) else Modifier.weight(1f),
+                onClick = onBrowse
+            )
+            HomeHero(
+                title = "COMPOSITIONS",
+                subtitle = "$liveCompCount live comps \u00B7 $pbeCompCount PBE comps",
+                championName = "Yone",
+                environment = environment,
+                modifier = if (short) Modifier.height(132.dp) else Modifier.weight(1f),
+                onClick = onComps
+            )
+            HomeToolTiles(onOpenTool = onOpenTool)
+            Text(
+                text = "Unofficial companion \u2014 not endorsed by Riot Games. " +
+                    "No ads \u00B7 fast \u00B7 works offline once installed.",
+                color = WebMuted2,
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)
+            )
         }
-        HomeCard("BROWSE", "Champions · Items · Augments", "$championCount champions · $itemCount items · $augmentCount augments", "https://js-tft.co.uk/assets/home/Ahri_0.jpg", Modifier.weight(1f), onBrowse)
-        HomeCard("COMPOSITIONS", "Meta comps with tiers, hex boards and level guides", "$compCount comps", "https://js-tft.co.uk/assets/home/Yone_0.jpg", Modifier.weight(1f), onComps)
-        HomeCard("PATCHES", "Patch notes and balance updates", "", "https://js-tft.co.uk/assets/home/Jinx_0.jpg", Modifier.weight(0.6f), onPatches)
     }
 }
 
 @Composable
-private fun HomeCard(title: String, subtitle: String, detail: String, artworkUrl: String, modifier: Modifier, onClick: () -> Unit) {
-    Card(
-        modifier = modifier.fillMaxWidth().clickable { onClick() },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+private fun HomeHeaderCard(
+    championCount: Int,
+    liveCompCount: Int,
+    pbeCompCount: Int,
+    liveVersionInfo: LiveVersionInfo?,
+    showCountPill: Boolean
+) {
+    val setName = liveVersionInfo?.liveSetName?.takeIf { it.isNotBlank() }
+    val patch = liveVersionInfo?.livePatchVersion?.takeIf { it.isNotBlank() }
+    val subtitle = buildString {
+        append("Unofficial companion for Teamfight Tactics")
+        if (setName != null) append(" \u00B7 ").append(setName)
+        append(" \u00B7 LIVE patch ").append(patch ?: "unknown")
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .drawBehind {
+                // Website home-banner gradient: linear 160deg
+                // #101A3E -> #0A1128, gold radial top-right,
+                // teal radial bottom-left.
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color(0xFF101A3E), ObsidianVoid),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width * 0.35f, size.height)
+                    )
+                )
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(BrushedGold.copy(alpha = 0.30f), Color.Transparent),
+                        center = Offset(size.width * 0.88f, -size.height * 0.10f),
+                        radius = size.width * 0.55f
+                    )
+                )
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(WebTeal.copy(alpha = 0.24f), Color.Transparent),
+                        center = Offset(-size.width * 0.10f, size.height * 1.15f),
+                        radius = size.width * 0.60f
+                    )
+                )
+            }
+            .border(1.dp, SlateOutline, RoundedCornerShape(20.dp))
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.linearGradient(listOf(BrushedGold, Color(0xFF8A5F04)))
+                    )
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_tfts_helper_emblem),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Tactician's Forge",
+                    color = MistText,
+                    fontSize = 22.sp,
+                    lineHeight = 24.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    subtitle,
+                    color = MutedSlateText,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+            }
+            if (showCountPill) {
+                // Gold count pill: desktop only on the website
+                // (hidden <=899px), so only in wide layouts here.
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(BrushedGold)
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        "$championCount champions \u00B7 $liveCompCount live comps \u00B7 $pbeCompCount PBE comps",
+                        color = DeepGoldOnPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeHero(
+    title: String,
+    subtitle: String,
+    championName: String,
+    environment: TftEnvironment,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    // Artwork comes through the app's existing image loader from the
+    // catalog/data URLs already in the app (same champions as the
+    // website heroes) — never hotlinked from the website. The
+    // gradient behind keeps the hero intact offline.
+    val catalogRevision = TftAssetIconResolver.catalogRevision
+    val artworkUrl = remember(championName, environment, catalogRevision) {
+        val urls = TftAssetIconResolver.resolveChampionIconFallbackUrls(championName, environment)
+        urls.firstOrNull { TftAssetIconResolver.isWideSplashIconUrl(it) } ?: urls.firstOrNull()
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.linearGradient(listOf(Color(0xFF101A3E), ObsidianVoid))
+            )
+            .border(1.dp, SlateOutline, RoundedCornerShape(20.dp))
+            .clickable { onClick() }
+    ) {
+        if (!artworkUrl.isNullOrBlank()) {
             AsyncImage(
                 model = artworkUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            Box(
-                modifier = Modifier.fillMaxSize().background(
-                    Brush.horizontalGradient(listOf(Color(0xE60A1226), Color(0x660A1226)))
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color(0xFF0A1128).copy(alpha = 0.18f),
+                        0.52f to Color(0xFF0A1128).copy(alpha = 0.42f),
+                        1f to Color(0xFF060918).copy(alpha = 0.88f)
+                    )
+                )
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(14.dp)
+        ) {
+            Text(
+                text = title,
+                style = TextStyle(
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    lineHeight = 25.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.5.sp,
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.75f),
+                        offset = Offset(0f, 2f),
+                        blurRadius = 14f
+                    )
                 )
             )
-            Column(
-                modifier = Modifier.fillMaxSize().padding(20.dp),
-                verticalArrangement = Arrangement.Center
+            Text(
+                text = subtitle,
+                color = MistText,
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeToolTiles(onOpenTool: (String) -> Unit) {
+    val tiles = listOf(
+        Triple("\uD83E\uDDE9 Team builder", "Build a board, see traits live, copy a Team Planner code", "builder"),
+        Triple("\uD83C\uDFAF Comp finder", "Tick what you own \u2014 comps ranked by overlap", "finder"),
+        Triple("\uD83E\uDDEE Calculators", "Roll odds, DPS, tankiness and augment odds", "tools"),
+        Triple("\uD83C\uDFC6 Champion tier list", "Every champion ranked S to X by the comps they appear in", "tierlist")
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        tiles.chunked(3).forEach { rowTiles ->
+            Row(
+                modifier = Modifier.height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
-                Text(subtitle, color = Color(0xFFD6DEEE))
-                if (detail.isNotBlank()) Text(detail, color = Color(0xFFFFC94D), fontWeight = FontWeight.Bold)
+                rowTiles.forEach { (title, sub, page) ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(DeepSlate)
+                            .border(1.dp, SlateOutline, RoundedCornerShape(12.dp))
+                            .clickable { onOpenTool(page) }
+                            .padding(10.dp)
+                    ) {
+                        Column {
+                            Text(
+                                title,
+                                color = BrushedGold,
+                                fontSize = 13.sp,
+                                lineHeight = 17.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                sub,
+                                color = MutedSlateText,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+                    }
+                }
+                repeat(3 - rowTiles.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Shared website-style page pieces for the overlay destinations below.
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun WebPage(
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier
+            .background(ObsidianVoid)
+            .verticalScroll(rememberScrollState())
+            .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 18.dp),
+        content = content
+    )
+}
+
+@Composable
+private fun PageBack(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        color = WebTeal,
+        fontSize = 15.sp,
+        modifier = Modifier.clickable { onClick() }.padding(bottom = 6.dp)
+    )
+}
+
+@Composable
+private fun PageH1(text: String) {
+    Text(
+        text,
+        color = MistText,
+        fontSize = 21.sp,
+        lineHeight = 25.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+    )
+}
+
+@Composable
+private fun PageSub(text: String) {
+    Text(
+        text,
+        color = MutedSlateText,
+        fontSize = 13.sp,
+        lineHeight = 19.sp,
+        modifier = Modifier.padding(bottom = 10.dp)
+    )
+}
+
+@Composable
+private fun PageH2(text: String) {
+    Text(
+        text,
+        color = BrushedGold,
+        fontSize = 16.sp,
+        lineHeight = 21.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 18.dp, bottom = 8.dp)
+    )
+}
+
+@Composable
+private fun EnvToggle(
+    environment: TftEnvironment,
+    liveVersionInfo: LiveVersionInfo?,
+    onSelectEnvironment: (TftEnvironment) -> Unit
+) {
+    val livePatch = liveVersionInfo?.livePatchVersion?.takeIf { it.isNotBlank() }
+    val pbePatch = liveVersionInfo?.pbePatchVersion?.takeIf { it.isNotBlank() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(999.dp))
+            .background(DeepSlate)
+            .border(1.dp, SlateOutline, RoundedCornerShape(999.dp))
+            .padding(bottom = 0.dp)
+    ) {
+        listOf(
+            Triple(TftEnvironment.LIVE, "LIVE" + (livePatch?.let { " \u00B7 $it" } ?: ""), BrushedGold),
+            Triple(TftEnvironment.PBE, "PBE" + (pbePatch?.let { " \u00B7 $it" } ?: ""), WebTeal)
+        ).forEach { (env, label, accent) ->
+            val selected = environment == env
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (selected) accent else Color.Transparent)
+                    .clickable { onSelectEnvironment(env) }
+                    .padding(vertical = 8.dp, horizontal = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label,
+                    color = when {
+                        !selected -> MutedSlateText
+                        env == TftEnvironment.LIVE -> DeepGoldOnPrimary
+                        else -> WebOnTeal
+                    },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+    Spacer(modifier = Modifier.height(12.dp))
+}
+
+private fun tierFillColor(tier: TierRank): Color = when (tier) {
+    TierRank.S -> TierSColor
+    TierRank.A -> TierAColor
+    TierRank.B -> TierBColor
+    TierRank.C -> TierCColor
+    TierRank.X -> TierXColor
+}
+
+private fun tierOnColor(tier: TierRank): Color = when (tier) {
+    TierRank.S -> OnTierSColor
+    TierRank.A -> OnTierAColor
+    TierRank.B -> OnTierBColor
+    TierRank.C -> OnTierCColor
+    TierRank.X -> OnTierXColor
+}
+
+private fun costColor(cost: Int): Color = when (cost) {
+    2 -> Cost2Color
+    3 -> Cost3Color
+    4 -> Cost4Color
+    5 -> Cost5Color
+    7 -> Cost7Color
+    else -> Cost1Color
+}
+
+/** Solid website tier pill: 999 radius, dark text, 12sp w700, 3x10. */
+@Composable
+private fun TierPill(tier: TierRank) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(tierFillColor(tier))
+            .padding(horizontal = 10.dp, vertical = 3.dp)
+    ) {
+        Text(
+            tier.name,
+            color = tierOnColor(tier),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun CatalogThumb(
+    name: String,
+    url: String?,
+    size: androidx.compose.ui.unit.Dp,
+    radius: androidx.compose.ui.unit.Dp,
+    borderColor: Color? = null
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(radius))
+            .background(WebBg2)
+            .then(
+                if (borderColor != null) {
+                    Modifier.border(2.dp, borderColor, RoundedCornerShape(radius))
+                } else {
+                    Modifier
+                }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            name.take(2).uppercase(),
+            color = MutedSlateText,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+        if (!url.isNullOrBlank()) {
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+@Composable
+private fun CatalogRow(
+    title: String,
+    subtitle: String,
+    thumbName: String,
+    thumbUrl: String?,
+    thumbBorder: Color? = null,
+    trailing: @Composable (() -> Unit)? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(DeepSlate)
+            .border(1.dp, SlateOutline, RoundedCornerShape(14.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CatalogThumb(thumbName, thumbUrl, 46.dp, 10.dp, thumbBorder)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                title,
+                color = MistText,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    subtitle,
+                    color = MutedSlateText,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (trailing != null) {
+            trailing()
+        } else {
+            Text("\u203A", color = WebMuted2, fontSize = 18.sp)
+        }
+    }
+}
+
+private fun normalizeNameKey(raw: String): String =
+    raw.lowercase().filter { it.isLetterOrDigit() }
+
+// ---------------------------------------------------------------------------
+// Champion tier list (website #/tierlist): S/A/B/C/X rows derived from
+// the best tier of comp (current environment, core board) each champion
+// appears in, plus "Not in a listed comp".
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun ChampionTierListPage(
+    environment: TftEnvironment,
+    onSelectEnvironment: (TftEnvironment) -> Unit,
+    champions: List<ChampionTierEntry>,
+    comps: List<MetaComp>,
+    liveVersionInfo: LiveVersionInfo?,
+    onBack: () -> Unit,
+    onOpenChampions: () -> Unit,
+    onOpenComps: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tierOrder = listOf(TierRank.S, TierRank.A, TierRank.B, TierRank.C, TierRank.X)
+    val bestTierByChampion = remember(comps) {
+        val best = mutableMapOf<String, TierRank>()
+        comps.filter { !it.id.startsWith("custom_") }.forEach { comp ->
+            val names = comp.coreUnits + comp.hexPlacements.map { it.unitName }
+            names.forEach { name ->
+                val key = normalizeNameKey(name)
+                val current = best[key]
+                if (current == null || tierOrder.indexOf(comp.tier) < tierOrder.indexOf(current)) {
+                    best[key] = comp.tier
+                }
+            }
+        }
+        best
+    }
+    val setName = (if (environment == TftEnvironment.LIVE) {
+        liveVersionInfo?.liveSetName
+    } else {
+        liveVersionInfo?.pbeSetName
+    })?.takeIf { it.isNotBlank() } ?: environment.setName
+
+    WebPage(modifier = modifier) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PageBack("\u2190 Home", onBack)
+            Text("\u00B7", color = MutedSlateText, fontSize = 15.sp)
+            PageBack("Champions", onOpenChampions)
+            Text("\u00B7", color = MutedSlateText, fontSize = 15.sp)
+            PageBack("Comps", onOpenComps)
+        }
+        PageH1("Champion tier list \u2014 ${environment.label}")
+        PageSub(
+            "$setName \u00B7 ${environment.label} \u00B7 ${champions.size} champions \u00B7 " +
+                "ranked by the best comp tier they appear in"
+        )
+        EnvToggle(environment, liveVersionInfo, onSelectEnvironment)
+
+        val grouped: List<Pair<TierRank?, List<ChampionTierEntry>>> =
+            (tierOrder.map { tier ->
+                tier as TierRank? to champions.filter {
+                    bestTierByChampion[normalizeNameKey(it.name)] == tier
+                }
+            } + (null to champions.filter {
+                bestTierByChampion[normalizeNameKey(it.name)] == null
+            })).map { (tier, list) ->
+                tier to list.sortedWith(
+                    compareBy<ChampionTierEntry> { it.cost }
+                        .thenBy { it.name.lowercase() }
+                )
+            }.filter { it.second.isNotEmpty() }
+
+        if (champions.isEmpty()) {
+            Text(
+                "Champion data has not loaded yet.",
+                color = MutedSlateText,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(vertical = 28.dp).fillMaxWidth(),
+                textAlign = TextAlign.Center
+            )
+        }
+        grouped.forEach { (tier, list) ->
+            Row(
+                modifier = Modifier.padding(top = 14.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (tier != null) {
+                    TierPill(tier)
+                } else {
+                    Text(
+                        "Not in a listed comp",
+                        color = MistText,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(1.dp)
+                        .background(SlateOutline)
+                )
+                Text("${list.size}", color = MutedSlateText, fontSize = 13.sp)
+            }
+            run {
+                val screenWidthDp = LocalConfiguration.current.screenWidthDp
+                val columns = when {
+                    screenWidthDp >= 1100 -> 8
+                    screenWidthDp >= 640 -> 6
+                    else -> 4
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    list.chunked(columns).forEach { rowChampions ->
+                        Row(
+                            modifier = Modifier.height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowChampions.forEach { champion ->
+                                ChampionTile(
+                                    champion = champion,
+                                    environment = environment,
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    onClick = onOpenChampions
+                                )
+                            }
+                            repeat(columns - rowChampions.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Text(
+            "Tiers come from the comps listed for ${environment.label}: a champion takes " +
+                "the best tier of any comp whose core board they are on, so switching " +
+                "LIVE/PBE can move champions. Champions in no listed comp sit at the bottom.",
+            color = MutedSlateText,
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.padding(top = 16.dp)
+        )
+    }
+}
+
+@Composable
+private fun ChampionTile(
+    champion: ChampionTierEntry,
+    environment: TftEnvironment,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val catalogRevision = TftAssetIconResolver.catalogRevision
+    val faceUrl = remember(champion.name, environment, catalogRevision) {
+        TftAssetIconResolver.resolveSquareChampionPortraitUrl(champion.name, environment)
+    }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(DeepSlate)
+            .border(1.dp, SlateOutline, RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .background(WebBg2),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                champion.name.take(2).uppercase(),
+                color = MutedSlateText,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            if (!faceUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = faceUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(costColor(champion.cost))
+            )
+        }
+        Text(
+            champion.name,
+            color = MistText,
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 7.dp)
+        )
+        Text(
+            "${champion.cost} cost" +
+                if (champion.traits.isNotEmpty()) {
+                    " \u00B7 " + champion.traits.joinToString(" \u00B7 ")
+                } else {
+                    ""
+                },
+            color = MutedSlateText,
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 1.dp, bottom = 7.dp)
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Global search (website #/search): one box over champions, items,
+// augments and comps (current environment), quick cards when empty.
+// Gap vs website: champion/item/augment rows open Browse rather than a
+// detail sheet in place — the sheet component lives outside this file.
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun GlobalSearchPage(
+    environment: TftEnvironment,
+    champions: List<ChampionTierEntry>,
+    items: List<ItemTierEntry>,
+    augments: List<AugmentTierEntry>,
+    comps: List<MetaComp>,
+    liveCompCount: Int,
+    pbeCompCount: Int,
+    onBack: () -> Unit,
+    onOpenComps: () -> Unit,
+    onOpenBrowse: () -> Unit,
+    onOpenBuilder: () -> Unit,
+    onOpenComp: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val q = query.trim().lowercase()
+    WebPage(modifier = modifier) {
+        PageBack("\u2190 Home", onBack)
+        PageH1("Search")
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = {
+                Text(
+                    "Search champions, items, augments, comps\u2026",
+                    color = MutedSlateText,
+                    fontSize = 15.sp
+                )
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = MistText,
+                unfocusedTextColor = MistText,
+                focusedContainerColor = DeepSlate,
+                unfocusedContainerColor = DeepSlate,
+                focusedBorderColor = WebTeal,
+                unfocusedBorderColor = SlateOutline,
+                cursorColor = WebTeal
+            ),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+        )
+
+        if (q.isEmpty()) {
+            val quickCards = listOf(
+                Triple(
+                    "\u265B Comps",
+                    "${liveCompCount + pbeCompCount} meta comps \u00B7 $liveCompCount live \u00B7 $pbeCompCount PBE",
+                    onOpenComps
+                ),
+                Triple(
+                    "\u25A6 Champions",
+                    "${champions.size} champions, costs and traits",
+                    onOpenBrowse
+                ),
+                Triple(
+                    "\u25C6 Items & augments",
+                    "${items.size} items \u00B7 ${augments.size} augments",
+                    onOpenBrowse
+                ),
+                Triple(
+                    "\uD83E\uDDE9 Team builder",
+                    "Build a board, see traits live, copy a Team Planner code",
+                    onOpenBuilder
+                )
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                quickCards.forEach { (title, sub, action) ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(DeepSlate)
+                            .border(1.dp, SlateOutline, RoundedCornerShape(16.dp))
+                            .clickable { action() }
+                            .padding(14.dp)
+                    ) {
+                        Column {
+                            Text(
+                                title,
+                                color = MistText,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                sub,
+                                color = MutedSlateText,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            val matchedChampions = champions.filter {
+                it.name.lowercase().contains(q) ||
+                    it.traits.any { trait -> trait.lowercase().contains(q) }
+            }.take(30)
+            val matchedItems = items.filter {
+                it.name.lowercase().contains(q) ||
+                    it.statsSummary.lowercase().contains(q)
+            }.take(30)
+            val matchedAugments = augments.filter {
+                it.name.lowercase().contains(q) ||
+                    it.description.lowercase().contains(q)
+            }.take(30)
+            val matchedComps = comps.filter { comp ->
+                !comp.id.startsWith("custom_") && (
+                    comp.title.lowercase().contains(q) ||
+                        comp.playstyle.lowercase().contains(q) ||
+                        comp.coreUnits.any { it.lowercase().contains(q) } ||
+                        comp.traits.any { it.lowercase().contains(q) }
+                    )
+            }.take(30)
+
+            if (matchedChampions.isEmpty() && matchedItems.isEmpty() &&
+                matchedAugments.isEmpty() && matchedComps.isEmpty()
+            ) {
+                Text(
+                    "No results for \u201C$query\u201D.",
+                    color = MutedSlateText,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp)
+                )
+            }
+            if (matchedChampions.isNotEmpty()) {
+                PageH2("Champions")
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    matchedChampions.forEach { champion ->
+                        CatalogRow(
+                            title = champion.name,
+                            subtitle = "${champion.cost} cost" +
+                                if (champion.traits.isNotEmpty()) {
+                                    " \u00B7 " + champion.traits.joinToString(" \u00B7 ")
+                                } else {
+                                    ""
+                                },
+                            thumbName = champion.name,
+                            thumbUrl = TftAssetIconResolver
+                                .resolveSquareChampionPortraitUrl(champion.name, environment),
+                            thumbBorder = costColor(champion.cost),
+                            onClick = onOpenBrowse
+                        )
+                    }
+                }
+            }
+            if (matchedItems.isNotEmpty()) {
+                PageH2("Items")
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    matchedItems.forEach { item ->
+                        CatalogRow(
+                            title = item.name,
+                            subtitle = item.statsSummary.lineSequence().firstOrNull().orEmpty(),
+                            thumbName = item.name,
+                            thumbUrl = TftAssetIconResolver
+                                .resolveItemIconUrl(item.name, environment),
+                            onClick = onOpenBrowse
+                        )
+                    }
+                }
+            }
+            if (matchedAugments.isNotEmpty()) {
+                PageH2("Augments")
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    matchedAugments.forEach { augment ->
+                        CatalogRow(
+                            title = augment.name,
+                            subtitle = augment.description.take(70),
+                            thumbName = augment.name,
+                            thumbUrl = TftAssetIconResolver
+                                .resolveAugmentIconUrl(augment.name, environment),
+                            onClick = onOpenBrowse
+                        )
+                    }
+                }
+            }
+            if (matchedComps.isNotEmpty()) {
+                PageH2("Comps")
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    matchedComps.forEach { comp ->
+                        CatalogRow(
+                            title = comp.title,
+                            subtitle = "${comp.playstyle} \u00B7 ${environment.label}",
+                            thumbName = comp.carryName.ifBlank { comp.title },
+                            thumbUrl = TftAssetIconResolver.resolveSquareChampionPortraitUrl(
+                                comp.carryName, environment
+                            ),
+                            trailing = { TierPill(comp.tier) },
+                            onClick = { onOpenComp(comp.id) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// My favourites (website #/favs). The app currently stores favourite
+// comps only, so that is the section shown; champion/item/augment
+// favourites need storage + star controls in Browse (outside this file).
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun FavouritesPage(
+    favourites: List<FavoriteCompDoc>,
+    onBack: () -> Unit,
+    onOpenComp: (FavoriteCompDoc) -> Unit,
+    onClearLocalData: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showClearDialog by remember { mutableStateOf(false) }
+    WebPage(modifier = modifier) {
+        PageBack("\u2190 Home", onBack)
+        PageH1("My favourites")
+        PageSub("Saved on this device only \u2014 no accounts, nothing leaves your phone.")
+
+        if (favourites.isEmpty()) {
+            Text(
+                "Nothing saved yet. Tap \u2606 on any champion, item, augment or comp " +
+                    "and it will show up here.",
+                color = MutedSlateText,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 10.dp)
+            )
+        } else {
+            PageH2("Comps")
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                favourites.forEach { favourite ->
+                    val envLabel = TftEnvironment.fromRaw(favourite.environment).label
+                    CatalogRow(
+                        title = favourite.title,
+                        subtitle = "${favourite.tier}-tier \u00B7 ${favourite.playstyle} \u00B7 $envLabel",
+                        thumbName = favourite.carryName.ifBlank { favourite.title },
+                        thumbUrl = TftAssetIconResolver.resolveSquareChampionPortraitUrl(
+                            favourite.carryName,
+                            TftEnvironment.fromRaw(favourite.environment)
+                        ),
+                        onClick = { onOpenComp(favourite) }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(DeepSlate)
+                .border(1.dp, SlateOutline, RoundedCornerShape(16.dp))
+                .padding(14.dp)
+        ) {
+            Column {
+                Text(
+                    "Data on this device",
+                    color = MistText,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Favourites, preferences and your saved Riot ID are stored only " +
+                        "on this device. Clearing removes them all.",
+                    color = MutedSlateText,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 12.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(DeepSlate)
+                        .border(1.dp, SlateOutline, RoundedCornerShape(14.dp))
+                        .clickable { showClearDialog = true }
+                        .padding(horizontal = 18.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        "Clear data",
+                        color = MistText,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            containerColor = WebBg2,
+            titleContentColor = MistText,
+            textContentColor = MistText,
+            title = { Text("Clear data on this device?") },
+            text = {
+                Text(
+                    "This removes your favourites, preferences and saved Riot ID " +
+                        "from this device. It cannot be undone."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearDialog = false
+                    onClearLocalData()
+                }) {
+                    Text("Clear data", color = BrushedGold, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) {
+                    Text("Cancel", color = MutedSlateText)
+                }
+            }
+        )
     }
 }

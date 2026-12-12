@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.data.model.MetaComp
 import com.example.data.model.TftEnvironment
+import com.example.data.model.hasRealStats
 import com.example.data.model.TierRank
 import com.example.data.network.TftNinjaChampionRecommendation
 import com.example.data.network.TftNinjaCompsScraper
@@ -121,8 +122,12 @@ object HybridMetaCompsMerger {
                 if (key.isBlank()) return@forEach
                 displayByKey.putIfAbsent(key, placement.unitName)
                 compsByChamp.getOrPut(key) { mutableListOf() }.add(comp.title)
-                avgByChamp.getOrPut(key) { mutableListOf() }.add(comp.avgPlacement)
-                top4ByChamp.getOrPut(key) { mutableListOf() }.add(comp.top4Rate)
+                // Stats-forming comps carry 0.0 placeholders; averaging
+                // them in would invent champion stats.
+                if (comp.hasRealStats) {
+                    avgByChamp.getOrPut(key) { mutableListOf() }.add(comp.avgPlacement)
+                    top4ByChamp.getOrPut(key) { mutableListOf() }.add(comp.top4Rate)
+                }
                 val itemMap = itemsByChamp.getOrPut(key) { LinkedHashMap() }
                 placement.items.forEachIndexed { idx, item ->
                     itemMap[item] = (itemMap[item] ?: 0) + (4 - idx).coerceAtLeast(1) * 2
@@ -295,7 +300,15 @@ object HybridMetaCompsMerger {
             earlyItemHolder = guide.earlyItemHolder.ifBlank { data.earlyItemHolder },
             levelUpUnits = guide.levelUpUnits.ifEmpty { data.levelUpUnits },
             teamPlannerCode = guide.teamPlannerCode.ifBlank { data.teamPlannerCode },
-            notes = mergedNotes
+            notes = mergedNotes,
+            // Ranked stats (incl. games/trend) come from the data comp;
+            // a guide matched to real stats is no longer stats-forming.
+            games = data.games,
+            trend = data.trend ?: guide.trend,
+            statsForming = data.statsForming && guide.statsForming,
+            metaTitle = guide.metaTitle.ifBlank { data.metaTitle },
+            difficulty = guide.difficulty.ifBlank { data.difficulty },
+            updatedAtMillis = maxOf(guide.updatedAtMillis, data.updatedAtMillis)
         )
     }
 

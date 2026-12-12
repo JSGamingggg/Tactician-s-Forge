@@ -1,63 +1,565 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.data.model.AugmentTier
 import com.example.data.model.AugmentTierEntry
 import com.example.data.model.ChampionTierEntry
 import com.example.data.model.ItemCategory
 import com.example.data.model.ItemTierEntry
+import com.example.data.model.MetaComp
 import com.example.data.model.TftEnvironment
 import com.example.data.model.TierRank
 import com.example.data.model.TraitTierEntry
-import com.example.ui.components.HextechPanelCard
-import com.example.ui.components.TftItemIcon
-import com.example.ui.components.TftTraitIcon
-import com.example.ui.components.augmentTierColor
-import com.example.ui.components.championCostColor
+import com.example.data.model.hasRealStats
+import com.example.ui.components.TftAssetIconResolver
 import com.example.ui.components.formatRiotAssetLabel
-import com.example.ui.components.itemCategoryColor
-import com.example.ui.components.traitAccentColor
+import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.abs
+
+/**
+ * Website-parity building blocks shared by the Comps list and the Browse
+ * sub-pages (champions / champion tier list / items / augments / traits).
+ * Values mirror style.css exactly: CSS px -> dp, font px -> sp.
+ * (WebBg/WebCard/WebLine/WebGold/WebTeal/WebText/WebMuted/webCostColor
+ * live in NativeToolsUi.kt, same package.)
+ */
+
+internal val WebMuted2 = Color(0xFF6B7599)
+internal val WebOnGold = Color(0xFF1A1200)
+internal val WebOnTeal = Color(0xFF04211D)
+internal val WebTrendWorse = Color(0xFFF472B6)
+
+/** Solid tier pill colours (style.css .pill.tier-*), B blue / C grey. */
+internal fun webTierColor(tier: TierRank): Color = when (tier) {
+    TierRank.S -> Color(0xFFF2B01E)
+    TierRank.A -> Color(0xFF2DD4BF)
+    TierRank.B -> Color(0xFF60A5FA)
+    TierRank.C -> Color(0xFF9AA3B2)
+    TierRank.X -> Color(0xFFF472B6)
+}
+
+internal fun webTierOnColor(tier: TierRank): Color = when (tier) {
+    TierRank.S -> Color(0xFF1A1200)
+    TierRank.A -> Color(0xFF04211D)
+    TierRank.B -> Color(0xFF081226)
+    TierRank.C -> Color(0xFF14181F)
+    TierRank.X -> Color(0xFF2B0A1E)
+}
+
+/** .pill.tier-*: solid fill, 999 radius, 12sp/700, padding 3x10, "S-TIER". */
+@Composable
+internal fun SolidTierPill(tier: TierRank, modifier: Modifier = Modifier) {
+    val fill = webTierColor(tier)
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(fill)
+            .border(1.dp, fill, RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 3.dp)
+    ) {
+        Text(
+            text = "${tier.label}-TIER",
+            color = webTierOnColor(tier),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * .env-toggle: full-width pill, equal halves, 13sp/700, padding 8x16,
+ * LIVE-on gold, PBE-on teal, inactive muted, card track + line border.
+ * Patch labels are data-driven; blank means "patch unknown", never a
+ * hardcoded patch.
+ */
+@Composable
+internal fun WebEnvToggle(
+    selected: TftEnvironment,
+    onSelect: (TftEnvironment) -> Unit,
+    livePatch: String,
+    pbePatch: String,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(999.dp))
+            .background(WebCard)
+            .border(1.dp, WebLine, RoundedCornerShape(999.dp))
+    ) {
+        TftEnvironment.entries.forEach { env ->
+            val isSelected = env == selected
+            val patch = if (env == TftEnvironment.LIVE) livePatch else pbePatch
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .background(
+                        when {
+                            !isSelected -> Color.Transparent
+                            env == TftEnvironment.LIVE -> WebGold
+                            else -> WebTeal
+                        }
+                    )
+                    .clickable { onSelect(env) }
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("env_toggle_${env.name.lowercase(Locale.US)}"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "${env.label} \u00b7 ${patch.ifBlank { "patch unknown" }}",
+                    color = when {
+                        !isSelected -> WebMuted
+                        env == TftEnvironment.LIVE -> WebOnGold
+                        else -> WebOnTeal
+                    },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** .dd-btn / .dd-select: card bg, line border, radius 12, 13sp/600. */
+@Composable
+internal fun WebDdButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    goldBorder: Boolean = false,
+    testTag: String? = null
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(WebCard)
+            .border(1.dp, if (goldBorder) WebGold else WebLine, RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = label,
+            color = WebText,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(text = "\u25be", color = WebMuted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+internal fun WebDropdown(
+    label: String,
+    options: List<Pair<String, String>>,
+    selectedKey: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String? = null
+) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        WebDdButton(
+            label = label,
+            onClick = { open = true },
+            modifier = Modifier.fillMaxWidth(),
+            testTag = testTag
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (key, optionLabel) ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = optionLabel,
+                            color = if (key == selectedKey) WebGold else WebText,
+                            fontSize = 13.sp,
+                            fontWeight = if (key == selectedKey) {
+                                FontWeight.Bold
+                            } else {
+                                FontWeight.SemiBold
+                            }
+                        )
+                    },
+                    onClick = {
+                        onSelect(key)
+                        open = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+/** .fav-toggle: pill, card bg, muted; on = gold text/border + gold tint. */
+@Composable
+internal fun FavTogglePill(
+    label: String,
+    on: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String? = null
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (on) WebGold.copy(alpha = 0.10f) else WebCard)
+            .border(1.dp, if (on) WebGold else WebLine, RoundedCornerShape(999.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+    ) {
+        Text(
+            text = label,
+            color = if (on) WebGold else WebMuted,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+/** .search: card bg, line border (teal on focus), radius 12, padding 11x14. */
+@Composable
+internal fun WebSearchField(
+    value: String,
+    placeholder: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String? = null,
+    focusRequester: androidx.compose.ui.focus.FocusRequester? = null
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(WebCard)
+            .border(1.dp, if (focused) WebTeal else WebLine, RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 11.dp)
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = onChange,
+            singleLine = true,
+            textStyle = TextStyle(color = WebText, fontSize = 15.sp),
+            cursorBrush = SolidColor(WebTeal),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { focused = it.isFocused }
+                .then(
+                    if (focusRequester != null) {
+                        Modifier.focusRequester(focusRequester)
+                    } else {
+                        Modifier
+                    }
+                )
+                .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+            decorationBox = { inner ->
+                Box {
+                    if (value.isEmpty()) {
+                        Text(placeholder, color = WebMuted, fontSize = 15.sp, maxLines = 1)
+                    }
+                    inner()
+                }
+            }
+        )
+    }
+}
+
+/** Plain .pill: bg2, line border, text colour, 12sp/700, padding 3x10. */
+@Composable
+internal fun PlainPill(text: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(WebBg2)
+            .border(1.dp, WebLine, RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 3.dp)
+    ) {
+        Text(
+            text = text,
+            color = WebText,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+/** Website initials(): first letters of up to two words, uppercase. */
+internal fun initialsOf(name: String): String =
+    name.replace(Regex("[^A-Za-z0-9 ]"), "")
+        .split(" ")
+        .filter { it.isNotEmpty() }
+        .map { it.first() }
+        .joinToString("")
+        .take(2)
+        .uppercase(Locale.US)
+        .ifEmpty { "?" }
+
+/**
+ * Roster face: square, radius 8, 2dp cost-colour border, initials behind
+ * the art, gold carry badge (⚔) top-right. No name label (website roster).
+ */
+@Composable
+internal fun ChampionFace(
+    name: String,
+    cost: Int,
+    environment: TftEnvironment?,
+    modifier: Modifier = Modifier,
+    size: Dp = 34.dp,
+    carry: Boolean = false,
+    onClick: (() -> Unit)? = null
+) {
+    val rev = TftAssetIconResolver.catalogRevision
+    val skinsOn = TftAssetIconResolver.showChampionSkins
+    val urls = remember(name, environment, rev, skinsOn) {
+        TftAssetIconResolver.resolveChampionIconFallbackUrls(name, environment)
+    }
+    var attempt by remember(urls) { mutableIntStateOf(0) }
+    val url = urls.getOrNull(attempt)
+    Box(modifier = modifier.size(size)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(8.dp))
+                .background(WebBg2)
+                .border(2.dp, webCostColor(cost), RoundedCornerShape(8.dp))
+                .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = initialsOf(name),
+                color = WebMuted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+            if (!url.isNullOrBlank()) {
+                AsyncImage(
+                    model = url,
+                    contentDescription = name,
+                    contentScale = ContentScale.Crop,
+                    onError = { if (attempt + 1 < urls.size) attempt += 1 },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        if (carry) {
+            Box(
+                modifier = Modifier
+                    .size(13.dp)
+                    .offset(x = 1.dp, y = (-1).dp)
+                    .align(Alignment.TopEnd)
+                    .clip(CircleShape)
+                    .background(WebGold),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "\u2694",
+                    color = WebOnGold,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/** .row .thumb: 46dp, radius 10, 1dp line border (augments: 2dp tier frame). */
+@Composable
+internal fun CatalogThumb(
+    name: String,
+    urls: List<String>,
+    modifier: Modifier = Modifier,
+    size: Dp = 46.dp,
+    borderColor: Color = WebLine,
+    borderWidth: Dp = 1.dp
+) {
+    var attempt by remember(urls) { mutableIntStateOf(0) }
+    val url = urls.getOrNull(attempt)
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(10.dp))
+            .background(WebBg2)
+            .border(borderWidth, borderColor, RoundedCornerShape(10.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = initialsOf(name),
+            color = WebMuted,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1
+        )
+        if (!url.isNullOrBlank()) {
+            AsyncImage(
+                model = url,
+                contentDescription = name,
+                contentScale = ContentScale.Crop,
+                onError = { if (attempt + 1 < urls.size) attempt += 1 },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+/** Augment tier frame colours (style.css .thumb.aug-*). */
+internal fun webAugmentFrameColor(tier: AugmentTier): Color = when (tier) {
+    AugmentTier.SILVER -> Color(0xFFB9C2D4)
+    AugmentTier.GOLD -> WebGold
+    AugmentTier.PRISMATIC -> Color(0xFFC7D2FE)
+}
+
+/** Web number rendering: String(value) — 3.92, 61.6, 0.46, never 61.60. */
+internal fun fmtStat(value: Double): String {
+    val rounded = String.format(Locale.US, "%.2f", value)
+    return rounded.trimEnd('0').trimEnd('.').ifEmpty { "0" }
+}
+
+/** en-GB grouped games count, e.g. 2,860,718. */
+internal fun fmtGames(games: Long): String =
+    NumberFormat.getIntegerInstance(Locale.UK).format(games)
+
+internal data class TrendLabel(val text: String, val color: Color)
+
+/**
+ * Website trendHtml(): ▼ better (teal) / ▲ worse (pink) / — steady /
+ * — forming (no trend yet, or no comp anywhere has a real trend).
+ */
+internal fun trendLabel(comp: MetaComp, trendDataForming: Boolean): TrendLabel {
+    val trend = comp.trend
+    return when {
+        !comp.hasRealStats -> TrendLabel("trend \u2014 stats forming", WebMuted)
+        trend == null || trendDataForming -> TrendLabel("trend \u2014 forming", WebMuted)
+        abs(trend) < 0.005 -> TrendLabel("trend \u2014 steady", WebMuted)
+        trend < 0 -> TrendLabel(
+            "\u25bc ${String.format(Locale.US, "%.2f", abs(trend))} better", WebTeal
+        )
+        else -> TrendLabel(
+            "\u25b2 ${String.format(Locale.US, "%.2f", trend)} worse", WebTrendWorse
+        )
+    }
+}
+
+/** Website normKey(): lowercase alphanumerics only (K'Sante -> ksante). */
+internal fun normNameKey(raw: String): String =
+    raw.lowercase(Locale.US).filter { it.isLetterOrDigit() }
+
+/**
+ * Champion tier derivation, exactly as the website: the highest tier of
+ * the comps (current env, core board) the champion appears in. Absent
+ * from the map = not in a listed comp (distinct from an X-tier comp).
+ */
+internal fun championTierMap(comps: List<MetaComp>): Map<String, TierRank> {
+    val out = HashMap<String, TierRank>()
+    comps.forEach { comp ->
+        if (comp.id.startsWith("custom_")) return@forEach
+        val units = comp.hexPlacements.map { it.unitName }.ifEmpty { comp.coreUnits }
+        units.forEach { unit ->
+            val key = normNameKey(unit)
+            if (key.isBlank()) return@forEach
+            val current = out[key]
+            if (current == null || comp.tier.sortOrder < current.sortOrder) {
+                out[key] = comp.tier
+            }
+        }
+    }
+    return out
+}
+
+/** Set number from a data-driven label like "Set 19: Prismatic Tour". */
+internal fun setNumberFromLabel(label: String): Int? =
+    Regex("""Set\s+(\d+)""").find(label)?.groupValues?.getOrNull(1)?.toIntOrNull()
+
+internal fun stripHtmlTags(text: String): String =
+    text.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+
+/** Website ITEM_CATS, in order. Zero-count categories are hidden in UI. */
+internal val WEB_ITEM_CATEGORIES: List<Pair<String, String>> = listOf(
+    "all" to "All",
+    "component" to "Components",
+    "completed" to "Completed Items",
+    "spatula" to "Spatula & Frying Pan Items",
+    "radiant" to "Radiant Items",
+    "artifact" to "Artifacts",
+    "support" to "Support Items"
+)
+
+private val WEB_SUPPORT_ITEM_NAMES = setOf(
+    "Locket of the Iron Solari", "Zeke's Herald", "Banshee's Claw",
+    "Aegis of the Legion", "Obsidian Cleaver", "Randuin's Omen",
+    "Chalice of Power", "Shroud of Stillness", "Zz'Rot Portal"
+)
+
+/** Website itemCategory19(): exactly one category per item. */
+internal fun webItemCategory(
+    item: ItemTierEntry,
+    buildsIntoCount: Int = item.buildsInto.size
+): String {
+    val name = item.name
+    val combine = item.components.filter { it.isNotBlank() }
+    val into = List(buildsIntoCount) { "" }
+    if (item.radiant || name.startsWith("Radiant ")) return "radiant"
+    if (item.artifact) return "artifact"
+    if (name == "Spatula" || name == "Frying Pan" || name.endsWith("Emblem") ||
+        combine.any { it.equals("Spatula", true) || it.equals("Frying Pan", true) }
+    ) {
+        return "spatula"
+    }
+    if (name in WEB_SUPPORT_ITEM_NAMES) return "support"
+    if (combine.isEmpty() && into.isNotEmpty()) return "component"
+    if (combine.isEmpty() && into.isEmpty()) return "artifact"
+    return "completed"
+}
 
 internal data class ChampionTraitOption(
     val name: String,
@@ -114,9 +616,11 @@ internal fun filterTestTagSlug(label: String): String =
         .trim('_')
         .ifEmpty { "filter" }
 
+/** Only costs with champions are offered (website hides empty options). */
 internal fun extractChampionCosts(champions: List<ChampionTierEntry>): List<Int> =
-    champions.map { it.cost }.filter { it > 0 }.distinct().sorted().ifEmpty { (1..5).toList() }
+    champions.map { it.cost }.filter { it > 0 }.distinct().sorted()
 
+/** All traits, A–Z by display name (website trait dropdown order). */
 internal fun extractChampionTraitOptions(champions: List<ChampionTierEntry>): List<ChampionTraitOption> {
     if (champions.isEmpty()) return emptyList()
     val countsByKey = linkedMapOf<String, Pair<String, MutableSet<String>>>()
@@ -137,12 +641,10 @@ internal fun extractChampionTraitOptions(champions: List<ChampionTierEntry>): Li
     }
     return countsByKey.values
         .map { (display, ids) -> ChampionTraitOption(name = display, championCount = ids.size) }
-        .sortedWith(
-            compareByDescending<ChampionTraitOption> { it.championCount }
-                .thenBy { it.name.lowercase(Locale.US) }
-        )
+        .sortedBy { it.name.lowercase(Locale.US) }
 }
 
+/** Website champions search: name + traits (incl. display names) only. */
 internal fun filterChampionTiers(
     champions: List<ChampionTierEntry>,
     searchQuery: String,
@@ -155,13 +657,10 @@ internal fun filterChampionTiers(
         .filter { champ ->
             val matchesSearch = query.isEmpty() ||
                 champ.name.contains(query, ignoreCase = true) ||
-                champ.role.contains(query, ignoreCase = true) ||
                 champ.traits.any {
                     it.contains(query, ignoreCase = true) ||
                         normalizeFilterLabel(it).contains(query, ignoreCase = true)
-                } ||
-                champ.bestItems.any { it.contains(query, ignoreCase = true) } ||
-                champ.synergyComps.any { it.contains(query, ignoreCase = true) }
+                }
             val matchesCost = selectedCosts.isEmpty() || champ.cost in selectedCosts
             val matchesTier = selectedTier == null || champ.tier == selectedTier
             val matchesTraits = selectedTraits.isEmpty() || selectedTraits.all { selectedTrait ->
@@ -170,15 +669,13 @@ internal fun filterChampionTiers(
             matchesSearch && matchesCost && matchesTier && matchesTraits
         }
         .sortedWith(
-            compareBy<ChampionTierEntry> { it.tier.sortOrder }
-                .thenBy { it.avgPlacement }
-                .thenBy { it.cost }
+            compareBy<ChampionTierEntry> { it.cost }
                 .thenBy { it.name.lowercase(Locale.US) }
         )
 }
 
 internal fun extractItemCategoryOptions(items: List<ItemTierEntry>): List<ItemCategoryOption> {
-    if (items.isEmpty()) return ItemCategory.entries.map { ItemCategoryOption(it, 0) }
+    if (items.isEmpty()) return emptyList()
     val counts = items.groupingBy { it.category }.eachCount()
     return ItemCategory.entries
         .mapNotNull { cat -> counts[cat]?.let { ItemCategoryOption(cat, it) } }
@@ -204,12 +701,10 @@ internal fun extractItemComponentOptions(items: List<ItemTierEntry>): List<ItemC
     }
     return countsByKey.values
         .map { (display, ids) -> ItemComponentOption(name = display, itemCount = ids.size) }
-        .sortedWith(
-            compareByDescending<ItemComponentOption> { it.itemCount }
-                .thenBy { it.name.lowercase(Locale.US) }
-        )
+        .sortedBy { it.name.lowercase(Locale.US) }
 }
 
+/** Website items search: name + bonus text; rows A–Z. */
 internal fun filterItemTiers(
     items: List<ItemTierEntry>,
     searchQuery: String,
@@ -222,13 +717,7 @@ internal fun filterItemTiers(
         .filter { item ->
             val matchesSearch = query.isEmpty() ||
                 item.name.contains(query, ignoreCase = true) ||
-                item.category.label.contains(query, ignoreCase = true) ||
-                item.statsSummary.contains(query, ignoreCase = true) ||
-                item.components.any {
-                    it.contains(query, ignoreCase = true) ||
-                        normalizeFilterLabel(it).contains(query, ignoreCase = true)
-                } ||
-                item.bestHolders.any { it.contains(query, ignoreCase = true) }
+                item.statsSummary.contains(query, ignoreCase = true)
             val matchesTier = selectedTier == null || item.tier == selectedTier
             val matchesCategory = selectedCategories.isEmpty() || item.category in selectedCategories
             val matchesComponents = selectedComponents.isEmpty() || selectedComponents.all { targetComp ->
@@ -236,15 +725,11 @@ internal fun filterItemTiers(
             }
             matchesSearch && matchesTier && matchesCategory && matchesComponents
         }
-        .sortedWith(
-            compareBy<ItemTierEntry> { it.tier.sortOrder }
-                .thenBy { it.avgPlacement }
-                .thenBy { it.name.lowercase(Locale.US) }
-        )
+        .sortedBy { it.name.lowercase(Locale.US) }
 }
 
 internal fun extractAugmentRarityOptions(augments: List<AugmentTierEntry>): List<AugmentRarityOption> {
-    if (augments.isEmpty()) return AugmentTier.entries.map { AugmentRarityOption(it, 0) }
+    if (augments.isEmpty()) return emptyList()
     val counts = augments.groupingBy { it.augmentTier }.eachCount()
     return AugmentTier.entries
         .mapNotNull { rank -> counts[rank]?.let { AugmentRarityOption(rank, it) } }
@@ -268,12 +753,10 @@ internal fun extractAugmentCategoryOptions(augments: List<AugmentTierEntry>): Li
     }
     return countsByKey.values
         .map { (display, ids) -> AugmentCategoryOption(name = display, augmentCount = ids.size) }
-        .sortedWith(
-            compareByDescending<AugmentCategoryOption> { it.augmentCount }
-                .thenBy { it.name.lowercase(Locale.US) }
-        )
+        .sortedBy { it.name.lowercase(Locale.US) }
 }
 
+/** Website augments search: name + bonus; default Prismatic -> Silver. */
 internal fun filterAugmentTiers(
     augments: List<AugmentTierEntry>,
     searchQuery: String,
@@ -282,14 +765,16 @@ internal fun filterAugmentTiers(
     selectedCategories: Set<String>
 ): List<AugmentTierEntry> {
     val query = searchQuery.trim()
+    fun tierRank(tier: AugmentTier): Int = when (tier) {
+        AugmentTier.PRISMATIC -> 0
+        AugmentTier.GOLD -> 1
+        AugmentTier.SILVER -> 2
+    }
     return augments
         .filter { aug ->
             val matchesSearch = query.isEmpty() ||
                 aug.name.contains(query, ignoreCase = true) ||
-                aug.description.contains(query, ignoreCase = true) ||
-                aug.category.contains(query, ignoreCase = true) ||
-                aug.augmentTier.label.contains(query, ignoreCase = true) ||
-                aug.synergyComps.any { it.contains(query, ignoreCase = true) }
+                aug.description.contains(query, ignoreCase = true)
             val matchesTier = selectedTier == null || aug.tier == selectedTier
             val matchesRarity = selectedAugmentTiers.isEmpty() || aug.augmentTier in selectedAugmentTiers
             val matchesCategories = selectedCategories.isEmpty() || selectedCategories.any { targetCat ->
@@ -298,831 +783,12 @@ internal fun filterAugmentTiers(
             matchesSearch && matchesTier && matchesRarity && matchesCategories
         }
         .sortedWith(
-            compareBy<AugmentTierEntry> { it.tier.sortOrder }
-                .thenBy { it.avgPlacement }
+            compareBy<AugmentTierEntry> { tierRank(it.augmentTier) }
                 .thenBy { it.name.lowercase(Locale.US) }
         )
 }
 
-@Composable
-private fun FilterPanelHeaderRow(
-    resultLabel: String,
-    resultTag: String,
-    activeFilterCount: Int,
-    hasActiveFilters: Boolean,
-    clearButtonTag: String,
-    onClearAllFilters: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.FilterList,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = resultLabel,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.testTag(resultTag)
-            )
-            if (activeFilterCount > 0) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
-                ) {
-                    Text(
-                        text = "$activeFilterCount active",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-        }
-        if (hasActiveFilters) {
-            TextButton(
-                onClick = onClearAllFilters,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag(clearButtonTag)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp)
-                )
-                Spacer(Modifier.width(4.dp))
-                Text("Clear")
-            }
-        }
-    }
-}
-
-@Composable
-private fun TierRankFilterRow(
-    selectedTier: TierRank?,
-    onSelectTier: (TierRank?) -> Unit,
-    tagPrefix: String
-) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        item {
-            FilterChip(
-                selected = selectedTier == null,
-                onClick = { onSelectTier(null) },
-                label = { Text("All Tiers") },
-                modifier = Modifier.testTag("${tagPrefix}_all")
-            )
-        }
-        items(TierRank.entries, key = { it.name }) { tier ->
-            FilterChip(
-                selected = selectedTier == tier,
-                onClick = { onSelectTier(tier) },
-                label = { Text("${tier.label}-Tier") },
-                modifier = Modifier.testTag("${tagPrefix}_${tier.label.lowercase(Locale.US)}")
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun ChampionFilterPanel(
-    environment: TftEnvironment,
-    totalChampions: Int,
-    filteredCount: Int,
-    availableCosts: List<Int>,
-    availableTraits: List<ChampionTraitOption>,
-    selectedCosts: Set<Int>,
-    onToggleCost: (Int) -> Unit,
-    onClearCosts: () -> Unit,
-    selectedTraits: Set<String>,
-    onToggleTrait: (String) -> Unit,
-    onClearTraits: () -> Unit,
-    showAllTraits: Boolean,
-    onToggleShowAllTraits: () -> Unit,
-    hasActiveFilters: Boolean,
-    onClearAllFilters: () -> Unit
-) {
-    val activeFilterCount = selectedCosts.size + selectedTraits.size
-    val orderedTraits = remember(availableTraits, selectedTraits) {
-        if (selectedTraits.isEmpty()) {
-            availableTraits
-        } else {
-            availableTraits.sortedByDescending { option ->
-                selectedTraits.any { it.equals(option.name, ignoreCase = true) }
-            }
-        }
-    }
-
-    HextechPanelCard(
-        accentBorder = hasActiveFilters,
-        modifier = Modifier.testTag("champion_filter_panel")
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterPanelHeaderRow(
-                resultLabel = "$filteredCount of $totalChampions champions",
-                resultTag = "champion_filter_result_count",
-                activeFilterCount = activeFilterCount,
-                hasActiveFilters = hasActiveFilters,
-                clearButtonTag = "champion_clear_filters_button",
-                onClearAllFilters = onClearAllFilters
-            )
-
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                item {
-                    FilterChip(
-                        selected = selectedCosts.isEmpty(),
-                        onClick = onClearCosts,
-                        label = { Text("All Costs") },
-                        modifier = Modifier.testTag("champ_filter_cost_all")
-                    )
-                }
-                items(availableCosts, key = { it }) { cost ->
-                    val isSelected = cost in selectedCosts
-                    val costTint = championCostColor(cost)
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onToggleCost(cost) },
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(costTint)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = "${cost}g",
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = costTint.copy(alpha = 0.2f),
-                            selectedLabelColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = isSelected,
-                            borderColor = MaterialTheme.colorScheme.outline,
-                            selectedBorderColor = costTint
-                        ),
-                        modifier = Modifier.testTag("champ_filter_cost_$cost")
-                    )
-                }
-            }
-
-            if (orderedTraits.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (selectedTraits.isEmpty()) {
-                            "Traits (${orderedTraits.size})"
-                        } else {
-                            "Traits (${selectedTraits.size} selected)"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    TextButton(
-                        onClick = onToggleShowAllTraits,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("champ_filter_traits_expand_toggle")
-                    ) {
-                        Text(if (showAllTraits) "Compact" else "All Traits")
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            imageVector = if (showAllTraits) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = if (showAllTraits) "Collapse trait grid" else "Expand all traits",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-
-                if (showAllTraits) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("champ_filter_traits_grid")
-                    ) {
-                        FilterChip(
-                            selected = selectedTraits.isEmpty(),
-                            onClick = onClearTraits,
-                            label = { Text("All Traits") },
-                            modifier = Modifier.testTag("champ_filter_trait_all")
-                        )
-                        orderedTraits.forEach { option ->
-                            val isSelected = selectedTraits.any { it.equals(option.name, ignoreCase = true) }
-                            ChampionTraitFilterChip(
-                                option = option,
-                                selected = isSelected,
-                                environment = environment,
-                                onClick = { onToggleTrait(option.name) }
-                            )
-                        }
-                    }
-                } else {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("champ_filter_traits_row")
-                    ) {
-                        item {
-                            FilterChip(
-                                selected = selectedTraits.isEmpty(),
-                                onClick = onClearTraits,
-                                label = { Text("All Traits") },
-                                modifier = Modifier.testTag("champ_filter_trait_all")
-                            )
-                        }
-                        items(orderedTraits, key = { it.name }) { option ->
-                            val isSelected = selectedTraits.any { it.equals(option.name, ignoreCase = true) }
-                            ChampionTraitFilterChip(
-                                option = option,
-                                selected = isSelected,
-                                environment = environment,
-                                onClick = { onToggleTrait(option.name) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChampionTraitFilterChip(
-    option: ChampionTraitOption,
-    selected: Boolean,
-    environment: TftEnvironment,
-    onClick: () -> Unit
-) {
-    val traitTint = remember(option.name) { traitAccentColor(option.name) }
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        leadingIcon = {
-            TftTraitIcon(
-                traitName = option.name,
-                environment = environment,
-                size = 16.dp
-            )
-        },
-        label = {
-            Text(
-                text = "${option.name} (${option.championCount})",
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-            )
-        },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = traitTint.copy(alpha = 0.22f),
-            selectedLabelColor = MaterialTheme.colorScheme.onSurface
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = selected,
-            borderColor = traitTint.copy(alpha = 0.35f),
-            selectedBorderColor = traitTint
-        ),
-        modifier = Modifier.testTag("champ_filter_trait_${filterTestTagSlug(option.name)}")
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun ItemFilterPanel(
-    environment: TftEnvironment,
-    totalItems: Int,
-    filteredCount: Int,
-    availableCategories: List<ItemCategoryOption>,
-    availableComponents: List<ItemComponentOption>,
-    selectedTier: TierRank?,
-    onSelectTier: (TierRank?) -> Unit,
-    selectedCategories: Set<ItemCategory>,
-    onToggleCategory: (ItemCategory) -> Unit,
-    onClearCategories: () -> Unit,
-    selectedComponents: Set<String>,
-    onToggleComponent: (String) -> Unit,
-    onClearComponents: () -> Unit,
-    showAllComponents: Boolean,
-    onToggleShowAllComponents: () -> Unit,
-    hasActiveFilters: Boolean,
-    onClearAllFilters: () -> Unit,
-    recipeComponent: String? = null,
-    recipeResults: List<RecipeResult> = emptyList(),
-    onRecipeItemClick: (String) -> Unit = {}
-) {
-    val activeFilterCount =
-        (if (selectedTier != null) 1 else 0) + selectedCategories.size + selectedComponents.size
-    val orderedComponents = remember(availableComponents, selectedComponents) {
-        if (selectedComponents.isEmpty()) {
-            availableComponents
-        } else {
-            availableComponents.sortedByDescending { option ->
-                selectedComponents.any { it.equals(option.name, ignoreCase = true) }
-            }
-        }
-    }
-
-    HextechPanelCard(
-        accentBorder = hasActiveFilters,
-        modifier = Modifier.testTag("item_filter_panel")
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterPanelHeaderRow(
-                resultLabel = "$filteredCount of $totalItems items",
-                resultTag = "item_filter_result_count",
-                activeFilterCount = activeFilterCount,
-                hasActiveFilters = hasActiveFilters,
-                clearButtonTag = "item_clear_filters_button",
-                onClearAllFilters = onClearAllFilters
-            )
-
-            TierRankFilterRow(
-                selectedTier = selectedTier,
-                onSelectTier = onSelectTier,
-                tagPrefix = "item_filter_tier"
-            )
-
-            // Item Category filter strip (multi-select with semantic category dots)
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                item {
-                    FilterChip(
-                        selected = selectedCategories.isEmpty(),
-                        onClick = onClearCategories,
-                        label = { Text("All Types") },
-                        modifier = Modifier.testTag("item_filter_category_all")
-                    )
-                }
-                items(availableCategories, key = { it.category.name }) { option ->
-                    val isSelected = option.category in selectedCategories
-                    val catTint = itemCategoryColor(option.category)
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onToggleCategory(option.category) },
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(catTint)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = if (option.itemCount > 0) {
-                                    "${option.category.label} (${option.itemCount})"
-                                } else {
-                                    option.category.label
-                                },
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = catTint.copy(alpha = 0.2f),
-                            selectedLabelColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = isSelected,
-                            borderColor = MaterialTheme.colorScheme.outline,
-                            selectedBorderColor = catTint
-                        ),
-                        modifier = Modifier.testTag("item_filter_category_${option.category.name.lowercase(Locale.US)}")
-                    )
-                }
-            }
-
-            // Item Recipe Component filter strip + expandable full component grid
-            if (orderedComponents.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (selectedComponents.isEmpty()) {
-                            "Recipe quick-view — tap a component to see what it builds into"
-                        } else {
-                            "Recipe quick-view (${selectedComponents.size} selected)"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    TextButton(
-                        onClick = onToggleShowAllComponents,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("item_filter_components_expand_toggle")
-                    ) {
-                        Text(if (showAllComponents) "Compact" else "All Parts")
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            imageVector = if (showAllComponents) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = if (showAllComponents) "Collapse components grid" else "Expand all components",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-
-                if (showAllComponents) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("item_filter_components_grid")
-                    ) {
-                        FilterChip(
-                            selected = selectedComponents.isEmpty(),
-                            onClick = onClearComponents,
-                            label = { Text("All Parts") },
-                            modifier = Modifier.testTag("item_filter_component_all")
-                        )
-                        orderedComponents.forEach { option ->
-                            val isSelected = selectedComponents.any { it.equals(option.name, ignoreCase = true) }
-                            ItemComponentFilterChip(
-                                option = option,
-                                selected = isSelected,
-                                environment = environment,
-                                onClick = { onToggleComponent(option.name) }
-                            )
-                        }
-                    }
-                } else {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("item_filter_components_row")
-                    ) {
-                        item {
-                            FilterChip(
-                                selected = selectedComponents.isEmpty(),
-                                onClick = onClearComponents,
-                                label = { Text("All Parts") },
-                                modifier = Modifier.testTag("item_filter_component_all")
-                            )
-                        }
-                        items(orderedComponents, key = { it.name }) { option ->
-                            val isSelected = selectedComponents.any { it.equals(option.name, ignoreCase = true) }
-                            ItemComponentFilterChip(
-                                option = option,
-                                selected = isSelected,
-                                environment = environment,
-                                onClick = { onToggleComponent(option.name) }
-                            )
-                        }
-                    }
-                }
-            }
-            if (recipeComponent != null && recipeResults.isNotEmpty()) {
-                Text(
-                    text = "$recipeComponent builds into:",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.testTag("item_recipe_quick_view")
-                )
-                recipeResults.forEach { result ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onRecipeItemClick(result.itemId) }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                            .testTag("item_recipe_result_${filterTestTagSlug(result.itemName)}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(result.itemName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "$recipeComponent + ${result.partner}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Text("›")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ItemComponentFilterChip(
-    option: ItemComponentOption,
-    selected: Boolean,
-    environment: TftEnvironment,
-    onClick: () -> Unit
-) {
-    val accent = MaterialTheme.colorScheme.primary
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        leadingIcon = {
-            TftItemIcon(
-                itemName = option.name,
-                size = 16.dp,
-                environment = environment
-            )
-        },
-        label = {
-            Text(
-                text = "${option.name} (${option.itemCount})",
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-            )
-        },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = accent.copy(alpha = 0.22f),
-            selectedLabelColor = MaterialTheme.colorScheme.onSurface
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = selected,
-            borderColor = accent.copy(alpha = 0.35f),
-            selectedBorderColor = accent
-        ),
-        modifier = Modifier.testTag("item_filter_component_${filterTestTagSlug(option.name)}")
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun AugmentFilterPanel(
-    totalAugments: Int,
-    filteredCount: Int,
-    availableRarities: List<AugmentRarityOption>,
-    availableCategories: List<AugmentCategoryOption>,
-    selectedTier: TierRank?,
-    onSelectTier: (TierRank?) -> Unit,
-    selectedRarities: Set<AugmentTier>,
-    onToggleRarity: (AugmentTier) -> Unit,
-    onClearRarities: () -> Unit,
-    selectedCategories: Set<String>,
-    onToggleCategory: (String) -> Unit,
-    onClearCategories: () -> Unit,
-    showAllCategories: Boolean,
-    onToggleShowAllCategories: () -> Unit,
-    hasActiveFilters: Boolean,
-    onClearAllFilters: () -> Unit
-) {
-    val activeFilterCount =
-        (if (selectedTier != null) 1 else 0) + selectedRarities.size + selectedCategories.size
-    val orderedCategories = remember(availableCategories, selectedCategories) {
-        if (selectedCategories.isEmpty()) {
-            availableCategories
-        } else {
-            availableCategories.sortedByDescending { option ->
-                selectedCategories.any { it.equals(option.name, ignoreCase = true) }
-            }
-        }
-    }
-
-    HextechPanelCard(
-        accentBorder = hasActiveFilters,
-        modifier = Modifier.testTag("augment_filter_panel")
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterPanelHeaderRow(
-                resultLabel = "$filteredCount of $totalAugments augments",
-                resultTag = "augment_filter_result_count",
-                activeFilterCount = activeFilterCount,
-                hasActiveFilters = hasActiveFilters,
-                clearButtonTag = "augment_clear_filters_button",
-                onClearAllFilters = onClearAllFilters
-            )
-
-            TierRankFilterRow(
-                selectedTier = selectedTier,
-                onSelectTier = onSelectTier,
-                tagPrefix = "augment_filter_tier"
-            )
-
-            // Augment Rarity filter strip (Silver / Gold / Prismatic multi-select)
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                item {
-                    FilterChip(
-                        selected = selectedRarities.isEmpty(),
-                        onClick = onClearRarities,
-                        label = { Text("All Rarities") },
-                        modifier = Modifier.testTag("augment_filter_rarity_all")
-                    )
-                }
-                items(availableRarities, key = { it.augmentTier.name }) { option ->
-                    val isSelected = option.augmentTier in selectedRarities
-                    val rarityTint = augmentTierColor(option.augmentTier)
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onToggleRarity(option.augmentTier) },
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(rarityTint)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = if (option.augmentCount > 0) {
-                                    "${option.augmentTier.label} (${option.augmentCount})"
-                                } else {
-                                    option.augmentTier.label
-                                },
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = rarityTint.copy(alpha = 0.22f),
-                            selectedLabelColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = isSelected,
-                            borderColor = MaterialTheme.colorScheme.outline,
-                            selectedBorderColor = rarityTint
-                        ),
-                        modifier = Modifier.testTag("augment_filter_rarity_${option.augmentTier.name.lowercase(Locale.US)}")
-                    )
-                }
-            }
-
-            // Augment Category filter strip + expandable full grid
-            if (orderedCategories.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (selectedCategories.isEmpty()) {
-                            "Categories (${orderedCategories.size})"
-                        } else {
-                            "Categories (${selectedCategories.size} selected)"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    TextButton(
-                        onClick = onToggleShowAllCategories,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("augment_filter_categories_expand_toggle")
-                    ) {
-                        Text(if (showAllCategories) "Compact" else "All Types")
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            imageVector = if (showAllCategories) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = if (showAllCategories) "Collapse categories grid" else "Expand all categories",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-
-                if (showAllCategories) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("augment_filter_categories_grid")
-                    ) {
-                        FilterChip(
-                            selected = selectedCategories.isEmpty(),
-                            onClick = onClearCategories,
-                            label = { Text("All Types") },
-                            modifier = Modifier.testTag("augment_filter_category_all")
-                        )
-                        orderedCategories.forEach { option ->
-                            val isSelected = selectedCategories.any { it.equals(option.name, ignoreCase = true) }
-                            AugmentCategoryFilterChip(
-                                option = option,
-                                selected = isSelected,
-                                onClick = { onToggleCategory(option.name) }
-                            )
-                        }
-                    }
-                } else {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("augment_filter_categories_row")
-                    ) {
-                        item {
-                            FilterChip(
-                                selected = selectedCategories.isEmpty(),
-                                onClick = onClearCategories,
-                                label = { Text("All Types") },
-                                modifier = Modifier.testTag("augment_filter_category_all")
-                            )
-                        }
-                        items(orderedCategories, key = { it.name }) { option ->
-                            val isSelected = selectedCategories.any { it.equals(option.name, ignoreCase = true) }
-                            AugmentCategoryFilterChip(
-                                option = option,
-                                selected = isSelected,
-                                onClick = { onToggleCategory(option.name) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AugmentCategoryFilterChip(
-    option: AugmentCategoryOption,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val secondaryAccent = MaterialTheme.colorScheme.secondary
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = {
-            Text(
-                text = "${option.name} (${option.augmentCount})",
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-            )
-        },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = secondaryAccent.copy(alpha = 0.22f),
-            selectedLabelColor = MaterialTheme.colorScheme.onSurface
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = selected,
-            borderColor = secondaryAccent.copy(alpha = 0.35f),
-            selectedBorderColor = secondaryAccent
-        ),
-        modifier = Modifier.testTag("augment_filter_category_${filterTestTagSlug(option.name)}")
-    )
-}
-
+/** Website traits search: name/display/breakpoint summary; rows A–Z. */
 internal fun filterTraitTiers(
     traits: List<TraitTierEntry>,
     searchQuery: String,
@@ -1133,103 +799,10 @@ internal fun filterTraitTiers(
         .filter { trait ->
             val matchesSearch = query.isEmpty() ||
                 trait.name.contains(query, ignoreCase = true) ||
-                trait.description.contains(query, ignoreCase = true) ||
-                trait.champions.any { it.contains(query, ignoreCase = true) } ||
-                trait.synergyComps.any { it.contains(query, ignoreCase = true) }
+                normalizeFilterLabel(trait.name).contains(query, ignoreCase = true) ||
+                trait.breakpoints.joinToString(" / ").contains(query, ignoreCase = true)
             val matchesTier = selectedTier == null || trait.tier == selectedTier
             matchesSearch && matchesTier
         }
-        .sortedWith(
-            compareBy<TraitTierEntry> { it.tier.sortOrder }
-                .thenBy { it.avgPlacement }
-                .thenByDescending { it.champions.size }
-                .thenBy { it.name.lowercase(Locale.US) }
-        )
+        .sortedBy { normalizeFilterLabel(it.name).lowercase(Locale.US) }
 }
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun TraitFilterPanel(
-    totalTraits: Int,
-    filteredCount: Int,
-    selectedTier: TierRank?,
-    onSelectTier: (TierRank?) -> Unit,
-    hasActiveFilters: Boolean,
-    onClearAllFilters: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    HextechPanelCard(modifier = modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.FilterList,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "Showing $filteredCount of $totalTraits traits",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                if (hasActiveFilters) {
-                    TextButton(
-                        onClick = onClearAllFilters,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("trait_filter_clear_all")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Clear all trait filters",
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text("Clear")
-                    }
-                }
-            }
-
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("trait_filter_tier_row")
-            ) {
-                item {
-                    FilterChip(
-                        selected = selectedTier == null,
-                        onClick = { onSelectTier(null) },
-                        label = { Text("All Tiers") },
-                        modifier = Modifier.testTag("trait_filter_tier_all")
-                    )
-                }
-                items(listOf(TierRank.S, TierRank.A, TierRank.B, TierRank.C), key = { it.name }) { rank ->
-                    val isSelected = selectedTier == rank
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onSelectTier(if (isSelected) null else rank) },
-                        label = { Text("${rank.label}-Tier") },
-                        modifier = Modifier.testTag("trait_filter_tier_${rank.label.lowercase(Locale.US)}")
-                    )
-                }
-            }
-        }
-    }
-}
-

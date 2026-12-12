@@ -35,6 +35,17 @@ data class HexUnitPlacement(
     }
 }
 
+data class LevelProgressionStep(
+    val level: Int,
+    val levelLabel: String,
+    val stageTiming: String,
+    val board: List<String> = emptyList(),
+    val keep: List<String> = emptyList(),
+    val add: List<String> = emptyList(),
+    val remove: List<String> = emptyList(),
+    val actionTip: String = ""
+)
+
 data class LevelTransitionStage(
     val levelLabel: String,
     val stageTiming: String,
@@ -65,7 +76,10 @@ data class MetaComp(
     val setName: String = environment.setName,
     val sourceUrl: String = "https://www.metatft.com/comps",
     val teamPlannerCode: String = "",
-    val levelGuideStages: List<LevelTransitionStage> = emptyList()
+    val levelGuideStages: List<LevelTransitionStage> = emptyList(),
+    val earlyUnits: List<String> = emptyList(),
+    val earlyItemHolder: String = "",
+    val levelUpUnits: List<String> = emptyList()
 )
 
 data class ChampionTierEntry(

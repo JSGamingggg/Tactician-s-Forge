@@ -60,6 +60,7 @@ import com.example.R
 import com.example.data.model.ChampionTierEntry
 import com.example.data.model.DeltaType
 import com.example.data.model.HexUnitPlacement
+import com.example.data.model.LevelProgressionStep
 import com.example.data.model.LevelTransitionStage
 import com.example.data.model.MetaComp
 import com.example.data.model.TftEnvironment
@@ -969,6 +970,281 @@ fun resolveCompLevelGuideStages(
 }
 
 /**
+ * Per-level levelling progression (12 Dec 2026), mirroring the website:
+ * one step per level with explicit Keep / Add / Remove unit lists,
+ * derived deterministically from the comp's opener, final board,
+ * level-up units, costs and unlock levels. Temporary opener/bridge
+ * units are swapped out for final units at the roll/spike level;
+ * unlock units never appear before their level.
+ */
+fun resolveCompLevelProgression(
+    comp: MetaComp,
+    champions: List<ChampionTierEntry> = emptyList()
+): List<LevelProgressionStep> {
+    fun normKey(raw: String): String =
+        formatChampionDisplayName(raw).lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
+
+    val unlockEarliestLevel = mapOf(
+        "kobuko" to 4, "ashe" to 4, "samira" to 4, "seraphine" to 4,
+        "evelynn" to 4, "lulu" to 5, "tristana" to 5, "tibbers" to 5,
+        "alistar" to 7, "alune" to 7, "jinx" to 7, "kayle" to 7,
+        "vayne" to 7, "yasuo" to 7, "zac" to 7, "pyke" to 7,
+        "thresh" to 7, "taliyah" to 7, "akalikda" to 8,
+        "akalitruedamage" to 8, "aphelios" to 8, "gwen" to 8,
+        "janna" to 8, "leesin" to 8, "mordekaiser" to 8, "teemo" to 8,
+        "wukong" to 8, "vladimir" to 8, "rakan" to 8,
+        "baronnashor" to 9, "smeech" to 9, "sona" to 10
+    )
+    fun unlockLevel(unitName: String): Int = unlockEarliestLevel[normKey(unitName)] ?: 1
+
+    val final = comp.hexPlacements
+        .filter { it.unitName.isNotBlank() }
+        .distinctBy { normKey(it.unitName) }
+    if (final.isEmpty()) return emptyList()
+    val finalNames = final.map { it.unitName }
+    val finalKeys = finalNames.map(::normKey).toSet()
+
+    val style = comp.playstyle.lowercase(Locale.US)
+    val threeStars = final.filter { it.stars >= 3 }
+    val fiveCosts = final.filter { it.cost >= 5 }
+    var kind = "fast8"
+    var rollLevel = 8
+    val slow = Regex("""slow roll \(lvl (\d)\)""").find(style)
+    val rerollCost = Regex("""(\d)-cost reroll""").find(style)
+    when {
+        slow != null -> { kind = "reroll"; rollLevel = slow.groupValues[1].toInt() }
+        rerollCost != null -> { kind = "reroll"; rollLevel = rerollCost.groupValues[1].toInt() + 4 }
+        style.contains("fast 9") -> { kind = "fast9"; rollLevel = 9 }
+        threeStars.any { it.cost <= 2 } -> { kind = "reroll"; rollLevel = 6 }
+        threeStars.any { it.cost == 3 } -> { kind = "reroll"; rollLevel = 7 }
+        fiveCosts.size >= 3 -> { kind = "fast9"; rollLevel = 9 }
+        style == "standard" -> { kind = "standard"; rollLevel = 7 }
+    }
+
+    fun earliest(unit: HexUnitPlacement): Int {
+        var base = when {
+            unit.cost <= 2 -> 4
+            unit.cost == 3 -> 5
+            unit.cost == 4 -> if (kind == "fast8" || kind == "fast9") 8 else 7
+            unit.cost == 5 -> if (kind == "fast9") 9 else 8
+            else -> 9
+        }
+        if (kind == "reroll" && unit.cost >= 4) base = maxOf(base, rollLevel + 1)
+        return maxOf(base, unlockLevel(unit.unitName))
+    }
+    fun candidateOrder(level: Int): Comparator<HexUnitPlacement> =
+        compareBy<HexUnitPlacement> { if (earliest(it) == level) 0 else 1 }
+            .thenBy { if (it.stars >= 3) 0 else 1 }
+            .thenBy { if (normKey(it.unitName) == normKey(comp.carryName)) 0 else 1 }
+            .thenByDescending { it.items.size }
+            .thenBy { it.cost }
+            .thenBy { it.unitName }
+
+    var early = comp.earlyUnits
+        .filter { it.isNotBlank() && unlockLevel(it) <= 5 }
+        .distinctBy(::normKey)
+    if (early.isEmpty()) {
+        // Fall back to the first guide stage's units, then cheapest final units.
+        early = comp.levelGuideStages.firstOrNull()?.units
+            ?.filter { it.isNotBlank() && unlockLevel(it) <= 5 }
+            ?.distinctBy(::normKey)
+            .orEmpty()
+    }
+    if (early.isEmpty()) {
+        early = final.filter { unlockLevel(it.unitName) <= 5 }
+            .sortedBy { it.cost }.take(4).map { it.unitName }
+    }
+    val temps = early.filter { normKey(it) !in finalKeys }.toMutableList()
+    val holder = comp.earlyItemHolder
+    val ups = comp.levelUpUnits
+        .filter { it.isNotBlank() && normKey(it) !in finalKeys }
+        .distinctBy(::normKey)
+    val spike = when (kind) {
+        "reroll" -> rollLevel
+        "standard" -> 7
+        else -> 8
+    }
+
+    // Catalogue pool for temporary trait-bridge units.
+    val catalogPoolMap = LinkedHashMap<String, TftAssetIconResolver.CatalogChampionInfo>()
+    champions
+        .filter { it.environment == comp.environment && it.cost in 1..9 && it.traits.isNotEmpty() }
+        .forEach { champ ->
+            val key = normKey(champ.name)
+            if (key.isNotEmpty() && !champ.name.contains("(") && !catalogPoolMap.containsKey(key)) {
+                catalogPoolMap[key] = TftAssetIconResolver.CatalogChampionInfo(champ.name, champ.cost, champ.traits)
+            }
+        }
+    TftAssetIconResolver.getCatalogChampions(comp.environment).forEach { champ ->
+        val key = normKey(champ.name)
+        if (key.isNotEmpty() && !champ.name.contains("(") && !catalogPoolMap.containsKey(key)) {
+            catalogPoolMap[key] = champ
+        }
+    }
+    val compTraitKeys = comp.traits
+        .map { it.replace(Regex("""^\d+\s+"""), "").trim().lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "") }
+        .filter { it.isNotEmpty() }.toSet()
+    fun traitKeysOf(unitName: String): Set<String> =
+        (catalogPoolMap[normKey(unitName)]?.traits
+            ?: TftAssetIconResolver.getChampionTraits(unitName, comp.environment))
+            .map { it.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "") }
+            .filter { it.isNotEmpty() }.toSet()
+
+    fun bridgeFor(level: Int, board: List<String>, removed: Set<String>): String? {
+        val boardKeys = board.map(::normKey).toSet()
+        val earlyKeys = early.map(::normKey).toSet()
+        val removedKeys = removed.map(::normKey).toSet()
+        val boardTraitKeys = board.flatMap { traitKeysOf(it) }.toSet()
+        var best: TftAssetIconResolver.CatalogChampionInfo? = null
+        var bestScore = Int.MIN_VALUE
+        catalogPoolMap.values.forEach { champ ->
+            val key = normKey(champ.name)
+            if (key in finalKeys || key in boardKeys || key in removedKeys || key in earlyKeys) return@forEach
+            if (champ.cost > (if (level <= 5) 2 else 3) || unlockLevel(champ.name) > level) return@forEach
+            val tr = champ.traits
+                .map { it.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "") }
+                .filter { it.isNotEmpty() }.toSet()
+            val score = 4 * tr.intersect(compTraitKeys).size +
+                3 * tr.intersect(boardTraitKeys).size +
+                (if (champ.cost == 3 && level >= 6) 2 else 0)
+            val current = best
+            if (current == null || score > bestScore ||
+                (score == bestScore && (champ.cost > current.cost ||
+                    (champ.cost == current.cost && champ.name < current.name)))
+            ) {
+                best = champ
+                bestScore = score
+            }
+        }
+        return best?.name
+    }
+
+    val stageTips = comp.levelGuideStages.map { it.actionTip }
+    val timing = mapOf(
+        4 to "Stage 2-1", 5 to "Stage 2-5", 6 to "Stage 3-2", 7 to "Stage 3-5",
+        8 to "Stage 4-1 → 4-2", 9 to "Stage 5-1", 10 to "Late game"
+    )
+    val steps = mutableListOf<LevelProgressionStep>()
+    var board = mutableListOf<String>()
+    val removedTemps = mutableSetOf<String>()
+
+    for (level in 4..10) {
+        val prev = board.toList()
+        if (level == 4) {
+            board = early.filter { unlockLevel(it) <= 4 }.take(4).toMutableList()
+            final.filter { earliest(it) <= 4 && normKey(it.unitName) !in board.map(::normKey).toSet() }
+                .sortedWith(candidateOrder(4))
+                .forEach { if (board.size < 4) board.add(it.unitName) }
+            while (board.size < 4) {
+                val bridge = bridgeFor(4, board, removedTemps) ?: break
+                board.add(bridge)
+                temps.add(bridge)
+            }
+        } else {
+            val target = minOf(level, finalNames.size + ups.size, 10)
+            val boardKeysNow = { board.map(::normKey).toSet() }
+            var cand = final
+                .filter { normKey(it.unitName) !in boardKeysNow() && earliest(it) <= level }
+                .sortedWith(candidateOrder(level))
+                .map { it.unitName }
+            cand = cand.filter { unit ->
+                if (board.size < target) { board.add(unit); false } else true
+            }
+            if (finalKeys.all { it in boardKeysNow() }) {
+                ups.forEach { unit ->
+                    if (board.size < target && normKey(unit) !in boardKeysNow() && unlockLevel(unit) <= level) {
+                        board.add(unit)
+                    }
+                }
+            }
+            temps.forEach { unit ->
+                if (board.size < target && normKey(unit) !in boardKeysNow() &&
+                    unit !in removedTemps && unlockLevel(unit) <= level
+                ) {
+                    board.add(unit)
+                }
+            }
+            while (board.size < target) {
+                val bridge = bridgeFor(level, board, removedTemps) ?: break
+                board.add(bridge)
+                temps.add(bridge)
+            }
+            if (level >= spike) {
+                cand.forEach { unit ->
+                    val onBoardTemps = board.filter { it in temps }
+                        .sortedWith(
+                            compareBy<String> { if (it == holder) 1 else 0 }
+                                .thenByDescending { temps.indexOf(it) }
+                        )
+                    if (onBoardTemps.isNotEmpty()) {
+                        board.remove(onBoardTemps.first())
+                        removedTemps.add(onBoardTemps.first())
+                        board.add(unit)
+                    }
+                }
+                if (finalKeys.all { it in boardKeysNow() }) {
+                    ups.forEach { unit ->
+                        if (board.size < target && normKey(unit) !in boardKeysNow() && unlockLevel(unit) <= level) {
+                            board.add(unit)
+                        }
+                    }
+                }
+            }
+        }
+        val prevKeys = prev.map(::normKey).toSet()
+        val boardKeys = board.map(::normKey).toSet()
+        val keep = board.filter { normKey(it) in prevKeys }
+        val add = board.filter { normKey(it) !in prevKeys }
+        val remove = prev.filter { normKey(it) !in boardKeys }
+        val isFinal = finalKeys.all { it in boardKeys }
+        var tip = ""
+        if (level == 4) tip = stageTips.getOrNull(0).orEmpty()
+        else if (kind == "reroll" && level == rollLevel) tip = stageTips.getOrNull(1).orEmpty()
+        else if (kind != "reroll" && level == 6) tip = stageTips.getOrNull(1).orEmpty()
+        else if (kind != "reroll" && level == 8) tip = stageTips.getOrNull(2).orEmpty()
+        if (isFinal && (level >= 9 || ups.isEmpty() || ups.all { normKey(it) in boardKeys })) {
+            tip = stageTips.getOrNull(3)?.takeIf { it.isNotBlank() } ?: tip
+        }
+        if (tip.isBlank()) {
+            tip = when {
+                kind == "reroll" && level < rollLevel ->
+                    "Level to $level and keep collecting your reroll targets — do not roll yet, build towards 50 gold."
+                kind == "reroll" && level > rollLevel ->
+                    "Only level to $level once your three-stars are done (or one copy away) — add ${add.joinToString(", ").ifBlank { "the next unit" }} and keep the core fielded."
+                remove.isNotEmpty() ->
+                    "Swap out ${remove.joinToString(", ")} for ${add.joinToString(", ")} and move any items across."
+                add.isNotEmpty() ->
+                    "Level to $level and add ${add.joinToString(", ")} — keep everything else fielded."
+                else ->
+                    "Level to $level, keep the board as it is and bench pairs for the next swap."
+            }
+        }
+        val phase = when {
+            level <= 5 -> "Early"
+            kind == "reroll" && level == rollLevel -> "Reroll — stay and roll"
+            kind == "reroll" && level > rollLevel -> "After three-stars"
+            level == 8 && kind != "reroll" -> "Roll-down"
+            isFinal -> "Cap board"
+            else -> "Mid game"
+        }
+        steps.add(
+            LevelProgressionStep(
+                level = level,
+                levelLabel = "Level $level • $phase",
+                stageTiming = timing[level].orEmpty(),
+                board = board.toList(),
+                keep = keep,
+                add = add,
+                remove = remove,
+                actionTip = tip
+            )
+        )
+        if (isFinal && (ups.isEmpty() || ups.all { normKey(it) in boardKeys } || level >= 9)) break
+    }
+    return steps
+}
+
+/**
  * Displays a clear, actionable Leveling & Transition Guide (what to play at each level and
  * when to transition / roll), replacing the old hex board in both the App and Live Overlay.
  */
@@ -986,9 +1262,11 @@ fun CompLevelTransitionGuideSection(
     val outline = MaterialTheme.colorScheme.outline
     val hextech = LocalHextechColors.current
     val catalogRev = TftAssetIconResolver.catalogRevision
-    val stages = remember(
+    val steps = remember(
         comp.id,
         comp.levelGuideStages,
+        comp.earlyUnits,
+        comp.levelUpUnits,
         comp.playstyle,
         comp.coreUnits,
         comp.hexPlacements,
@@ -998,7 +1276,7 @@ fun CompLevelTransitionGuideSection(
         champions,
         catalogRev
     ) {
-        resolveCompLevelGuideStages(comp = comp, champions = champions)
+        resolveCompLevelProgression(comp = comp, champions = champions)
     }
     val champCostLookup = remember(champions, comp.environment) {
         champions
@@ -1033,7 +1311,7 @@ fun CompLevelTransitionGuideSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Level Guide & Transitions",
+                text = "Levelling guide — keep / add / remove each level",
                 style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
                 color = secondary,
                 fontWeight = FontWeight.Bold
@@ -1054,44 +1332,16 @@ fun CompLevelTransitionGuideSection(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)) {
-            stages.forEachIndexed { idx, stage ->
-                val isTransitionStep = idx == stages.lastIndex ||
-                    stage.levelLabel.contains("Transition", ignoreCase = true) ||
-                    stage.levelLabel.contains("Roll", ignoreCase = true)
+            steps.forEachIndexed { idx, step ->
                 val stepAccent = when {
                     idx == 0 -> secondary
-                    isTransitionStep -> primary
+                    idx == steps.lastIndex -> primary
                     else -> MaterialTheme.colorScheme.tertiary
                 }
-                val prevUnits = if (idx > 0) stages[idx - 1].units else emptyList()
-                val prevKeySet = prevUnits
-                    .map { formatChampionDisplayName(it).lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "") }
-                    .toSet()
-                val currKeySet = stage.units
-                    .map { formatChampionDisplayName(it).lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "") }
-                    .toSet()
-                val addedUnits = if (idx > 0) {
-                    stage.units.filter {
-                        formatChampionDisplayName(it).lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "") !in prevKeySet
-                    }
-                } else {
-                    emptyList()
-                }
-                val swappedOutUnits = if (idx > 0) {
-                    prevUnits.filter {
-                        formatChampionDisplayName(it).lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "") !in currKeySet
-                    }
-                } else {
-                    emptyList()
-                }
-
                 Surface(
                     shape = RoundedCornerShape(if (compact) 10.dp else 12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isTransitionStep) 0.68f else 0.48f),
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (isTransitionStep) stepAccent.copy(alpha = 0.72f) else outline.copy(alpha = 0.7f)
-                    ),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f),
+                    border = BorderStroke(1.dp, outline.copy(alpha = 0.7f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("level_guide_stage_${comp.id}_$idx")
@@ -1107,141 +1357,109 @@ fun CompLevelTransitionGuideSection(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            Text(
+                                text = step.levelLabel,
+                                style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = stepAccent.copy(alpha = 0.16f)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(if (compact) 18.dp else 20.dp)
-                                        .clip(CircleShape)
-                                        .background(stepAccent.copy(alpha = 0.24f))
-                                        .border(1.dp, stepAccent.copy(alpha = 0.85f), CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "${idx + 1}",
-                                        fontSize = if (compact) 10.sp else 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = stepAccent
-                                    )
-                                }
                                 Text(
-                                    text = stage.levelLabel,
-                                    style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = "${step.stageTiming} · Board ${step.board.size}/${step.level}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = stepAccent,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
-                            if (stage.stageTiming.isNotBlank()) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = stepAccent.copy(alpha = 0.16f)
-                                ) {
+                        }
+
+                        @Composable
+                        fun unitRow(label: String, units: List<String>, sign: String, accent: Color) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = if (compact) 10.sp else 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = accent,
+                                    modifier = Modifier
+                                        .width(if (compact) 46.dp else 52.dp)
+                                        .padding(top = if (compact) 8.dp else 10.dp)
+                                )
+                                if (units.isEmpty()) {
                                     Text(
-                                        text = stage.stageTiming,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = stepAccent,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        text = "—",
+                                        fontSize = if (compact) 11.sp else 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = if (compact) 8.dp else 10.dp)
                                     )
+                                } else {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp),
+                                        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        units.forEach { unitName ->
+                                            val normU = formatChampionDisplayName(unitName)
+                                                .lowercase(Locale.US)
+                                                .replace(Regex("[^a-z0-9]"), "")
+                                            val cost = champCostLookup[normU]
+                                                ?: resolveCompUnitCost(unitName, comp)
+                                            Surface(
+                                                shape = RoundedCornerShape(9.dp),
+                                                color = accent.copy(alpha = 0.10f),
+                                                border = BorderStroke(1.dp, accent.copy(alpha = 0.65f))
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)
+                                                ) {
+                                                    Text(
+                                                        text = sign,
+                                                        fontSize = if (compact) 11.sp else 12.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = accent
+                                                    )
+                                                    TftChampionTile(
+                                                        name = unitName,
+                                                        cost = cost,
+                                                        isCarry = unitName.equals(comp.carryName, ignoreCase = true),
+                                                        size = if (compact) 24.dp else 28.dp,
+                                                        labelFontSize = if (compact) 8.5.sp else 9.5.sp,
+                                                        environment = comp.environment,
+                                                        onClick = onChampionClick?.let { cb -> { cb(unitName, cost) } }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
 
-                        if (stage.actionTip.isNotBlank()) {
+                        unitRow("KEEP", step.keep, "✓", MaterialTheme.colorScheme.onSurfaceVariant)
+                        unitRow("ADD", step.add, "+", hextech.buff)
+                        unitRow("REMOVE", step.remove, "−", hextech.nerf)
+
+                        if (step.actionTip.isNotBlank()) {
                             Text(
-                                text = stage.actionTip,
+                                text = step.actionTip,
                                 style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = if (compact) 11.sp else 13.sp,
                                 lineHeight = if (compact) 15.sp else 18.sp
                             )
-                        }
-
-                        if (stage.units.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    val boardLabel = when (idx) {
-                                        0 -> "Opener — temporary units (${stage.units.size})"
-                                        stages.lastIndex -> "Final Board (${stage.units.size} units)"
-                                        else -> "Mid Board (${stage.units.size} units)"
-                                    }
-                                    Text(
-                                        text = boardLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = stepAccent,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-
-                                if (addedUnits.isNotEmpty() || swappedOutUnits.isNotEmpty()) {
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        if (addedUnits.isNotEmpty()) {
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = hextech.buff.copy(alpha = 0.16f),
-                                                border = BorderStroke(0.8.dp, hextech.buff.copy(alpha = 0.65f))
-                                            ) {
-                                                Text(
-                                                    text = "+ Add: ${addedUnits.joinToString(", ")}",
-                                                    fontSize = if (compact) 9.5.sp else 11.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = hextech.buff,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
-                                        if (swappedOutUnits.isNotEmpty()) {
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = primary.copy(alpha = 0.15f),
-                                                border = BorderStroke(0.8.dp, primary.copy(alpha = 0.65f))
-                                            ) {
-                                                Text(
-                                                    text = "Swap out: ${swappedOutUnits.joinToString(", ")}",
-                                                    fontSize = if (compact) 9.5.sp else 11.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = primary,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
-                                    verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp)
-                                ) {
-                                    stage.units.forEach { unitName ->
-                                        val normU = formatChampionDisplayName(unitName)
-                                            .lowercase(Locale.US)
-                                            .replace(Regex("[^a-z0-9]"), "")
-                                        val cost = champCostLookup[normU] ?: resolveCompUnitCost(unitName, comp)
-                                        val isCarry = unitName.equals(comp.carryName, ignoreCase = true)
-                                        TftChampionTile(
-                                            name = unitName,
-                                            cost = cost,
-                                            isCarry = isCarry,
-                                            size = if (compact) 28.dp else 34.dp,
-                                            labelFontSize = if (compact) 9.sp else 10.sp,
-                                            environment = comp.environment,
-                                            onClick = onChampionClick?.let { cb -> { cb(unitName, cost) } }
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }

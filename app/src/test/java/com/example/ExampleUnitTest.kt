@@ -1224,6 +1224,83 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun `levelling progression shows explicit keep add remove per level`() {
+        fun placement(name: String, cost: Int, stars: Int = 2, carry: Boolean = false) =
+            com.example.data.model.HexUnitPlacement(
+                unitName = name, row = 0, col = 0, cost = cost,
+                isCarry = carry, stars = stars
+            )
+        val asheLulu = MetaComp(
+            id = "ashe_lulu", environment = TftEnvironment.LIVE, title = "Ashe Lulu",
+            tier = TierRank.S, playstyle = "2-Cost Reroll", avgPlacement = 4.05,
+            top4Rate = 60.4, winRate = 11.3, pickRate = 1.86, trendDelta = "",
+            isTrending = false, patchTag = "19.1", carryName = "Ashe",
+            traits = listOf("3 Beach Pop", "2 Arcanist"),
+            coreUnits = listOf("Annie", "Ziggs", "Ashe", "Lulu", "Taric", "Syndra"),
+            hexPlacements = listOf(
+                placement("Annie", 2, stars = 3), placement("Ziggs", 1),
+                placement("Ashe", 2, stars = 3, carry = true),
+                placement("Lulu", 2, stars = 3), placement("Taric", 1),
+                placement("Syndra", 3)
+            ),
+            augmentPriorities = emptyList(), levelingGuide = "", notes = "",
+            earlyUnits = listOf("Ashe", "Ziggs", "Kobuko", "Renekton"),
+            earlyItemHolder = "Ziggs",
+            levelUpUnits = listOf("Yorick", "Zac", "Taliyah")
+        )
+        val steps = com.example.ui.components.resolveCompLevelProgression(asheLulu)
+        assertEquals(listOf(4, 5, 6, 7, 8, 9), steps.map { it.level })
+        // Lulu unlocks at level 5 and joins then, not before.
+        assertFalse(steps[0].board.contains("Lulu"))
+        assertEquals(listOf("Lulu"), steps[1].add)
+        assertEquals(listOf("Ashe", "Ziggs", "Kobuko", "Renekton"), steps[1].keep)
+        // Reroll level 6: swap the temporary opener units out.
+        assertEquals(setOf("Annie", "Taric", "Syndra"), steps[2].add.toSet())
+        assertEquals(setOf("Kobuko", "Renekton"), steps[2].remove.toSet())
+        assertEquals(setOf("Ashe", "Ziggs", "Lulu"), steps[2].keep.toSet())
+        // Level-up units cap the board one level at a time.
+        assertEquals(listOf("Yorick"), steps[3].add)
+        assertEquals(listOf("Zac"), steps[4].add)
+        assertEquals(listOf("Taliyah"), steps[5].add)
+        // Invariants for every step.
+        var prev = emptyList<String>()
+        steps.forEach { step ->
+            assertTrue("board fits level", step.board.size <= step.level)
+            assertEquals(step.board.toSet(), (step.keep + step.add).toSet())
+            assertTrue(step.keep.intersect(step.add.toSet()).isEmpty())
+            assertTrue(prev.containsAll(step.remove))
+            assertEquals(prev.filter { it in step.board }.toSet(), step.keep.toSet())
+            prev = step.board
+        }
+        assertTrue(
+            steps.last().board.containsAll(
+                listOf("Annie", "Ziggs", "Ashe", "Lulu", "Taric", "Syndra")
+            )
+        )
+
+        // Smeech (level 9) and Sona (level 10) never appear early.
+        val capComp = asheLulu.copy(
+            id = "cap", title = "Cap", playstyle = "Fast 9", carryName = "Sona",
+            hexPlacements = listOf(
+                placement("Galio", 3), placement("Swain", 3), placement("Garen", 4),
+                placement("Mel", 4), placement("Leona", 4), placement("Dr. Mundo", 5),
+                placement("Smeech", 7), placement("Rakan", 7),
+                placement("Sona", 7, carry = true), placement("K'Sante", 3)
+            ),
+            earlyUnits = listOf("Kobuko", "Ziggs", "Zoe", "Renekton"),
+            earlyItemHolder = "", levelUpUnits = emptyList()
+        )
+        val capSteps = com.example.ui.components.resolveCompLevelProgression(capComp)
+        capSteps.forEach { step ->
+            if (step.level < 9) assertFalse(step.board.contains("Smeech"))
+            if (step.level < 10) assertFalse(step.board.contains("Sona"))
+            assertTrue(step.board.size <= step.level)
+        }
+        assertEquals(10, capSteps.last().level)
+        assertTrue(capSteps.last().board.containsAll(listOf("Smeech", "Sona")))
+    }
+
+    @Test
     fun `hex board layout metrics guarantee clear item icon size and non-overlapping row spacing`() {
         // Invariants after the 12 Dec 2026 Ashe/Lulu overlap: a full 3-item
         // tray must fit inside its own hex pitch (hexWidth + gap) with a

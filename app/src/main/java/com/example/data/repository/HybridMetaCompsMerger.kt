@@ -291,6 +291,9 @@ object HybridMetaCompsMerger {
             hexPlacements = enrichedPlacements,
             augmentPriorities = combinedAugments,
             levelGuideStages = combinedStages,
+            earlyUnits = guide.earlyUnits.ifEmpty { data.earlyUnits },
+            earlyItemHolder = guide.earlyItemHolder.ifBlank { data.earlyItemHolder },
+            levelUpUnits = guide.levelUpUnits.ifEmpty { data.levelUpUnits },
             teamPlannerCode = guide.teamPlannerCode.ifBlank { data.teamPlannerCode },
             notes = mergedNotes
         )

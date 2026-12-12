@@ -1697,14 +1697,150 @@ function levelGuideFor(c) {
     { label: "Late game • Cap", timing: "Stage 5-1+", units: finalNames, tip: withNote(lateTip, 2) },
   ];
 }
+/* Per-level progression (12 Dec 2026): one step per level with explicit
+   Keep / Add / Remove unit rows, derived deterministically from the
+   comp's opener, final board, level-up units, costs and unlock levels.
+   Temporary opener/bridge units are swapped out for final units at the
+   roll/spike level; unlock units never appear before their level. */
+function levelProgressionFor(c) {
+  const hexByUnit = {};
+  (c.hex || []).forEach(h => { if (h && h.unit && !hexByUnit[h.unit]) hexByUnit[h.unit] = h; });
+  const final = Object.values(hexByUnit);
+  if (!final.length) return [];
+  const finalNames = final.map(h => h.unit);
+  const style = String(c.playstyle || "").toLowerCase();
+  const threeStars = final.filter(h => (h.stars || 2) >= 3);
+  const fiveCosts = final.filter(h => (h.cost || 0) >= 5);
+  let kind = "fast8", rollLevel = 8;
+  const slow = style.match(/slow roll \(lvl (\d)\)/);
+  const rerollCost = style.match(/(\d)-cost reroll/);
+  if (slow) { kind = "reroll"; rollLevel = Number(slow[1]); }
+  else if (rerollCost) { kind = "reroll"; rollLevel = Number(rerollCost[1]) + 4; }
+  else if (style.includes("fast 9")) { kind = "fast9"; rollLevel = 9; }
+  else if (threeStars.some(h => (h.cost || 9) <= 2)) { kind = "reroll"; rollLevel = 6; }
+  else if (threeStars.some(h => (h.cost || 9) === 3)) { kind = "reroll"; rollLevel = 7; }
+  else if (fiveCosts.length >= 3) { kind = "fast9"; rollLevel = 9; }
+  else if (style === "standard") { kind = "standard"; rollLevel = 7; }
+  const earliest = h => {
+    const cost = h.cost || 3;
+    let base = cost <= 2 ? 4 : cost === 3 ? 5
+      : cost === 4 ? (kind === "fast8" || kind === "fast9" ? 8 : 7)
+      : cost === 5 ? (kind === "fast9" ? 9 : 8) : 9;
+    if (kind === "reroll" && cost >= 4) base = Math.max(base, rollLevel + 1);
+    return Math.max(base, unlockLevel(h.unit));
+  };
+  const candOrder = level => (a, b) =>
+    ((earliest(a) === level ? 0 : 1) - (earliest(b) === level ? 0 : 1)) ||
+    (((a.stars || 2) >= 3 ? 0 : 1) - ((b.stars || 2) >= 3 ? 0 : 1)) ||
+    ((a.unit === c.carryName ? 0 : 1) - (b.unit === c.carryName ? 0 : 1)) ||
+    ((b.items || []).length - (a.items || []).length) ||
+    ((a.cost || 3) - (b.cost || 3)) || a.unit.localeCompare(b.unit);
+  let early = [...new Set((c.early || []).map(u => u && u.unit).filter(u => u && unlockLevel(u) <= 5))];
+  if (!early.length) early = final.filter(h => unlockLevel(h.unit) <= 5).sort((a, b) => (a.cost || 3) - (b.cost || 3)).slice(0, 4).map(h => h.unit);
+  const temps = early.filter(u => !finalNames.includes(u));
+  const holder = ((c.early || []).find(u => u && (u.items || []).length) || {}).unit || "";
+  const ups = [...new Set(c.levelUps || [])].filter(u => u && !finalNames.includes(u));
+  const spike = kind === "reroll" ? rollLevel : kind === "standard" ? 7 : 8;
+  const compTraits = new Set((c.traits || []).map(t => t.replace(/^\d+\s+/, "")));
+  const bridgeFor = (level, board, removed) => {
+    const costs = (D19 && D19.championCosts) || {};
+    const traits = (D19 && D19.championTraits) || {};
+    const boardTraits = new Set(board.flatMap(u => traits[u] || []));
+    let best = null;
+    Object.keys(costs).forEach(name => {
+      const cost = costs[name];
+      if (finalNames.includes(name) || board.includes(name) || removed.has(name) || early.includes(name)) return;
+      if (cost > (level <= 5 ? 2 : 3) || unlockLevel(name) > level) return;
+      const tr = traits[name] || [];
+      const score = 4 * tr.filter(t => compTraits.has(t)).length
+        + 3 * tr.filter(t => boardTraits.has(t)).length
+        + (cost === 3 && level >= 6 ? 2 : 0);
+      if (!best || score > best.score || (score === best.score && (cost > best.cost || (cost === best.cost && name < best.name))))
+        best = { name, score, cost };
+    });
+    return best ? best.name : null;
+  };
+  const stageTips = levelGuideFor(c).map(s => s.tip || "");
+  const timing = { 4: "Stage 2-1", 5: "Stage 2-5", 6: "Stage 3-2", 7: "Stage 3-5", 8: "Stage 4-1 → 4-2", 9: "Stage 5-1", 10: "Late game" };
+  const steps = [];
+  let board = [];
+  const removedTemps = new Set();
+  for (let level = 4; level <= 10; level++) {
+    const prev = [...board];
+    if (level === 4) {
+      board = early.filter(u => unlockLevel(u) <= 4).slice(0, 4);
+      final.filter(h => earliest(h) <= 4 && !board.includes(h.unit)).sort(candOrder(4))
+        .forEach(h => { if (board.length < 4) board.push(h.unit); });
+      while (board.length < 4) {
+        const b = bridgeFor(4, board, removedTemps);
+        if (!b) break;
+        board.push(b); temps.push(b);
+      }
+    } else {
+      const target = Math.min(level, finalNames.length + ups.length, 10);
+      let cand = final.filter(h => !board.includes(h.unit) && earliest(h) <= level).sort(candOrder(level)).map(h => h.unit);
+      cand = cand.filter(u => { if (board.length < target) { board.push(u); return false; } return true; });
+      if (finalNames.every(u => board.includes(u)))
+        ups.forEach(u => { if (board.length < target && !board.includes(u) && unlockLevel(u) <= level) board.push(u); });
+      temps.forEach(u => {
+        if (board.length < target && !board.includes(u) && !removedTemps.has(u) && unlockLevel(u) <= level) board.push(u);
+      });
+      while (board.length < target) {
+        const b = bridgeFor(level, board, removedTemps);
+        if (!b) break;
+        board.push(b); temps.push(b);
+      }
+      if (level >= spike) {
+        cand.forEach(u => {
+          const onBoardTemps = board.filter(x => temps.includes(x))
+            .sort((a, b) => ((a === holder ? 1 : 0) - (b === holder ? 1 : 0)) || (temps.indexOf(b) - temps.indexOf(a)));
+          if (!onBoardTemps.length) return;
+          board = board.filter(x => x !== onBoardTemps[0]);
+          removedTemps.add(onBoardTemps[0]);
+          board.push(u);
+        });
+        if (finalNames.every(u => board.includes(u)))
+          ups.forEach(u => { if (board.length < target && !board.includes(u) && unlockLevel(u) <= level) board.push(u); });
+      }
+    }
+    const keep = board.filter(u => prev.includes(u));
+    const add = board.filter(u => !prev.includes(u));
+    const remove = prev.filter(u => !board.includes(u));
+    const isFinal = finalNames.every(u => board.includes(u));
+    let tip = "";
+    if (level === 4) tip = stageTips[0] || "";
+    else if (kind === "reroll" && level === rollLevel) tip = stageTips[1] || "";
+    else if (kind !== "reroll" && level === 6) tip = stageTips[1] || "";
+    else if (kind !== "reroll" && level === 8) tip = stageTips[2] || "";
+    if (isFinal && (level >= 9 || !ups.length || ups.every(u => board.includes(u)))) tip = stageTips[3] || tip;
+    if (!tip) {
+      if (kind === "reroll" && level < rollLevel) tip = `Level to ${level} and keep collecting your reroll targets — do not roll yet, build towards 50 gold.`;
+      else if (kind === "reroll" && level > rollLevel) tip = `Only level to ${level} once your three-stars are done (or one copy away) — add ${add.join(", ") || "the next unit"} and keep the core fielded.`;
+      else if (remove.length) tip = `Swap out ${remove.join(", ")} for ${add.join(", ")} and move any items across.`;
+      else if (add.length) tip = `Level to ${level} and add ${add.join(", ")} — keep everything else fielded.`;
+      else tip = `Level to ${level}, keep the board as it is and bench pairs for the next swap.`;
+    }
+    const phase = level <= 5 ? "Early" : kind === "reroll" && level === rollLevel ? "Reroll — stay and roll"
+      : kind === "reroll" && level > rollLevel ? "After three-stars"
+      : level === 8 && kind !== "reroll" ? "Roll-down" : isFinal ? "Cap board" : "Mid game";
+    steps.push({ level, label: `Level ${level} • ${phase}`, timing: timing[level] || "", board: [...board], keep, add, remove, tip });
+    if (isFinal && (!ups.length || ups.every(u => board.includes(u)) || level >= 9)) break;
+  }
+  return steps;
+}
 function renderCompDetail(id) {
   const c = compById(id);
   if (!c) { renderComps(); return; }
   const favd = isFav("comps", c.id);
-  const stageHtml = levelGuideFor(c).map(s => `
+  const lvlUnit = (u, cls, sign) => `<span class="lvl-unit ${cls}">${faceHtml(champIcon19(u), u, COST[(D19.championCosts && D19.championCosts[u]) || 3] || "c1")}<span class="lvl-sign">${sign}</span><span class="lvl-name">${esc(u)}</span></span>`;
+  const lvlRow = (label, units, cls, sign) => `<div class="lvl-row"><span class="lvl-row-label ${cls}">${label}</span><span class="lvl-units">${units.length ? units.map(u => lvlUnit(u, cls, sign)).join("") : `<span class="muted small">—</span>`}</span></div>`;
+  const progression = levelProgressionFor(c);
+  const stageHtml = progression.map(s => `
     <div class="stage">
-      <div class="stage-head"><b>${esc(s.label)}</b><span class="muted small">${esc(s.timing || "")}</span></div>
-      <div class="roster">${(s.units || []).map(u => faceHtml(champIcon19(u), u, COST[(D19.championCosts && D19.championCosts[u]) || 3] || "c1")).join("")}</div>
+      <div class="stage-head"><b>${esc(s.label)}</b><span class="muted small">${esc(s.timing || "")} · Board ${s.board.length}/${s.level}</span></div>
+      ${lvlRow("Keep", s.keep, "keep", "✓")}
+      ${lvlRow("Add", s.add, "add", "+")}
+      ${lvlRow("Remove", s.remove, "remove", "−")}
       ${s.tip ? `<p class="kv" style="margin-top:6px">${esc(s.tip)}</p>` : ""}
     </div>`).join("");
   const carries = (c.hex || []).filter(h => h.carry);
@@ -1732,7 +1868,7 @@ function renderCompDetail(id) {
         ${collapsibleHtml("Units & items", (c.hex || []).length + " units", (c.hex || []).map(unitRowHtml).join(""))}
       </div>
       <div>
-        ${collapsibleHtml("Level guide & transitions", levelGuideFor(c).length + " stages", stageHtml || `<p class="muted">No level guide for this comp yet.</p>`)}
+        ${collapsibleHtml("Levelling guide — keep / add / remove each level", progression.length + " levels", stageHtml || `<p class="muted">No level guide for this comp yet.</p>`)}
         <h2>Opener — temporary units</h2>
         <p class="muted small" style="margin-bottom:6px">Early holders only — these are swapped out for the final board above, they are not part of the finished army.</p>
         <div class="roster">${(c.early || []).filter(u => unlockLevel(u.unit) <= 5).map(u => faceHtml(champIcon19(u.unit), u.unit, COST[(D19.championCosts && D19.championCosts[u.unit]) || 3] || "c1", u.items)).join("") || `<span class="muted">—</span>`}</div>

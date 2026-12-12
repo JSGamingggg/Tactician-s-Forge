@@ -528,6 +528,19 @@ object SharedCatalogSync {
         val coreUnits = stringList(obj.optJSONArray("coreUnits"))
             .ifEmpty { placements.map { it.unitName } }
         val augments = stringList(obj.optJSONArray("augments"))
+        val earlyUnits = ArrayList<String>()
+        var earlyItemHolder = ""
+        obj.optJSONArray("early")?.let { earlyArr ->
+            for (i in 0 until earlyArr.length()) {
+                val e = earlyArr.optJSONObject(i) ?: continue
+                val unit = e.optString("unit", "").trim()
+                if (unit.isBlank()) continue
+                earlyUnits.add(unit)
+                val items = e.optJSONArray("items")
+                if (earlyItemHolder.isBlank() && items != null && items.length() > 0) earlyItemHolder = unit
+            }
+        }
+        val levelUpUnits = stringList(obj.optJSONArray("levelUps"))
         val stages = ArrayList<LevelTransitionStage>()
         obj.optJSONArray("levelGuide")?.let { guideArr ->
             for (i in 0 until guideArr.length()) {
@@ -587,7 +600,10 @@ object SharedCatalogSync {
             notes = "",
             sourceUrl = sourceUrl,
             teamPlannerCode = obj.optString("teamPlannerCode", ""),
-            levelGuideStages = stages
+            levelGuideStages = stages,
+            earlyUnits = earlyUnits,
+            earlyItemHolder = earlyItemHolder,
+            levelUpUnits = levelUpUnits
         )
     }
 

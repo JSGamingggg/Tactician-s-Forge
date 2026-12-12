@@ -411,26 +411,41 @@ fun PatchTierDetailsDialog(
                         }
                     }
                 }
-            }
-        },
-        dismissButton = if (officialSourceUrl != null) {
-            {
-                androidx.compose.material3.TextButton(
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                android.content.Intent(
-                                    android.content.Intent.ACTION_VIEW,
-                                    android.net.Uri.parse(officialSourceUrl)
-                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
-                    }
-                ) {
-                    Text("Read on Riot's site")
+
+                if (patch.highlights.isEmpty() && patch.balanceChanges.isEmpty()) {
+                    Text(
+                        text = "No highlights or balance changes are listed in " +
+                            "the app data for this patch yet — this page " +
+                            "updates automatically when they are.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                // Content above is native; Riot's page is attribution only.
+                if (officialSourceUrl != null) {
+                    Text(
+                        text = "Source: Riot official patch notes ↗",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clickable {
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(officialSourceUrl)
+                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }
+                            .padding(vertical = 4.dp)
+                            .testTag("patch_riot_attribution_link")
+                    )
                 }
             }
-        } else null,
+        },
+        dismissButton = null,
         confirmButton = {
             Button(
                 onClick = onDismiss,

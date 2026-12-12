@@ -817,7 +817,6 @@ private fun MainWorkspace(
                                          onInstallReadyUpdate = mainViewModel::installReadyAppUpdate,
                                          onOpenInstallPermission = mainViewModel::openInstallPermissionSettings,
                                          onOpenPlayStoreUpdate = mainViewModel::openPlayStorePage,
-                                         onOpenGitHubReleaseUpdate = mainViewModel::openGitHubReleasePage,
                                          onOpenAppUpdateDialog = mainViewModel::openAppUpdateDialog,
                                          onUpdateAlertSettings = mainViewModel::updateAlertSettings,
                                          onSetThemeMode = {},
@@ -858,8 +857,7 @@ private fun MainWorkspace(
              onDismissLater = { mainViewModel.dismissAppUpdateDialog(suppressThisReleaseOnLaunch = true) },
              onDownloadAndInstall = mainViewModel::downloadAndInstallAppUpdate,
              onInstallReady = mainViewModel::installReadyAppUpdate,
-             onOpenPlayStore = mainViewModel::openPlayStorePage,
-             onOpenGitHubUpdate = mainViewModel::openGitHubReleasePage
+             onOpenPlayStore = mainViewModel::openPlayStorePage
          )
      }
  }

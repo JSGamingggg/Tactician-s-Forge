@@ -103,7 +103,6 @@ fun AboutScreen(
     onInstallReadyUpdate: () -> Unit = {},
     onOpenInstallPermission: () -> Unit = {},
     onOpenPlayStoreUpdate: () -> Unit,
-    onOpenGitHubReleaseUpdate: (GitHubReleaseInfo?) -> Unit,
     onOpenAppUpdateDialog: () -> Unit,
     onUpdateAlertSettings: (Boolean?, Boolean?, Boolean?, Boolean?) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
@@ -380,12 +379,11 @@ fun AboutScreen(
                     "Full reference" to "Searchable champions, items, augments and " +
                         "traits with detail sheets, filters and trait tiers — " +
                         "plus guides, calculators and augment odds.",
-                    "Patch notes" to "Current and upcoming patch cards linking to " +
-                        "the official notes, updated as new patches and sets " +
-                        "arrive.",
+                    "Patch notes" to "Current and upcoming patch notes shown " +
+                        "in the app, updated as new patches and sets arrive.",
                     "Favourites, on your device" to "Star comps, champions, items " +
-                        "and augments. Everything you save stays in your browser " +
-                        "or on your device — there are no accounts."
+                        "and augments. Everything you save stays on your " +
+                        "device — there are no accounts."
                 )
                 if (twoColumns) {
                     features.chunked(2).forEach { rowFeatures ->

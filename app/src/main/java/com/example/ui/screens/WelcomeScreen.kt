@@ -255,7 +255,7 @@ private fun WelcomeActionsColumn(
         }
 
         Text(
-            text = "No account needed. Favourites, preferences and your saved Riot ID are stored only on this device. Privacy: https://js-tft.co.uk/#/privacy",
+            text = "No account needed. Favourites, preferences and your saved Riot ID are stored only on this device. The full privacy policy is in About in this app.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center

@@ -20,8 +20,9 @@ data class RiotPatchNotesFetchResult(
  * (teamfight-tactics-patch-<major>-<minor>) and the PBE article
  * (teamfight-tactics-patch-<major>-<minor>-pbe). Classification is by
  * the URL slug, so a -pbe article can never appear under LIVE.
- * Only a short summary and a link to Riot's page are kept; the full
- * notes text is Riot's writing and is not reproduced.
+ * Only a short summary is kept in-app (plus the source URL, shown only
+ * as a small attribution); the full notes text is Riot's writing and is
+ * not reproduced.
  */
 class RiotTftPatchNotesFetcher(
     private val client: OkHttpClient = RiotApiClientFactory.publicOkHttp
@@ -103,12 +104,11 @@ class RiotTftPatchNotesFetcher(
                 // label itself is gated in MetaRepository), so the app
                 // matches the website and can notify on publication.
                 "Official patch $bare notes are published — the patch goes live " +
-                    (goLiveDate(candidate.version) ?: "soon") +
-                    ". Read the full notes on Riot's site."
+                    (goLiveDate(candidate.version) ?: "soon") + "."
             } else if (published) {
-                "Official patch $bare notes are published — read the full notes on Riot's site."
+                "Official patch $bare notes are published."
             } else {
-                "Official patch $bare notes aren't published yet — they will appear on Riot's site when they land."
+                "Official patch $bare notes aren't published yet — they will appear here when they land."
             },
             highlights = emptyList(),
             balanceChanges = emptyList(),

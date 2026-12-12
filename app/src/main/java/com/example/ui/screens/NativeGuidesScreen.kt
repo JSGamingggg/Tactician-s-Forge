@@ -354,7 +354,7 @@ private fun PlayerGuide() {
                 prefs.edit().putString("my_riot_id", myId).apply()
             }
         }
-        WebMutedText("Saved on this device only — there are no user accounts, so it does not follow you to another device or browser.",
+        WebMutedText("Saved on this device only — there are no user accounts, so it does not follow you to another device.",
             Modifier.padding(top = 8.dp))
     }
 }

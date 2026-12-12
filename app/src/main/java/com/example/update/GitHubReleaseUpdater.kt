@@ -1182,54 +1182,15 @@ object AppUpdateCoordinator {
         preferWebFallback: Boolean = false
     ): Intent {
         val packageName = context.packageName
+        // Play listing only — never a release web page.
         val uriString = if (!preferWebFallback) {
             "market://details?id=$packageName"
         } else {
-            release?.htmlUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
-                ?: "https://play.google.com/store/apps/details?id=$packageName"
+            "https://play.google.com/store/apps/details?id=$packageName"
         }
         return Intent(Intent.ACTION_VIEW, Uri.parse(uriString)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-    }
-
-    /**
-     * Builds a browser [Intent.ACTION_VIEW] pointing to the official HTTPS GitHub Releases web page
-     * so users can also update directly from GitHub without using `REQUEST_INSTALL_PACKAGES`
-     * or in-app `.apk` sideloading.
-     */
-    fun buildGitHubReleaseIntent(
-        release: GitHubReleaseInfo? = null,
-        configuredRepo: String? = _uiState.value.configuredRepo
-    ): Intent {
-        val normalizedRepo = GitHubReleaseParser.normalizeRepoSlug(configuredRepo)
-            ?: "JSGamingggg/Tactician-s-Forge"
-        val releasePageUrl = release?.htmlUrl
-            ?.trim()
-            ?.takeIf { it.startsWith("https://github.com/", ignoreCase = true) }
-            ?: "https://github.com/$normalizedRepo/releases/latest"
-        return Intent(Intent.ACTION_VIEW, Uri.parse(releasePageUrl)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-    }
-
-    /**
-     * Opens the official GitHub Releases web page in the device's browser.
-     */
-    fun openGitHubReleaseUpdate(
-        context: Context,
-        release: GitHubReleaseInfo? = null
-    ): Boolean {
-        val appContext = context.applicationContext
-        val githubIntent = buildGitHubReleaseIntent(release, _uiState.value.configuredRepo)
-        val launched = runCatching {
-            appContext.startActivity(githubIntent)
-            true
-        }.getOrDefault(false)
-        if (launched) {
-            _uiState.update { it.copy(showPromptModal = false) }
-        }
-        return launched
     }
 
     /**
@@ -1258,8 +1219,9 @@ object AppUpdateCoordinator {
     }
 
     /**
-     * Routes update taps to Google Play when installed from Google Play, or opens the official
-     * GitHub Releases web page when installed outside Google Play (direct/GitHub builds).
+     * Routes update taps to Google Play only when installed from Google
+     * Play (that build cannot update in-app). Direct builds update
+     * natively via the in-app downloader/installer — no web page opens.
      */
     fun openStoreOrReleaseUpdate(
         context: Context,
@@ -1268,7 +1230,7 @@ object AppUpdateCoordinator {
         return if (isInstalledFromGooglePlay(context)) {
             openPlayStoreUpdate(context)
         } else {
-            openGitHubReleaseUpdate(context, release)
+            false
         }
     }
 
@@ -1508,7 +1470,7 @@ object AppUpdateCoordinator {
             _uiState.update {
                 it.copy(
                     status = AppUpdateStatus.Error(
-                        message = "Release asset URL is not a verified HTTPS GitHub download link. Use Open GitHub Releases instead.",
+                        message = "Release asset URL is not a verified HTTPS download link. Try checking for updates again in the app.",
                         release = release
                     ),
                     showPromptModal = true
@@ -1741,7 +1703,7 @@ object AppUpdateCoordinator {
             _uiState.update {
                 it.copy(
                     status = AppUpdateStatus.Error(
-                        message = "Could not open Android's installer. You can still open GitHub Releases in your browser.",
+                        message = "Could not open Android's installer. Try the update again in the app.",
                         release = release
                     ),
                     pendingAutoInstallAfterPermission = false

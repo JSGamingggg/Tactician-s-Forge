@@ -294,7 +294,7 @@ fun ChampionTierListScreen(
                     BrowseCard(
                         "Champions", "Every champion in the set, grouped by cost",
                         "${champions.size} champions",
-                        "https://js-tft.co.uk/assets/home/Jinx_0.jpg",
+                        "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Jinx_0.jpg",
                         stripBanner = false, wide = wide, modifier = Modifier.weight(1f)
                     ) {
                         activeSubTab = TierCatalogTab.CHAMPIONS
@@ -304,8 +304,8 @@ fun ChampionTierListScreen(
                     BrowseCard(
                         "Items", "Combined items, components and artifacts",
                         "${items.size} items",
-                        "https://js-tft.co.uk/assets/home/browse-items.jpg",
-                        stripBanner = true, wide = wide, modifier = Modifier.weight(1f)
+                        "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Yasuo_0.jpg",
+                        stripBanner = false, wide = wide, modifier = Modifier.weight(1f)
                     ) {
                         activeSubTab = TierCatalogTab.ITEMS
                         showTierList = false
@@ -319,8 +319,8 @@ fun ChampionTierListScreen(
                     BrowseCard(
                         "Augments", "Every augment in the set, by tier",
                         "${augments.size} augments",
-                        "https://js-tft.co.uk/assets/home/browse-augments.jpg",
-                        stripBanner = true, wide = wide, modifier = Modifier.weight(1f)
+                        "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Lux_0.jpg",
+                        stripBanner = false, wide = wide, modifier = Modifier.weight(1f)
                     ) {
                         activeSubTab = TierCatalogTab.AUGMENTS
                         showTierList = false
@@ -329,7 +329,7 @@ fun ChampionTierListScreen(
                     BrowseCard(
                         "Compositions", "Meta comps with tiers, hex boards and level guides",
                         "$liveCompCount live \u00b7 $pbeCompCount PBE",
-                        "https://js-tft.co.uk/assets/home/Yone_0.jpg",
+                        "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Yone_0.jpg",
                         stripBanner = false, wide = wide, modifier = Modifier.weight(1f)
                     ) { onOpenComps() }
                 }
@@ -337,8 +337,8 @@ fun ChampionTierListScreen(
                     "Guides",
                     "$setPrefix gameplay guides \u2014 beginner, econ, levelling, positioning",
                     "12 guides & tools",
-                    "https://js-tft.co.uk/assets/home/browse-guides.jpg",
-                    stripBanner = true, wide = wide,
+                    "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Ahri_0.jpg",
+                    stripBanner = false, wide = wide,
                     modifier = Modifier.fillMaxWidth().weight(0.8f)
                 ) { openNativePage("guides") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

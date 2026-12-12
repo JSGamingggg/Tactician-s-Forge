@@ -54,6 +54,7 @@ import com.example.data.model.TftEnvironment
 import com.example.notifications.PatchMonitorWorker
 import com.example.notifications.TftNotificationHelper
 import com.example.ui.components.EnvironmentToggleBar
+import com.example.ui.components.PatchTierDetailsDialog
 import com.example.ui.components.sanitizeExternalSourceMentions
 
 /* Patches — native parity with the website #/patches page (phone portrait):
@@ -77,10 +78,6 @@ private fun patchKeyOf(version: String): String =
 private fun isPbeRecord(patch: PatchUpdateRecord): Boolean =
     patch.version.contains("PBE", ignoreCase = true) ||
         patch.sourceUrl.contains("-pbe", ignoreCase = true)
-
-private fun riotPatchUrl(key: String): String =
-    "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/" +
-        "teamfight-tactics-patch-${key.lowercase().replace('.', '-')}/"
 
 /** "2026-12-01" -> "1 Dec 2026"; anything else is shown as supplied. */
 private fun formatPatchDate(raw: String): String {
@@ -194,11 +191,10 @@ fun PatchesScreen(
     val changedRecord = (if (isPbe) pbeRecord else liveRecord)
         ?.takeIf { it.balanceChanges.isNotEmpty() }
 
-    val openRiotNotes: (String) -> Unit = { url ->
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }
-    }
+    // Patch notes are read natively in-app (headline, highlights and
+    // balance changes from the record); Riot's page is only a small
+    // source attribution inside that dialog.
+    var selectedPatch by remember { mutableStateOf<PatchUpdateRecord?>(null) }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize().background(WebBg)) {
         val twoColumns = maxWidth >= 900.dp
@@ -212,7 +208,7 @@ fun PatchesScreen(
                 WebH1("Patches — ${if (isPbe) "PBE" else "LIVE"}")
                 WebSub(
                     "Live and upcoming patch status for $setLabel — " +
-                        "official notes linked, updated automatically"
+                        "official notes shown in the app, updated automatically"
                 )
                 EnvironmentToggleBar(
                     selected = environment,
@@ -254,7 +250,7 @@ fun PatchesScreen(
                                     record = liveRecord,
                                     patchKey = livePatch,
                                     label = liveLabel,
-                                    onOpen = openRiotNotes
+                                    onOpen = { selectedPatch = it }
                                 )
                             }
                         }
@@ -280,7 +276,7 @@ fun PatchesScreen(
                                     record = nextRecord,
                                     patchKey = nextPatch,
                                     label = nextPatch.ifBlank { "to be confirmed" },
-                                    onOpen = openRiotNotes
+                                    onOpen = { selectedPatch = it }
                                 )
                             }
                         }
@@ -342,7 +338,7 @@ fun PatchesScreen(
                                     record = pbeRecord,
                                     patchKey = if (pbePatch.isBlank()) "" else "$pbePatch-pbe",
                                     label = pbeLabel,
-                                    onOpen = openRiotNotes
+                                    onOpen = { selectedPatch = it }
                                 )
                             }
                         }
@@ -363,7 +359,7 @@ fun PatchesScreen(
                                     record = patch,
                                     patchKey = patchKeyOf(patch.version),
                                     label = patchKeyOf(patch.version),
-                                    onOpen = openRiotNotes
+                                    onOpen = { selectedPatch = it }
                                 )
                             }
                         }
@@ -442,6 +438,9 @@ fun PatchesScreen(
             }
         }
     }
+    selectedPatch?.let { record ->
+        PatchTierDetailsDialog(patch = record, onDismiss = { selectedPatch = null })
+    }
 }
 
 @Composable
@@ -509,28 +508,22 @@ private fun PatchMeta(text: String) {
     )
 }
 
-/** Title/date + link out to Riot; the full notes are never reproduced. */
+/** Title/date + native in-app notes dialog; never opens a website. */
 @Composable
 private fun PatchNotesLine(
     record: PatchUpdateRecord?,
     patchKey: String,
     label: String,
-    onOpen: (String) -> Unit
+    onOpen: (PatchUpdateRecord) -> Unit
 ) {
     if (patchKey.isBlank() && record == null) {
         PatchMeta("Patch details are not available yet — check back after the next data refresh.")
         return
     }
-    val url = record?.sourceUrl
-        ?.takeIf { it.contains("leagueoflegends.com", ignoreCase = true) }
-        ?: riotPatchUrl(patchKey)
     if (record == null) {
-        PatchLinkLine(
-            prefix = "Full notes for $label aren't published yet — read them on " +
-                "Riot's site when they land: ",
-            linkText = "Riot — TFT patch $label",
-            suffix = ".",
-            onClick = { onOpen(url) }
+        PatchMeta(
+            "Notes for $label aren't published yet — they will appear " +
+                "here in the app when they land."
         )
         return
     }
@@ -540,9 +533,9 @@ private fun PatchNotesLine(
         ?.let { " · published ${formatPatchDate(it)}" } ?: ""
     PatchLinkLine(
         prefix = "$title$published — ",
-        linkText = "read the full notes on Riot's site",
+        linkText = "view the notes in the app",
         suffix = ".",
-        onClick = { onOpen(url) }
+        onClick = { onOpen(record) }
     )
 }
 
@@ -569,7 +562,7 @@ private fun PatchLinkLine(
         modifier = Modifier
             .padding(top = 8.dp)
             .clickable { onClick() }
-            .testTag("patch_riot_notes_link")
+            .testTag("patch_notes_native_link")
     )
 }
 

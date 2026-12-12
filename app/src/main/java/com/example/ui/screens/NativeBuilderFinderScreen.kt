@@ -406,7 +406,7 @@ fun NativeBuilderScreen(
                         message = "Saved “$name” on this device."
                     }
                 }
-                WebButton("🔗 Copy share link", "teal", Modifier.weight(1f)) {
+                WebButton("⧉ Copy share code", "teal", Modifier.weight(1f)) {
                     if (units.isEmpty()) message = "Add at least one champion before sharing."
                     else {
                         val payload = JSONObject().put("v", 1).put("n", teamName)
@@ -416,11 +416,13 @@ fun NativeBuilderScreen(
                                         .put(JSONArray(unit.items)))
                                 }
                             }).toString()
-                        shareText = "https://js-tft.co.uk/#/builder/" +
+                        // Native share code (no website link): paste it into
+                        // Import in this app to restore this exact board.
+                        shareText = "TF-BOARD:" +
                             Base64.encodeToString(payload.toByteArray(),
                                 Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
                         clipboard.setText(AnnotatedString(shareText))
-                        message = "Share link copied — it carries this exact board."
+                        message = "Share code copied — paste it into Import in the app to restore this exact board."
                     }
                 }
             }
@@ -471,7 +473,11 @@ fun NativeBuilderScreen(
                 } else {
                     val decoded = runCatching {
                         JSONObject(String(Base64.decode(
-                            importCode.trim().substringAfter("#/builder/").let { it + "=".repeat((4 - it.length % 4) % 4) },
+                            // Accept the native TF-BOARD: code, a bare code, and
+                            // (for boards shared before) a pasted website link.
+                            importCode.trim().substringAfter("#/builder/")
+                                .removePrefix("TF-BOARD:").trim()
+                                .let { it + "=".repeat((4 - it.length % 4) % 4) },
                             Base64.URL_SAFE or Base64.NO_WRAP)))
                     }.getOrNull()
                     val rows = decoded?.optJSONArray("u")

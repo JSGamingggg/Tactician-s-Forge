@@ -679,15 +679,7 @@ class MainViewModel(
         val ctx = appContext ?: return
         val opened = AppUpdateCoordinator.openStoreOrReleaseUpdate(ctx, release)
         if (!opened) {
-            _snackbarMessage.value = "Unable to open Google Play or browser for this update."
-        }
-    }
-
-    fun openGitHubReleasePage(release: GitHubReleaseInfo? = null) {
-        val ctx = appContext ?: return
-        val opened = AppUpdateCoordinator.openGitHubReleaseUpdate(ctx, release)
-        if (!opened) {
-            _snackbarMessage.value = "Unable to open GitHub Releases in browser."
+            _snackbarMessage.value = "Unable to open Google Play for this update."
         }
     }
 

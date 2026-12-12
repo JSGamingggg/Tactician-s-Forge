@@ -16,8 +16,8 @@ object MetaCatalogData {
 
     /**
      * All legacy pre-seeded compositions have been removed.
-     * Team compositions are fetched exclusively from https://tft.ninja/comps (LIVE)
-     * and https://tft.ninja/comps?e=pbe (PBE).
+     * Team compositions are fetched as data over HTTPS (see
+     * SharedCatalogSync); nothing here opens a website.
      */
     val liveComps: List<MetaComp> = emptyList()
 
@@ -45,8 +45,8 @@ object MetaCatalogData {
         ChampionTierEntry("pbe_taric", "Taric", 4, TierRank.A, TftEnvironment.PBE, listOf("Disco", "Bodyguard"), "Frontline Tank", 3.96, 55.8, listOf("Warmog's Armor", "Bramble Vest", "Dragon's Claw"), emptyList())
     )
 
-    // Patch seeds: Riot official pages only, summary + link (the full
-    // notes text is Riot's writing and is not reproduced). Live data
+    // Patch seeds: Riot official pages only, summary in-app + source
+    // attribution (the full notes text is not reproduced). Live data
     // replaces these on the first successful refresh.
     val livePatches: List<PatchUpdateRecord> = listOf(
         PatchUpdateRecord(
@@ -56,7 +56,7 @@ object MetaCatalogData {
             title = "Teamfight Tactics patch 19.1",
             releaseDate = "2026-12-01",
             isMajorPatch = true,
-            headline = "Official patch 19.1 notes are published — read the full notes on Riot's site.",
+            headline = "Official patch 19.1 notes are published.",
             highlights = emptyList(),
             balanceChanges = emptyList(),
             trendingCompIds = emptyList(),
@@ -72,7 +72,7 @@ object MetaCatalogData {
             title = "Teamfight Tactics patch 19.2 (PBE)",
             releaseDate = "",
             isMajorPatch = true,
-            headline = "Official patch 19.2 notes aren't published yet — they will appear on Riot's site when they land.",
+            headline = "Official patch 19.2 notes aren't published yet — they will appear here when they land.",
             highlights = emptyList(),
             balanceChanges = emptyList(),
             trendingCompIds = emptyList(),

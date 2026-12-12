@@ -314,7 +314,7 @@ fun ReleaseChangelogCard(
 
             if (visibleItems.isEmpty()) {
                 Text(
-                    text = "No changelog bullets were attached to this build. Open GitHub Web to inspect the full commit history.",
+                    text = "No changelog bullets were attached to this build.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -374,8 +374,7 @@ fun AppUpdatePromptDialog(
     onDismissLater: () -> Unit,
     onDownloadAndInstall: (GitHubReleaseInfo) -> Unit,
     onInstallReady: () -> Unit,
-    onOpenPlayStore: () -> Unit,
-    onOpenGitHubUpdate: (GitHubReleaseInfo) -> Unit
+    onOpenPlayStore: () -> Unit
 ) {
     if (!updateState.showPromptModal) return
 
@@ -588,20 +587,12 @@ fun AppUpdatePromptDialog(
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (status !is AppUpdateStatus.Downloading && !isUpToDateView) {
                 TextButton(
-                    onClick = { onOpenGitHubUpdate(release) },
-                    modifier = Modifier.testTag("dialog_update_alt_source_button")
+                    onClick = onDismissLater,
+                    modifier = Modifier.testTag("dialog_update_later_button")
                 ) {
-                    Text("GitHub Web")
-                }
-                if (status !is AppUpdateStatus.Downloading && !isUpToDateView) {
-                    TextButton(
-                        onClick = onDismissLater,
-                        modifier = Modifier.testTag("dialog_update_later_button")
-                    ) {
-                        Text("Later")
-                    }
+                    Text("Later")
                 }
             }
         }
@@ -618,7 +609,6 @@ fun AppUpdateSettingsCard(
     onInstallReady: () -> Unit,
     onOpenInstallPermission: () -> Unit,
     onOpenPlayStore: () -> Unit,
-    onOpenGitHubUpdate: (GitHubReleaseInfo?) -> Unit,
     onOpenUpdateDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -740,7 +730,7 @@ fun AppUpdateSettingsCard(
                 }
             } else {
                 Text(
-                    text = "Source: github.com/${updateState.configuredRepo}/releases • In-app APK updater & GitHub Web",
+                    text = "Updates download and install in the app.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -856,37 +846,6 @@ fun AppUpdateSettingsCard(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text("Update In-App", fontWeight = FontWeight.Bold)
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                FilledTonalButton(
-                                    onClick = { onOpenGitHubUpdate(status.release) },
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("card_update_github_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("GitHub Web", fontWeight = FontWeight.Bold)
-                                }
-                                FilledTonalButton(
-                                    onClick = onOpenPlayStore,
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("card_update_play_store_button")
-                                ) {
-                                    Text("Google Play", fontWeight = FontWeight.Bold)
-                                }
                             }
                             TextButton(
                                 onClick = onOpenUpdateDialog,
@@ -1060,35 +1019,6 @@ fun AppUpdateSettingsCard(
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.check_for_app_updates), fontWeight = FontWeight.Bold)
-                }
-                FilledTonalButton(
-                    onClick = {
-                        val currentRelease = when (val st = updateState.status) {
-                            is AppUpdateStatus.UpdateAvailable -> st.release
-                            is AppUpdateStatus.Downloading -> st.release
-                            is AppUpdateStatus.ReadyToInstall -> st.release
-                            is AppUpdateStatus.Error -> st.release
-                            else -> null
-                        }
-                        onOpenGitHubUpdate(currentRelease)
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("open_github_releases_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Open GitHub Releases", fontWeight = FontWeight.Bold)
                 }
             }
         }

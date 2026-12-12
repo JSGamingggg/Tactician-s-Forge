@@ -93,6 +93,9 @@ internal data class HexBoardLayoutMetrics(
     val sideMarginDp: Float,
     val rowStepYDp: Float,
     val itemIconSizeDp: Float,
+    val itemTrayWidthDp: Float,
+    val overlayWidthDp: Float,
+    val badgeClearanceDp: Float,
     val namePillHeightDp: Float,
     val totalBoardWidthDp: Float,
     val totalBoardHeightDp: Float
@@ -114,22 +117,27 @@ internal fun computeHexBoardLayoutMetrics(
         if (compact) 28f else 36f,
         if (compact) 50f else 60f
     )
-    val hexHeightDp = hexWidthDp * 1.12f
+    val hexHeightDp = hexWidthDp * 1.05f
     // Items sit in their own tray row BELOW the portrait (never straddling
-    // it — at overlay size the old straddle covered faces, 11 Dec 2026),
-    // so icons are capped smaller and each row reserves tray + name room.
-    val itemIconSizeDp = ((hexWidthDp + 8f) / 3f).coerceIn(
-        if (compact) 12.5f else 14.5f,
-        if (compact) 15f else 17f
+    // it — at overlay size the old straddle covered faces, 11 Dec 2026).
+    // Icon size is derived FROM the hex width so a full 3-item tray
+    // (3 icons + 2x1dp spacing + 2x1dp padding = 3*icon + 4) is always
+    // 2dp narrower than the hex itself: adjacent trays can never merge
+    // into one row (Ashe + Lulu, 12 Dec 2026) and keep a visible gap of
+    // gapDp + 2dp between them.
+    val itemIconSizeDp = ((hexWidthDp - 6f) / 3f).coerceIn(
+        7f,
+        if (compact) 11.5f else 13f
     )
-    val namePillHeightDp = if (compact) 13.5f else 16f
-    // Row clearance = 1dp gap + tray (icon + 3dp padding) + 3dp gap +
-    // name pill + 4dp before the next row's portrait.
-    val badgeClearanceDp = itemIconSizeDp + namePillHeightDp + 11f
+    val itemTrayWidthDp = itemIconSizeDp * 3f + 4f
+    val overlayWidthDp = hexWidthDp + if (compact) 3f else 4f
+    val namePillHeightDp = if (compact) 12.5f else 13.5f
+    // Row clearance = 1dp gap + tray (icon + 2dp padding) + 2dp gap +
+    // name pill + 2dp before the next row's portrait.
+    val badgeClearanceDp = itemIconSizeDp + namePillHeightDp + 7f
     val rowStepYDp = hexHeightDp + badgeClearanceDp
     val totalBoardWidthDp = sideMarginDp * 2f + hexWidthDp * 7.5f + gapDp * 7f
-    val bottomClearanceDp = badgeClearanceDp + 2f
-    val totalBoardHeightDp = hexHeightDp + rowStepYDp * (TFT_HEX_ROWS - 1) + bottomClearanceDp
+    val totalBoardHeightDp = hexHeightDp + rowStepYDp * (TFT_HEX_ROWS - 1) + badgeClearanceDp
     return HexBoardLayoutMetrics(
         hexWidthDp = hexWidthDp,
         hexHeightDp = hexHeightDp,
@@ -137,6 +145,9 @@ internal fun computeHexBoardLayoutMetrics(
         sideMarginDp = sideMarginDp,
         rowStepYDp = rowStepYDp,
         itemIconSizeDp = itemIconSizeDp,
+        itemTrayWidthDp = itemTrayWidthDp,
+        overlayWidthDp = overlayWidthDp,
+        badgeClearanceDp = badgeClearanceDp,
         namePillHeightDp = namePillHeightDp,
         totalBoardWidthDp = totalBoardWidthDp,
         totalBoardHeightDp = totalBoardHeightDp
@@ -664,15 +675,16 @@ private fun TftHexTileCell(
         // Carry keeps its cost-colour border; gold badge marks the carry.
         unit != null -> championCostColor(unit.cost)
         hasSelectionActive -> Color(0xFF38BDF8).copy(alpha = 0.45f)
-        row == 0 -> Color(0xFF2D4363)
-        else -> Color(0xFF1F314B)
+        // Empty hexes stay dim so occupied units carry the visual weight.
+        row == 0 -> Color(0xFF2D4363).copy(alpha = 0.55f)
+        else -> Color(0xFF1F314B).copy(alpha = 0.5f)
     }
     val fillColor = when {
         isSelected -> Color(0xFF0E3A4D)
         unit != null -> Color(0xFF132238)
         hasSelectionActive -> Color(0xFF13283F).copy(alpha = 0.85f)
-        row == 0 -> Color(0xFF132238).copy(alpha = 0.72f)
-        else -> Color(0xFF0F1B2D).copy(alpha = 0.72f)
+        row == 0 -> Color(0xFF132238).copy(alpha = 0.4f)
+        else -> Color(0xFF0F1B2D).copy(alpha = 0.38f)
     }
     val strokePx = with(density) {
         when {
@@ -787,7 +799,9 @@ private fun TftHexUnitBadgesOverlay(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val overlayWidth = hexWidth + if (compact) 10.dp else 14.dp
+    // Must match computeHexBoardLayoutMetrics.overlayWidthDp: barely wider
+    // than the hex so neighbouring trays/name pills never overlap.
+    val overlayWidth = hexWidth + if (compact) 3.dp else 4.dp
     val horizontalOverhang = (overlayWidth - hexWidth) * 0.5f
     val hasItems = unit.items.isNotEmpty()
     val pillBorderColor = when {
@@ -803,7 +817,8 @@ private fun TftHexUnitBadgesOverlay(
     // neither covers the face (11 Dec 2026 overlap fix).
     val itemTrayTopY = hexHeight + 1.dp
     val namePillTopY = if (hasItems) {
-        itemTrayTopY + itemIconSize + 6.dp
+        // Tray height is icon + 2dp vertical padding, then a 2dp gap.
+        itemTrayTopY + itemIconSize + 4.dp
     } else {
         hexHeight + 1.dp
     }
@@ -830,8 +845,8 @@ private fun TftHexUnitBadgesOverlay(
                     .testTag("hex_unit_items_${unit.row}_${unit.col}")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(1.5.dp),
+                    modifier = Modifier.padding(horizontal = 1.dp, vertical = 1.dp),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     unit.items.take(3).forEach { rawItem ->
@@ -894,14 +909,14 @@ private fun TftHexUnitBadgesOverlay(
         ) {
             Text(
                 text = unit.unitName,
-                fontSize = if (compact) 8.sp else 9.5.sp,
-                lineHeight = if (compact) 9.5.sp else 11.sp,
+                fontSize = if (compact) 7.5.sp else 9.sp,
+                lineHeight = if (compact) 9.sp else 10.5.sp,
                 color = nameTextColor,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = if (compact) 3.dp else 4.dp, vertical = 1.5.dp)
+                modifier = Modifier.padding(horizontal = if (compact) 3.dp else 4.dp, vertical = 1.dp)
             )
         }
     }

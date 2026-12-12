@@ -1225,19 +1225,52 @@ class ExampleUnitTest {
 
     @Test
     fun `hex board layout metrics guarantee clear item icon size and non-overlapping row spacing`() {
+        // Invariants after the 12 Dec 2026 Ashe/Lulu overlap: a full 3-item
+        // tray must fit inside its own hex pitch (hexWidth + gap) with a
+        // visible gap to the neighbouring tray, the tray + name pill must
+        // fit in the row clearance below the portrait, and the bottom row
+        // must fit inside the board height — at phone and overlay widths.
+        fun assertBoardInvariants(m: com.example.ui.components.HexBoardLayoutMetrics, label: String) {
+            val pitch = m.hexWidthDp + m.gapDp
+            assertTrue(
+                "$label 3-item tray (${m.itemTrayWidthDp}dp) must not exceed hex pitch (${pitch}dp)",
+                m.itemTrayWidthDp <= pitch
+            )
+            assertTrue(
+                "$label adjacent 3-item trays must keep a visible gap",
+                pitch - m.itemTrayWidthDp >= 3f
+            )
+            assertTrue(
+                "$label overlay must be at most hexWidth + 4dp",
+                m.overlayWidthDp <= m.hexWidthDp + 4f
+            )
+            // Tray top = hexHeight + 1, tray height = icon + 2, 2dp gap,
+            // then the name pill; 2dp spare before the next row.
+            val badgeBottom = 1f + (m.itemIconSizeDp + 2f) + 2f + m.namePillHeightDp
+            assertTrue(
+                "$label tray + name must fit in row clearance",
+                badgeBottom + 2f <= m.badgeClearanceDp + 0.01f
+            )
+            assertTrue(
+                "$label row step is hex height + clearance",
+                kotlin.math.abs(m.rowStepYDp - (m.hexHeightDp + m.badgeClearanceDp)) < 0.01f
+            )
+            val bottomRowNameBottom = m.rowStepYDp * 3f + m.hexHeightDp + badgeBottom
+            assertTrue(
+                "$label bottom row name pill must fit inside board height",
+                bottomRowNameBottom <= m.totalBoardHeightDp
+            )
+        }
+
         val phoneFull = com.example.ui.components.computeHexBoardLayoutMetrics(maxWidthDp = 340f, compact = false)
-        assertTrue("Full item icon size should be >= 14.5dp", phoneFull.itemIconSizeDp >= 14.5f)
-        assertTrue("Row step must exceed hex height so name pills sit clear of lower rows", phoneFull.rowStepYDp > phoneFull.hexHeightDp + 15f)
-        val fullRow3NameBottom = phoneFull.rowStepYDp * 3f + phoneFull.hexHeightDp + 1f + phoneFull.itemIconSizeDp + 6f + phoneFull.namePillHeightDp
-        assertTrue("Item tray + name must fit below portrait before next row", phoneFull.rowStepYDp >= phoneFull.hexHeightDp + phoneFull.itemIconSizeDp + phoneFull.namePillHeightDp + 11f)
-        assertTrue("Bottom row name pill must fit cleanly inside board height", fullRow3NameBottom <= phoneFull.totalBoardHeightDp)
+        assertBoardInvariants(phoneFull, "Phone 340dp")
+        assertTrue("Phone item icons stay readable (>= 11dp)", phoneFull.itemIconSizeDp >= 11f)
+        assertTrue("Phone badge clearance stays tight (<= 32dp)", phoneFull.badgeClearanceDp <= 32f)
 
         val overlayCompact = com.example.ui.components.computeHexBoardLayoutMetrics(maxWidthDp = 280f, compact = true)
-        assertTrue("Compact item icon size should be >= 12dp", overlayCompact.itemIconSizeDp >= 12f)
-        assertTrue("Compact row step must exceed hex height", overlayCompact.rowStepYDp > overlayCompact.hexHeightDp + 12f)
-        val compactRow3NameBottom = overlayCompact.rowStepYDp * 3f + overlayCompact.hexHeightDp + 1f + overlayCompact.itemIconSizeDp + 6f + overlayCompact.namePillHeightDp
-        assertTrue("Compact item tray + name must fit below portrait before next row", overlayCompact.rowStepYDp >= overlayCompact.hexHeightDp + overlayCompact.itemIconSizeDp + overlayCompact.namePillHeightDp + 11f)
-        assertTrue("Compact bottom row name pill must fit cleanly inside board height", compactRow3NameBottom <= overlayCompact.totalBoardHeightDp)
+        assertBoardInvariants(overlayCompact, "Compact overlay 280dp")
+        assertTrue("Compact item icons stay readable (>= 9dp)", overlayCompact.itemIconSizeDp >= 9f)
+        assertTrue("Compact badge clearance stays tight (<= 30dp)", overlayCompact.badgeClearanceDp <= 30f)
     }
 
     @Test

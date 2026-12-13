@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -834,6 +835,7 @@ private fun MainWorkspace(
                             }
                             FloatingOverlayPills(
                                 favouritesActive = overlayPage == "favourites",
+                                overlayRunning = isOverlayRunning,
                                 bottomPadding = if (useNavRail) 16.dp else 6.dp,
                                 onSearch = { overlayPage = "search" },
                                 onDiscord = {
@@ -844,6 +846,7 @@ private fun MainWorkspace(
                                     }
                                 },
                                 onFavourites = { overlayPage = "favourites" },
+                                onToggleOverlay = toggleOverlayAction,
                                 modifier = Modifier.align(Alignment.BottomCenter)
                             )
                          }
@@ -950,59 +953,102 @@ private fun BottomNavBar(
     }
 }
 
-/** Website floating actionbar: three 42dp pills, centred, 6dp above
- *  the bottom nav (16dp in wide/rail mode). The old fourth "Overlay"
- *  button is gone from here; the floating-overlay feature stays
- *  reachable from About / Comps via the existing toggle callbacks. */
+/** Floating actionbar: four 42dp pills (Search / Discord /
+ *  Favourites / Overlay), 6dp above the bottom nav (16dp in
+ *  wide/rail mode). Search, Discord and Favourites match the
+ *  website actionbar; Overlay is the app-only live-match floating
+ *  overlay toggle (restored 13 Dec 2026 at Jordon's request — the
+ *  website has no equivalent, like notifications/updater). Pills
+ *  share the row equally so all four fit a 360dp phone. */
 @Composable
 private fun FloatingOverlayPills(
     favouritesActive: Boolean,
+    overlayRunning: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
     onSearch: () -> Unit,
     onDiscord: () -> Unit,
     onFavourites: () -> Unit,
+    onToggleOverlay: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = modifier.padding(bottom = bottomPadding),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier
+            .widthIn(max = 560.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(bottom = bottomPadding),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         OverlayPill(
             containerColor = DeepSlate,
             borderColor = SlateOutline,
-            onClick = onSearch
+            onClick = onSearch,
+            modifier = Modifier.weight(1f)
         ) {
-            Text("\uD83D\uDD0D", fontSize = 16.sp, lineHeight = 18.sp)
-            Text("Search", color = MistText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text("\uD83D\uDD0D", fontSize = 15.sp, lineHeight = 17.sp)
+            PillLabel("Search", MistText)
         }
         OverlayPill(
             containerColor = DiscordBlurple,
             borderColor = DiscordBlurple,
-            onClick = onDiscord
+            onClick = onDiscord,
+            modifier = Modifier.weight(1f)
         ) {
-            DiscordGlyph(modifier = Modifier.size(21.dp))
-            Text("Discord", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            DiscordGlyph(modifier = Modifier.size(20.dp))
+            PillLabel("Discord", Color.White)
         }
         OverlayPill(
             containerColor = DeepSlate,
             borderColor = if (favouritesActive) BrushedGold else SlateOutline,
-            onClick = onFavourites
+            onClick = onFavourites,
+            modifier = Modifier.weight(1f)
         ) {
             Text(
                 "\u2606",
                 color = if (favouritesActive) BrushedGold else MistText,
-                fontSize = 16.sp,
-                lineHeight = 18.sp
+                fontSize = 15.sp,
+                lineHeight = 17.sp
             )
-            Text(
+            PillLabel(
                 "Favourites",
-                color = if (favouritesActive) BrushedGold else MistText,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
+                if (favouritesActive) BrushedGold else MistText
+            )
+        }
+        OverlayPill(
+            containerColor = DeepSlate,
+            borderColor = if (overlayRunning) BrushedGold else SlateOutline,
+            onClick = onToggleOverlay,
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(
+                "\u25E7",
+                color = if (overlayRunning) BrushedGold else MistText,
+                fontSize = 15.sp,
+                lineHeight = 17.sp
+            )
+            PillLabel(
+                "Overlay",
+                if (overlayRunning) BrushedGold else MistText
             )
         }
     }
+}
+
+/** Pill label: single line, ellipsises instead of clipping the pill
+ *  at large system font scales on narrow phones. */
+@Composable
+private fun PillLabel(text: String, color: Color) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = 12.5.sp,
+        lineHeight = 15.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 @Composable
@@ -1010,6 +1056,7 @@ private fun OverlayPill(
     containerColor: Color,
     borderColor: Color,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
     Surface(
@@ -1017,11 +1064,16 @@ private fun OverlayPill(
         color = containerColor,
         border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
         shadowElevation = 4.dp,
-        modifier = Modifier.height(42.dp).clickable { onClick() }
+        modifier = modifier.height(42.dp).clickable { onClick() }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(
+                5.dp,
+                Alignment.CenterHorizontally
+            ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             content()

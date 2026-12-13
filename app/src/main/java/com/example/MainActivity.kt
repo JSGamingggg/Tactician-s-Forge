@@ -954,8 +954,8 @@ private fun BottomNavBar(
 }
 
 /** Floating actionbar: four 42dp pills (Search / Discord /
- *  Favourites / Overlay), 6dp above the bottom nav (16dp in
- *  wide/rail mode). Search, Discord and Favourites match the
+ *  Favs / Overlay), 6dp above the bottom nav (16dp in
+ *  wide/rail mode). Search, Discord and Favs match the
  *  website actionbar; Overlay is the app-only live-match floating
  *  overlay toggle (restored 13 Dec 2026 at Jordon's request — the
  *  website has no equivalent, like notifications/updater). Pills
@@ -1011,7 +1011,7 @@ private fun FloatingOverlayPills(
                 lineHeight = 17.sp
             )
             PillLabel(
-                "Favourites",
+                "Favs",
                 if (favouritesActive) BrushedGold else MistText
             )
         }

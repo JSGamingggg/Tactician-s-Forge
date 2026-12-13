@@ -295,7 +295,7 @@ fun ChampionTierListScreen(
                         "Champions", "Every champion in the set, grouped by cost",
                         "${champions.size} champions",
                         "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Jinx_0.jpg",
-                        stripBanner = false, wide = wide, modifier = Modifier.weight(1f)
+                        stripBanner = false, wide = wide, stackFoot = !wide, modifier = Modifier.weight(1f)
                     ) {
                         activeSubTab = TierCatalogTab.CHAMPIONS
                         showTierList = false
@@ -305,7 +305,7 @@ fun ChampionTierListScreen(
                         "Items", "Combined items, components and artifacts",
                         "${items.size} items",
                         "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Yasuo_0.jpg",
-                        stripBanner = false, wide = wide, modifier = Modifier.weight(1f)
+                        stripBanner = false, wide = wide, stackFoot = !wide, modifier = Modifier.weight(1f)
                     ) {
                         activeSubTab = TierCatalogTab.ITEMS
                         showTierList = false
@@ -320,7 +320,7 @@ fun ChampionTierListScreen(
                         "Augments", "Every augment in the set, by tier",
                         "${augments.size} augments",
                         "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Lux_0.jpg",
-                        stripBanner = false, wide = wide, modifier = Modifier.weight(1f)
+                        stripBanner = false, wide = wide, stackFoot = !wide, modifier = Modifier.weight(1f)
                     ) {
                         activeSubTab = TierCatalogTab.AUGMENTS
                         showTierList = false
@@ -330,7 +330,7 @@ fun ChampionTierListScreen(
                         "Compositions", "Meta comps with tiers, hex boards and level guides",
                         "$liveCompCount live \u00b7 $pbeCompCount PBE",
                         "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Yone_0.jpg",
-                        stripBanner = false, wide = wide, modifier = Modifier.weight(1f)
+                        stripBanner = false, wide = wide, stackFoot = !wide, modifier = Modifier.weight(1f)
                     ) { onOpenComps() }
                 }
                 BrowseCard(
@@ -1670,6 +1670,25 @@ private fun TraitDetailCard(
 }
 
 @Composable
+private fun BrowseCountBadge(count: String) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, WebLine)
+    ) {
+        Text(
+            text = count,
+            color = WebGold,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
 private fun BrowseCard(
     title: String,
     desc: String,
@@ -1677,6 +1696,7 @@ private fun BrowseCard(
     banner: String,
     stripBanner: Boolean,
     wide: Boolean,
+    stackFoot: Boolean = false,
     modifier: Modifier,
     onClick: () -> Unit
 ) {
@@ -1699,46 +1719,56 @@ private fun BrowseCard(
                     .weight(1f)
                     .background(Color(0xFF070D1F))
             )
-            Row(
-                modifier = Modifier.padding(
-                    horizontal = if (wide) 16.dp else 11.dp,
-                    vertical = if (wide) 14.dp else 9.dp
-                ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+            // Narrow half-width cards stack title above the count
+            // badge (like the website's tight-width chooser) so long
+            // titles such as "Compositions" never truncate beside
+            // the badge; wide/full-width cards keep the side-by-side
+            // foot.
+            if (stackFoot) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
                     Text(
                         text = title,
                         color = WebText,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (wide) {
+                    BrowseCountBadge(count)
+                }
+            } else {
+                Row(
+                    modifier = Modifier.padding(
+                        horizontal = if (wide) 16.dp else 11.dp,
+                        vertical = if (wide) 14.dp else 9.dp
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = desc,
-                            color = WebMuted,
-                            fontSize = 12.5.sp,
-                            maxLines = 2,
+                            text = title,
+                            color = WebText,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (wide) {
+                            Text(
+                                text = desc,
+                                color = WebMuted,
+                                fontSize = 12.5.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                }
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = Color.Transparent,
-                    border = BorderStroke(1.dp, WebLine)
-                ) {
-                    Text(
-                        text = count,
-                        color = WebGold,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                    )
+                    BrowseCountBadge(count)
                 }
             }
         }

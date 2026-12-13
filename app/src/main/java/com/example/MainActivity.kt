@@ -81,11 +81,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -163,6 +169,9 @@ import com.example.ui.util.DisplayRefreshRateHelper
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.UiState
 import com.example.update.AppUpdateStatus
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 enum class AppTab(
     val key: String,
@@ -986,7 +995,7 @@ private fun FloatingOverlayPills(
             onClick = onSearch,
             modifier = Modifier.weight(1f)
         ) {
-            Text("\uD83D\uDD0D", fontSize = 15.sp, lineHeight = 17.sp)
+            SearchGlyph(color = MistText, modifier = Modifier.size(18.dp))
             PillLabel("Search", MistText)
         }
         OverlayPill(
@@ -995,7 +1004,7 @@ private fun FloatingOverlayPills(
             onClick = onDiscord,
             modifier = Modifier.weight(1f)
         ) {
-            DiscordGlyph(modifier = Modifier.size(20.dp))
+            DiscordGlyph(modifier = Modifier.size(18.dp))
             PillLabel("Discord", Color.White)
         }
         OverlayPill(
@@ -1004,11 +1013,10 @@ private fun FloatingOverlayPills(
             onClick = onFavourites,
             modifier = Modifier.weight(1f)
         ) {
-            Text(
-                "\u2606",
+            StarGlyph(
                 color = if (favouritesActive) BrushedGold else MistText,
-                fontSize = 15.sp,
-                lineHeight = 17.sp
+                filled = favouritesActive,
+                modifier = Modifier.size(18.dp)
             )
             PillLabel(
                 "Favs",
@@ -1021,11 +1029,9 @@ private fun FloatingOverlayPills(
             onClick = onToggleOverlay,
             modifier = Modifier.weight(1f)
         ) {
-            Text(
-                "\u25E7",
+            OverlayGlyph(
                 color = if (overlayRunning) BrushedGold else MistText,
-                fontSize = 15.sp,
-                lineHeight = 17.sp
+                modifier = Modifier.size(18.dp)
             )
             PillLabel(
                 "Overlay",
@@ -1081,31 +1087,112 @@ private fun OverlayPill(
     }
 }
 
-/** White Clyde-style Discord glyph drawn natively (no bundled asset). */
+/** Pill icons: clean native vector line glyphs in the website
+ *  actionbar style (magnifier / Discord mark / star), drawn on
+ *  Canvas — no emoji, no bundled assets. Overlay is app-only, so
+ *  it gets a layered-windows glyph in the same line style. */
 @Composable
-private fun DiscordGlyph(modifier: Modifier = Modifier) {
+private fun SearchGlyph(color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
-        val h = size.height
-        fun x(fraction: Float) = w * fraction
-        fun y(fraction: Float) = h * fraction
-        val body = Path().apply {
-            moveTo(x(0.30f), y(0.16f))
-            lineTo(x(0.18f), y(0.20f))
-            quadraticBezierTo(x(0.08f), y(0.45f), x(0.11f), y(0.79f))
-            quadraticBezierTo(x(0.24f), y(0.89f), x(0.35f), y(0.90f))
-            lineTo(x(0.37f), y(0.80f))
-            quadraticBezierTo(x(0.50f), y(0.85f), x(0.63f), y(0.80f))
-            lineTo(x(0.65f), y(0.90f))
-            quadraticBezierTo(x(0.76f), y(0.89f), x(0.89f), y(0.79f))
-            quadraticBezierTo(x(0.92f), y(0.45f), x(0.82f), y(0.20f))
-            lineTo(x(0.70f), y(0.16f))
-            quadraticBezierTo(x(0.50f), y(0.26f), x(0.30f), y(0.16f))
-            close()
+        val stroke = w * 0.115f
+        drawCircle(
+            color = color,
+            radius = w * 0.295f,
+            center = Offset(w * 0.425f, w * 0.425f),
+            style = Stroke(width = stroke)
+        )
+        drawLine(
+            color = color,
+            start = Offset(w * 0.645f, w * 0.645f),
+            end = Offset(w * 0.865f, w * 0.865f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+@Composable
+private fun StarGlyph(color: Color, filled: Boolean, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val cx = w * 0.5f
+        val cy = w * 0.52f
+        val outer = w * 0.455f
+        val inner = w * 0.19f
+        val star = Path()
+        for (i in 0 until 10) {
+            val r = if (i % 2 == 0) outer else inner
+            val angle = -PI / 2 + i * PI / 5
+            val x = cx + (r * cos(angle)).toFloat()
+            val y = cy + (r * sin(angle)).toFloat()
+            if (i == 0) star.moveTo(x, y) else star.lineTo(x, y)
         }
-        drawPath(body, color = Color.White)
-        drawCircle(DiscordBlurple, radius = w * 0.075f, center = Offset(x(0.36f), y(0.53f)))
-        drawCircle(DiscordBlurple, radius = w * 0.075f, center = Offset(x(0.64f), y(0.53f)))
+        star.close()
+        if (filled) {
+            drawPath(star, color = color)
+        } else {
+            drawPath(
+                star,
+                color = color,
+                style = Stroke(width = w * 0.095f, cap = StrokeCap.Round)
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverlayGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val stroke = w * 0.10f
+        val corner = CornerRadius(w * 0.09f, w * 0.09f)
+        // Back window, peeking out top-right.
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.315f, w * 0.115f),
+            size = Size(w * 0.57f, w * 0.57f),
+            cornerRadius = corner,
+            style = Stroke(width = stroke)
+        )
+        // Front window occludes the back one, then its outline.
+        drawRoundRect(
+            color = DeepSlate,
+            topLeft = Offset(w * 0.115f, w * 0.315f),
+            size = Size(w * 0.57f, w * 0.57f),
+            cornerRadius = corner
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.115f, w * 0.315f),
+            size = Size(w * 0.57f, w * 0.57f),
+            cornerRadius = corner,
+            style = Stroke(width = stroke)
+        )
+        // Picture-in-picture block inside the front window.
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.40f, w * 0.575f),
+            size = Size(w * 0.20f, w * 0.165f),
+            cornerRadius = CornerRadius(w * 0.035f, w * 0.035f)
+        )
+    }
+}
+
+/** White Discord mark: the exact website SVG path, drawn natively. */
+@Composable
+private fun DiscordGlyph(modifier: Modifier = Modifier) {
+    val mark = remember {
+        PathParser().parsePathString(
+            "M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.058a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.873-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.029 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.839-9.674-3.549-13.66a.061.061 0 0 0-.031-.029zM8.02 15.331c-1.183 0-2.157-1.086-2.157-2.419 0-1.333.956-2.412 2.157-2.412 1.211 0 2.176 1.095 2.157 2.419 0 1.333-.956 2.412-2.157 2.412zm7.975 0c-1.183 0-2.157-1.086-2.157-2.419 0-1.333.955-2.412 2.157-2.412 1.211 0 2.176 1.095 2.157 2.419 0 1.333-.946 2.412-2.157 2.412z"
+        ).toPath()
+    }
+    Canvas(modifier = modifier) {
+        withTransform({
+            scale(size.width / 24f, size.height / 24f, pivot = Offset.Zero)
+        }) {
+            drawPath(mark, color = Color.White)
+        }
     }
 }
 

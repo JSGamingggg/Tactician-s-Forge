@@ -88,7 +88,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
@@ -169,9 +168,6 @@ import com.example.ui.util.DisplayRefreshRateHelper
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.UiState
 import com.example.update.AppUpdateStatus
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 enum class AppTab(
     val key: String,
@@ -995,7 +991,7 @@ private fun FloatingOverlayPills(
             onClick = onSearch,
             modifier = Modifier.weight(1f)
         ) {
-            SearchGlyph(color = MistText, modifier = Modifier.size(18.dp))
+            Text(text = "\uD83D\uDD0D", fontSize = 16.sp, lineHeight = 18.sp)
             PillLabel("Search", MistText)
         }
         OverlayPill(
@@ -1004,7 +1000,7 @@ private fun FloatingOverlayPills(
             onClick = onDiscord,
             modifier = Modifier.weight(1f)
         ) {
-            DiscordGlyph(modifier = Modifier.size(18.dp))
+            DiscordGlyph(modifier = Modifier.size(20.dp))
             PillLabel("Discord", Color.White)
         }
         OverlayPill(
@@ -1013,10 +1009,11 @@ private fun FloatingOverlayPills(
             onClick = onFavourites,
             modifier = Modifier.weight(1f)
         ) {
-            StarGlyph(
+            Text(
+                text = if (favouritesActive) "\u2605" else "\u2606",
                 color = if (favouritesActive) BrushedGold else MistText,
-                filled = favouritesActive,
-                modifier = Modifier.size(18.dp)
+                fontSize = 16.sp,
+                lineHeight = 18.sp
             )
             PillLabel(
                 "Favs",
@@ -1087,60 +1084,11 @@ private fun OverlayPill(
     }
 }
 
-/** Pill icons: clean native vector line glyphs in the website
- *  actionbar style (magnifier / Discord mark / star), drawn on
- *  Canvas — no emoji, no bundled assets. Overlay is app-only, so
- *  it gets a layered-windows glyph in the same line style. */
-@Composable
-private fun SearchGlyph(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val stroke = w * 0.115f
-        drawCircle(
-            color = color,
-            radius = w * 0.295f,
-            center = Offset(w * 0.425f, w * 0.425f),
-            style = Stroke(width = stroke)
-        )
-        drawLine(
-            color = color,
-            start = Offset(w * 0.645f, w * 0.645f),
-            end = Offset(w * 0.865f, w * 0.865f),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round
-        )
-    }
-}
-
-@Composable
-private fun StarGlyph(color: Color, filled: Boolean, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val cx = w * 0.5f
-        val cy = w * 0.52f
-        val outer = w * 0.455f
-        val inner = w * 0.19f
-        val star = Path()
-        for (i in 0 until 10) {
-            val r = if (i % 2 == 0) outer else inner
-            val angle = -PI / 2 + i * PI / 5
-            val x = cx + (r * cos(angle)).toFloat()
-            val y = cy + (r * sin(angle)).toFloat()
-            if (i == 0) star.moveTo(x, y) else star.lineTo(x, y)
-        }
-        star.close()
-        if (filled) {
-            drawPath(star, color = color)
-        } else {
-            drawPath(
-                star,
-                color = color,
-                style = Stroke(width = w * 0.095f, cap = StrokeCap.Round)
-            )
-        }
-    }
-}
-
+/** Pill icons match the website actionbar exactly (verified live
+ *  js-tft.co.uk 14 Dec 2026): Search is the magnifier emoji and Favs
+ *  the outline/filled star text glyph, both 16sp like the website
+ *  16px actionbar font; Discord is the exact website SVG mark.
+ *  Overlay is app-only, so it keeps a layered-windows glyph. */
 @Composable
 private fun OverlayGlyph(color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {

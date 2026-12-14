@@ -287,6 +287,10 @@ fun ChampionTierListScreen(
                     color = WebMuted,
                     fontSize = 13.sp
                 )
+                // Card banners match the website Browse chooser exactly
+                // (browseCats() in app.js): Champions/Compositions splash
+                // art covers; Items/Augments/Guides are the website
+                // icon-strip banners, shown whole and centred.
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
@@ -294,7 +298,7 @@ fun ChampionTierListScreen(
                     BrowseCard(
                         "Champions", "Every champion in the set, grouped by cost",
                         "${champions.size} champions",
-                        "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Jinx_0.jpg",
+                        "https://js-tft.co.uk/assets/home/Jinx_0.jpg",
                         stripBanner = false, wide = wide, stackFoot = !wide, modifier = Modifier.weight(1f)
                     ) {
                         activeSubTab = TierCatalogTab.CHAMPIONS
@@ -304,8 +308,8 @@ fun ChampionTierListScreen(
                     BrowseCard(
                         "Items", "Combined items, components and artifacts",
                         "${items.size} items",
-                        "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Yasuo_0.jpg",
-                        stripBanner = false, wide = wide, stackFoot = !wide, modifier = Modifier.weight(1f)
+                        "https://js-tft.co.uk/assets/home/browse-items.jpg",
+                        stripBanner = true, wide = wide, stackFoot = !wide, modifier = Modifier.weight(1f)
                     ) {
                         activeSubTab = TierCatalogTab.ITEMS
                         showTierList = false
@@ -319,8 +323,8 @@ fun ChampionTierListScreen(
                     BrowseCard(
                         "Augments", "Every augment in the set, by tier",
                         "${augments.size} augments",
-                        "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Lux_0.jpg",
-                        stripBanner = false, wide = wide, stackFoot = !wide, modifier = Modifier.weight(1f)
+                        "https://js-tft.co.uk/assets/home/browse-augments.jpg",
+                        stripBanner = true, wide = wide, stackFoot = !wide, modifier = Modifier.weight(1f)
                     ) {
                         activeSubTab = TierCatalogTab.AUGMENTS
                         showTierList = false
@@ -329,7 +333,7 @@ fun ChampionTierListScreen(
                     BrowseCard(
                         "Compositions", "Meta comps with tiers, hex boards and level guides",
                         "$liveCompCount live \u00b7 $pbeCompCount PBE",
-                        "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Yone_0.jpg",
+                        "https://js-tft.co.uk/assets/home/Yone_0.jpg",
                         stripBanner = false, wide = wide, stackFoot = !wide, modifier = Modifier.weight(1f)
                     ) { onOpenComps() }
                 }
@@ -337,8 +341,8 @@ fun ChampionTierListScreen(
                     "Guides",
                     "$setPrefix gameplay guides \u2014 beginner, econ, levelling, positioning",
                     "12 guides & tools",
-                    "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Ahri_0.jpg",
-                    stripBanner = false, wide = wide,
+                    "https://js-tft.co.uk/assets/home/browse-guides.jpg",
+                    stripBanner = true, wide = wide, stackFoot = !wide,
                     modifier = Modifier.fillMaxWidth().weight(0.8f)
                 ) { openNativePage("guides") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1713,7 +1717,7 @@ private fun BrowseCard(
                 // Icon-strip banners are shown whole (100% auto on the
                 // website), never cropped; splash art covers.
                 contentScale = if (stripBanner) ContentScale.FillWidth else ContentScale.Crop,
-                alignment = if (stripBanner) Alignment.TopCenter else Alignment.Center,
+                alignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)

@@ -41,3 +41,13 @@
 -dontwarn kotlin.**
 -dontwarn kotlinx.**
 -dontwarn **
+
+# CRASH FIX 14 Dec 2026: v1.0.207 (first R8-shrunk shipped build) auto-closed
+# on open. The keep rules above were not enough - something loaded at startup
+# (reflection/serialization/Compose/Firebase) was stripped or renamed.
+# Working app beats small download: keep everything, no obfuscation, no
+# optimisation, until shrink rules are proven on a real device.
+-keep class ** { *; }
+-keepnames class ** { *; }
+-dontobfuscate
+-dontoptimize

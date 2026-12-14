@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Teamfight Tactics patch day, one screen: current TFT patch, what changed, best meta comps, champions, items and augments — unofficial companion, no ads, no account, works offline.">
+<meta name="theme-color" content="#0a1128">
+<title>TFT Patch Day — Current Teamfight Tactics Patch, Meta Comps &amp; Changes | Tactician's Forge</title>
+<link rel="canonical" href="https://js-tft.co.uk/patch.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Tactician's Forge">
+<meta property="og:title" content="TFT Patch Day — Current Patch, Meta Comps &amp; Changes">
+<meta property="og:description" content="One screen for patch day: current TFT patch, meta comps with ranked stats, champions, items, augments and patch notes. Unofficial, no ads, no account.">
+<meta property="og:url" content="https://js-tft.co.uk/patch.html">
+<meta property="og:image" content="https://js-tft.co.uk/icon-512.png">
+<meta property="og:locale" content="en_GB">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="TFT Patch Day — Current Patch &amp; Meta Comps">
+<meta name="twitter:description" content="Current Teamfight Tactics patch, meta comps, champions, items and augments on one screen.">
+<meta name="twitter:image" content="https://js-tft.co.uk/icon-512.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebPage","name":"TFT Patch Day — Current Teamfight Tactics Patch, Meta Comps and Changes","url":"https://js-tft.co.uk/patch.html","description":"One screen for Teamfight Tactics patch day: current patch, meta comps with ranked stats, champions, items, augments and patch notes.","inLanguage":"en-GB","isPartOf":{"@type":"WebSite","name":"Tactician's Forge","url":"https://js-tft.co.uk/"},"about":{"@type":"VideoGame","name":"Teamfight Tactics"}}
+</script>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#0a1128;color:#eef2ff;line-height:1.5}
+main{max-width:720px;margin:0 auto;padding:24px 18px 48px}
+h1{font-size:1.7rem;line-height:1.2;margin:.4em 0}
+h2{font-size:1.15rem;margin:1.4em 0 .4em}
+a{color:#f5c451}
+.card{background:#131f42;border:1px solid #26366b;border-radius:14px;padding:16px;margin:14px 0}
+.btn{display:inline-block;background:#f5c451;color:#0a1128;font-weight:700;text-decoration:none;border:0;border-radius:10px;padding:12px 18px;margin:6px 8px 6px 0;cursor:pointer;font-size:1rem}
+.btn.alt{background:#26366b;color:#eef2ff}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid a{display:block;background:#131f42;border:1px solid #26366b;border-radius:12px;padding:14px;text-decoration:none;color:#eef2ff;font-weight:600}
+.grid a span{display:block;font-weight:400;color:#aebadd;font-size:.9rem;margin-top:4px}
+.muted{color:#aebadd;font-size:.92rem}
+#patchStatus{font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<p class="muted">Tactician's Forge — unofficial companion for Teamfight Tactics</p>
+<h1>TFT patch day, one screen</h1>
+<p>New patch landed? Start here: what's live, what changed, and which comps are winning — no account, no ads, nothing to sign up for.</p>
+
+<div class="card">
+<h2>Current patch</h2>
+<p id="patchStatus">Checking the latest patch…</p>
+<p class="muted" id="patchDetail">Live and PBE comps refresh automatically in the app.</p>
+<a class="btn" href="./#/patches">Read the patch notes</a>
+<a class="btn alt" href="./#/comps">See today's meta comps</a>
+</div>
+
+<h2>Patch-day checklist</h2>
+<div class="grid">
+<a href="./#/comps">Meta comps<span>Ranked stats, tiered, updated live</span></a>
+<a href="./#/browse">Champions &amp; traits<span>Costs, abilities, trait tiers</span></a>
+<a href="./#/browse">Items &amp; augments<span>Recipes and augment choices</span></a>
+<a href="./#/patches">Patch notes<span>LIVE and PBE, split clearly</span></a>
+</div>
+
+<div class="card">
+<h2>Never miss a patch</h2>
+<p>Join the Discord for patch-day discussion, or install this site as an app — it works offline and keeps the current patch on your home screen. No email, no account, no tracking.</p>
+<a class="btn" href="https://discord.gg/umsXNkMbSe" target="_blank" rel="noopener noreferrer">Join the Discord</a>
+<button class="btn alt" id="installBtn" type="button">Install the app</button>
+<p class="muted" id="installHint"></p>
+</div>
+
+<p class="muted">Unofficial companion — not endorsed by Riot Games. Teamfight Tactics is a trademark of Riot Games, Inc. No accounts, no contact form, no ads, no analytics and no tracking cookies; favourites and settings stay on your device.</p>
+<p><a href="./">Open Tactician's Forge</a></p>
+</main>
+<script>
+(function(){
+  var status=document.getElementById('patchStatus'),detail=document.getElementById('patchDetail');
+  fetch('data/patch_notes.json',{cache:'no-cache'}).then(function(r){return r.json()}).then(function(d){
+    var patches=d.patches||{},live=null,next=null;
+    Object.keys(patches).sort().forEach(function(k){
+      if(patches[k].status==='published')live={k:k,v:patches[k]};
+      else if(!next)next={k:k,v:patches[k]};
+    });
+    if(live){status.textContent='Patch '+live.k+' is live'+(live.v.published?' (published '+live.v.published+')':'')+'.';}
+    if(next){detail.textContent='Next up: patch '+next.k.replace('-pbe','')+(next.k.indexOf('pbe')>-1?' on PBE':'')+' — comps and notes appear here as soon as they publish.';}
+  }).catch(function(){status.textContent='Open the patch notes for the latest LIVE and PBE changes.';});
+  var evt=null,hint=document.getElementById('installHint');
+  window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();evt=e;});
+  document.getElementById('installBtn').addEventListener('click',function(){
+    if(evt){evt.prompt();evt=null;}
+    else{hint.textContent='Use your browser menu: Install app / Add to Home screen. It then works offline.';}
+  });
+  if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){});}
+})();
+</script>
+</body>
+</html>

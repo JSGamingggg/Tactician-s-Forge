@@ -87,7 +87,7 @@ android {
     release {
       isCrunchPngs = false
       isMinifyEnabled = true
-      isShrinkResources = true
+      isShrinkResources = false // resource shrinking broke CI build #199/#200; R8 minify still shrinks code
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -99,7 +99,7 @@ android {
       // downloads small. Signing is unchanged (debugConfig), so in-place
       // updates keep working; only debugger attach is given up.
       isMinifyEnabled = true
-      isShrinkResources = true
+      isShrinkResources = false // resource shrinking broke CI build #199/#200; R8 minify still shrinks code
       isDebuggable = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in

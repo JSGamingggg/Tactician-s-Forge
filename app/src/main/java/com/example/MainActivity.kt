@@ -1471,7 +1471,7 @@ private fun HomeToolTiles(onOpenTool: (String) -> Unit) {
                     }
                 }
                 repeat(3 - rowTiles.size) {
-                    if (!scrollHome) Spacer(modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -1847,7 +1847,7 @@ private fun ChampionTierListPage(
                                 )
                             }
                             repeat(columns - rowChampions.size) {
-                                if (!scrollHome) Spacer(modifier = Modifier.weight(1f))
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }

@@ -37,3 +37,7 @@
 -keep class com.example.update.** { *; }
 -keep class com.example.notifications.** { *; }
 -keep class com.example.overlay.** { *; }
+-dontwarn androidx.**
+-dontwarn kotlin.**
+-dontwarn kotlinx.**
+-dontwarn **

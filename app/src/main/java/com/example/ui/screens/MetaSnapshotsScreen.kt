@@ -1180,8 +1180,8 @@ fun CompDetailSheetContent(
                         trendValue == null || trendDataForming -> "forming"
                         abs(trendValue) < 0.005 -> "\u2014 steady"
                         trendValue < 0 ->
-                            "\u25bc ${String.format(Locale.US, "%.2f", abs(trendValue))}"
-                        else -> "\u25b2 ${String.format(Locale.US, "%.2f", trendValue)}"
+                            "${String.format(Locale.US, "%.2f", abs(trendValue))} better"
+                        else -> "${String.format(Locale.US, "%.2f", trendValue)} worse"
                     },
                     trend.color,
                     Modifier.weight(1f)

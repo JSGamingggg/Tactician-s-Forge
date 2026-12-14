@@ -472,7 +472,9 @@ internal fun fmtGames(games: Long): String =
 internal data class TrendLabel(val text: String, val color: Color)
 
 /**
- * Website trendHtml(): ▼ better (teal) / ▲ worse (pink) / — steady /
+ * Website trendHtml(): "0.19 better avg place" (teal) / "0.05 worse
+ * avg place" (pink) — plain words, no arrows (they read as inverted
+ * because a lower avg place is better) / — steady /
  * — forming (no trend yet, or no comp anywhere has a real trend).
  */
 internal fun trendLabel(comp: MetaComp, trendDataForming: Boolean): TrendLabel {
@@ -482,10 +484,10 @@ internal fun trendLabel(comp: MetaComp, trendDataForming: Boolean): TrendLabel {
         trend == null || trendDataForming -> TrendLabel("trend \u2014 forming", WebMuted)
         abs(trend) < 0.005 -> TrendLabel("trend \u2014 steady", WebMuted)
         trend < 0 -> TrendLabel(
-            "\u25bc ${String.format(Locale.US, "%.2f", abs(trend))} better", WebTeal
+            "${String.format(Locale.US, "%.2f", abs(trend))} better avg place", WebTeal
         )
         else -> TrendLabel(
-            "\u25b2 ${String.format(Locale.US, "%.2f", trend)} worse", WebTrendWorse
+            "${String.format(Locale.US, "%.2f", trend)} worse avg place", WebTrendWorse
         )
     }
 }

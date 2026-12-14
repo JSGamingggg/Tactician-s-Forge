@@ -1408,10 +1408,11 @@ function trendHtml(c) {
   const d = Number(c.trend);
   if (Math.abs(d) < 0.005) return `<span class="muted">trend — steady</span>`;
   /* Trend is avg-placement change vs the last data update: negative is
-     better (placing higher), so a down arrow is good here. */
+     better (placing higher). Plain words, no arrows — arrows read as
+     inverted because a lower place is better (Jordon, 14 Dec 2026). */
   return d < 0
-    ? `<span style="color:var(--teal)">▼ ${Math.abs(d).toFixed(2)} better</span>`
-    : `<span style="color:#f472b6">▲ ${d.toFixed(2)} worse</span>`;
+    ? `<span style="color:var(--teal)">${Math.abs(d).toFixed(2)} better avg place</span>`
+    : `<span style="color:#f472b6">${d.toFixed(2)} worse avg place</span>`;
 }
 function gamesHtml(c) {
   return hasRealStats(c) ? fmtNum(c.games) + " games" : "stats forming";
@@ -1431,7 +1432,7 @@ function trendText(c) {
   if (!hasRealStats(c) || c.trend == null || trendDataForming()) return "forming";
   const d = Number(c.trend);
   if (Math.abs(d) < 0.005) return "— steady";
-  return (d < 0 ? "▼ " : "▲ ") + Math.abs(d).toFixed(2);
+  return Math.abs(d).toFixed(2) + (d < 0 ? " better" : " worse");
 }
 /* Pivot options, derived from the data — never invented: other comps in
    the same environment that share this comp's carry, or share 4+ core
@@ -1852,7 +1853,7 @@ function renderCompDetail(id) {
     <div class="tag-row">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE · " + pbePatchLabel() : "LIVE · " + livePatchLabel())}</span><span class="pill">${esc(c.playstyle || "")}</span>${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
     ${hasRealStats(c) ? statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["PICK", String(c.pickRate) + "%", ""], ["GAMES", fmtNum(c.games), ""], ["TREND", trendText(c), ""]])
       : `<div class="notice">Stats forming — no ranked games back this guide yet, so no average, top-4, win or pick rate is shown.</div>`}
-    <p class="muted small" style="margin-bottom:10px">${compsUpdatedLine() ? esc(compsUpdatedLine()) + " · " : ""}${hasRealStats(c) ? "Trend is avg-place change vs the last update (▼ better). Games is the number of games behind this comp." : "Stats will appear here once ranked games back this comp."}</p>
+    <p class="muted small" style="margin-bottom:10px">${compsUpdatedLine() ? esc(compsUpdatedLine()) + " · " : ""}${hasRealStats(c) ? "Trend is avg-place change vs the last update (lower avg place is better). Games is the number of games behind this comp." : "Stats will appear here once ranked games back this comp."}</p>
     <p class="muted small" style="margin-bottom:10px">Contested: <b>${esc(contestedBand(c))}</b>${hasRealStats(c) ? " (from pick rate " + esc(String(c.pickRate)) + "%)" : ""} · Difficulty: <b>${esc(c.difficulty || "Not stated")}</b></p>
     <div class="comp-layout">
       <div>
@@ -3811,7 +3812,7 @@ function pbeLiveDiffHtml() {
   }).filter(Boolean).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
   if (!rows.length) return `<p class="muted small">No comp appears in both LIVE and PBE yet, so no diff can be computed.</p>`;
   return `<table class="dtable"><thead><tr><th>Comp</th><th>LIVE avg</th><th>PBE avg</th><th>Difference</th></tr></thead><tbody>
-    ${rows.slice(0, 12).map(r => `<tr><td><b>${esc(r.title)}</b></td><td>${r.live}</td><td>${r.pbe}</td><td>${r.delta < 0 ? "▼ " + Math.abs(r.delta).toFixed(2) + " better on PBE" : r.delta > 0 ? "▲ " + r.delta.toFixed(2) + " worse on PBE" : "Same"}</td></tr>`).join("")}
+    ${rows.slice(0, 12).map(r => `<tr><td><b>${esc(r.title)}</b></td><td>${r.live}</td><td>${r.pbe}</td><td>${r.delta < 0 ? Math.abs(r.delta).toFixed(2) + " better avg place on PBE" : r.delta > 0 ? r.delta.toFixed(2) + " worse avg place on PBE" : "Same"}</td></tr>`).join("")}
   </tbody></table>
   <p class="muted small" style="margin-top:8px">PBE numbers come from PBE games; LIVE numbers from ranked games. A comp can look stronger on PBE simply because PBE lobbies play differently — treat the diff as a signal, not a verdict.</p>`;
 }
@@ -3825,8 +3826,8 @@ function moversHtml() {
   const fallers = all.filter(c => c.trend > 0).sort((a, b) => b.trend - a.trend).slice(0, 5);
   const row = c => `<tr><td><b>${esc(c.title)}</b></td><td>${esc(c.env === "pbe" ? "PBE" : "LIVE")}</td><td>${c.avgPlacement}</td><td>${trendHtml(c)}</td></tr>`;
   return `<div class="meta-grid">
-    <div><h3 style="color:var(--teal)">▲ Rising</h3><table class="dtable"><thead><tr><th>Comp</th><th>Env</th><th>Avg</th><th>Trend</th></tr></thead><tbody>${risers.map(row).join("") || `<tr><td colspan="4">None</td></tr>`}</tbody></table></div>
-    <div><h3 style="color:#f472b6">▼ Falling</h3><table class="dtable"><thead><tr><th>Comp</th><th>Env</th><th>Avg</th><th>Trend</th></tr></thead><tbody>${fallers.map(row).join("") || `<tr><td colspan="4">None</td></tr>`}</tbody></table></div>
+    <div><h3 style="color:var(--teal)">Rising</h3><table class="dtable"><thead><tr><th>Comp</th><th>Env</th><th>Avg</th><th>Trend</th></tr></thead><tbody>${risers.map(row).join("") || `<tr><td colspan="4">None</td></tr>`}</tbody></table></div>
+    <div><h3 style="color:#f472b6">Falling</h3><table class="dtable"><thead><tr><th>Comp</th><th>Env</th><th>Avg</th><th>Trend</th></tr></thead><tbody>${fallers.map(row).join("") || `<tr><td colspan="4">None</td></tr>`}</tbody></table></div>
   </div>
   <p class="muted small" style="margin-top:8px">Trend is avg-place change vs the last update. ${compsUpdatedLine() ? esc(compsUpdatedLine()) + "." : ""}</p>`;
 }

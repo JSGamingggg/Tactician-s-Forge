@@ -78,9 +78,12 @@ fun AppUpdateInAppBanner(
     modifier: Modifier = Modifier
 ) {
     val status = updateState.status
-    val visible = status is AppUpdateStatus.UpdateAvailable ||
+    // One progress display at a time: while the update sheet is open it
+    // already shows download progress, so hide the banner behind it.
+    val visible = !updateState.showPromptModal && (
+        status is AppUpdateStatus.UpdateAvailable ||
         status is AppUpdateStatus.Downloading ||
-        status is AppUpdateStatus.ReadyToInstall
+        status is AppUpdateStatus.ReadyToInstall)
 
     AnimatedVisibility(
         visible = visible,
@@ -448,12 +451,11 @@ fun AppUpdatePromptDialog(
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         )
-                        val commitTag = release.parsedCommitSha?.take(7)?.let { " • Commit $it" }.orEmpty()
                         Text(
                             text = if (isUpToDateView) {
-                                "Currently installed$commitTag"
+                                "Currently installed"
                             } else {
-                                "Installed: ${updateState.installedVersionLabel}$commitTag"
+                                "Installed: ${updateState.installedVersionLabel}"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -466,11 +468,27 @@ fun AppUpdatePromptDialog(
                     val dlLabel = AppUpdateCoordinator.formatMegabytes(status.bytesDownloaded)
                     val totLabel = AppUpdateCoordinator.formatMegabytes(status.totalBytes)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val speedLabel = when {
+                            status.bytesPerSecond >= 1024L * 1024L ->
+                                String.format(java.util.Locale.UK, "%.1f MB/s", status.bytesPerSecond / (1024.0 * 1024.0))
+                            status.bytesPerSecond > 0L ->
+                                "${status.bytesPerSecond / 1024L} KB/s"
+                            else -> ""
+                        }
+                        val etaLabel = when {
+                            status.etaSeconds in 0L..59L -> "about ${status.etaSeconds}s left"
+                            status.etaSeconds >= 60L -> "about ${(status.etaSeconds + 59L) / 60L} min left"
+                            else -> ""
+                        }
+                        val speedSuffix = listOf(speedLabel, etaLabel)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" • ")
+                            .let { if (it.isBlank()) "" else " • $it" }
                         Text(
                             text = if (dlLabel.isNotBlank() && totLabel.isNotBlank()) {
-                                "Downloading APK… $pct% ($dlLabel / $totLabel)"
+                                "Downloading update… $pct% ($dlLabel / $totLabel)$speedSuffix"
                             } else {
-                                "Downloading APK… $pct%"
+                                "Downloading update… $pct%$speedSuffix"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
@@ -511,7 +529,7 @@ fun AppUpdatePromptDialog(
 
                 if (!isUpToDateView) {
                     Text(
-                        text = "Your saved comps, favorites, and overlay settings stay intact.",
+                        text = "Your saved comps, favourites and overlay settings stay intact.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

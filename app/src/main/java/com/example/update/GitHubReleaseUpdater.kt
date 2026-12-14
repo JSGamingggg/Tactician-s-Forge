@@ -103,7 +103,9 @@ sealed interface AppUpdateStatus {
         val release: GitHubReleaseInfo,
         val progress: Float,
         val bytesDownloaded: Long,
-        val totalBytes: Long
+        val totalBytes: Long,
+        val bytesPerSecond: Long = 0L,
+        val etaSeconds: Long = -1L
     ) : AppUpdateStatus
     data class ReadyToInstall(
         val release: GitHubReleaseInfo,
@@ -214,6 +216,11 @@ object GitHubReleaseParser {
                 .trim()
             if (line.length < 4) continue
             if (metadataLineRegex.matches(line) || boilerplateLineRegex.matches(line)) continue
+            // Plain English only: drop raw commit jargon (code identifiers,
+            // revert/guard/refactor/CI talk) from the user-facing changelog.
+            if (Regex("(?-i:\\b[a-z]+[A-Z][A-Za-z]*\\b)").containsMatchIn(line)) continue
+            if (Regex("^(revert|refactor|chore|ci|build)\\b", RegexOption.IGNORE_CASE).containsMatchIn(line)) continue
+            if (Regex("\\b(guard|compile[rs]?|workflow|commit|proguard|r8|minify|gradle)\\b", RegexOption.IGNORE_CASE).containsMatchIn(line)) continue
             if (line.startsWith("http://", ignoreCase = true) || line.startsWith("https://", ignoreCase = true)) continue
             val normalizedKey = line.lowercase(Locale.US)
             if (seen.add(normalizedKey)) {
@@ -1338,7 +1345,8 @@ object AppUpdateCoordinator {
         startUrl: String,
         useOctetStreamAccept: Boolean,
         githubToken: String?,
-        versionName: String
+        versionName: String,
+        rangeStartBytes: Long = 0L
     ): Response {
         val noRedirectClient = httpClient.newBuilder()
             .followRedirects(false)
@@ -1360,6 +1368,9 @@ object AppUpdateCoordinator {
                     if (currentUseOctet) "application/octet-stream" else "*/*"
                 )
                 .get()
+            if (rangeStartBytes > 0L) {
+                reqBuilder.header("Range", "bytes=$rangeStartBytes-")
+            }
             // Only transmit GitHub PAT to github.com / api.github.com, never to redirected CDN/S3 hosts
             if (!githubToken.isNullOrBlank() && isGitHubAuthHost(currentUrl)) {
                 reqBuilder.header("Authorization", "Bearer $githubToken")
@@ -1509,13 +1520,23 @@ object AppUpdateCoordinator {
                     rawFileName = release.apkAssetName.ifBlank { "tfts_helper_${release.tagName}.apk" }
                 )
                 val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
+                // Resume an interrupted download of this exact release instead
+                // of starting again: keep the .part file and ask GitHub's CDN
+                // for the remaining bytes with a Range request.
+                val expectedTotal = release.apkSizeBytes.coerceAtLeast(0L)
+                var resumeFrom = if (tempFile.isFile) tempFile.length() else 0L
+                if (resumeFrom <= 0L || (expectedTotal > 0L && resumeFrom >= expectedTotal)) {
+                    if (tempFile.exists()) tempFile.delete()
+                    resumeFrom = 0L
+                }
 
                 var response = openVerifiedGitHubDownload(
                     httpClient = httpClient,
                     startUrl = primaryUrl,
                     useOctetStreamAccept = useOctetForPrimary,
                     githubToken = githubToken,
-                    versionName = installed.versionName
+                    versionName = installed.versionName,
+                    rangeStartBytes = resumeFrom
                 )
                 // If authenticated API asset call failed with 401/403/404 and a public download URL exists, retry without token
                 if (!response.isSuccessful &&
@@ -1529,25 +1550,43 @@ object AppUpdateCoordinator {
                         startUrl = release.apkDownloadUrl,
                         useOctetStreamAccept = false,
                         githubToken = null,
-                        versionName = installed.versionName
+                        versionName = installed.versionName,
+                        rangeStartBytes = resumeFrom
                     )
                 }
 
                 response.use { resp ->
+                    if (resp.code == 416 && resumeFrom > 0L) {
+                        // Server says our partial file is already complete/invalid; restart clean.
+                        tempFile.delete()
+                        throw IllegalStateException("Download restarted — tap Update again.")
+                    }
                     if (!resp.isSuccessful) {
                         throw IllegalStateException("GitHub APK download failed (HTTP ${resp.code}).")
                     }
                     val body = resp.body ?: throw IllegalStateException("GitHub returned an empty APK response.")
-                    val contentLength = body.contentLength().takeIf { it > 0L } ?: release.apkSizeBytes.coerceAtLeast(0L)
+                    // 206 = server honoured the Range request, append to the
+                    // partial file. 200 = full body, start from scratch.
+                    val appending = resumeFrom > 0L && resp.code == 206
+                    val startOffset = if (appending) resumeFrom else 0L
+                    val remainingLength = body.contentLength().takeIf { it > 0L }
+                    val contentLength = when {
+                        remainingLength != null -> startOffset + remainingLength
+                        expectedTotal > 0L -> expectedTotal
+                        else -> 0L
+                    }
                     if (contentLength > MAX_APK_SIZE_BYTES) {
                         throw IllegalStateException("Release APK exceeds safety size limit.")
                     }
 
                     body.byteStream().use { input ->
-                        java.io.BufferedOutputStream(FileOutputStream(tempFile), 256 * 1024).use { output ->
-                            val buffer = ByteArray(128 * 1024)
-                            var totalRead = 0L
+                        java.io.BufferedOutputStream(FileOutputStream(tempFile, appending), 256 * 1024).use { output ->
+                            val buffer = ByteArray(256 * 1024)
+                            var totalRead = startOffset
                             var lastUiUpdateMs = 0L
+                            var speedSampleBytes = startOffset
+                            var speedSampleMs = System.currentTimeMillis()
+                            var bytesPerSecond = 0L
                             while (true) {
                                 val read = input.read(buffer)
                                 if (read == -1) break
@@ -1557,12 +1596,25 @@ object AppUpdateCoordinator {
                                 }
                                 output.write(buffer, 0, read)
                                 val now = System.currentTimeMillis()
-                                if (now - lastUiUpdateMs >= 120L || (contentLength > 0L && totalRead >= contentLength)) {
+                                if (now - lastUiUpdateMs >= 250L || (contentLength > 0L && totalRead >= contentLength)) {
                                     lastUiUpdateMs = now
+                                    val elapsedMs = now - speedSampleMs
+                                    if (elapsedMs >= 500L) {
+                                        val instant = (totalRead - speedSampleBytes) * 1000L / elapsedMs
+                                        bytesPerSecond = if (bytesPerSecond <= 0L) instant
+                                            else (bytesPerSecond * 2L + instant) / 3L
+                                        speedSampleBytes = totalRead
+                                        speedSampleMs = now
+                                    }
                                     val progress = if (contentLength > 0L) {
                                         (totalRead.toFloat() / contentLength.toFloat()).coerceIn(0f, 1f)
                                     } else {
                                         0f
+                                    }
+                                    val etaSeconds = if (bytesPerSecond > 0L && contentLength > totalRead) {
+                                        (contentLength - totalRead) / bytesPerSecond
+                                    } else {
+                                        -1L
                                     }
                                     _uiState.update { state ->
                                         state.copy(
@@ -1570,7 +1622,9 @@ object AppUpdateCoordinator {
                                                 release = release,
                                                 progress = progress,
                                                 bytesDownloaded = totalRead,
-                                                totalBytes = contentLength
+                                                totalBytes = contentLength,
+                                                bytesPerSecond = bytesPerSecond,
+                                                etaSeconds = etaSeconds
                                             )
                                         )
                                     }

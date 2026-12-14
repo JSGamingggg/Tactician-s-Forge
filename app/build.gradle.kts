@@ -100,7 +100,7 @@ android {
       // downloads small. Signing is unchanged (debugConfig), so in-place
       // updates keep working; only debugger attach is given up.
       isMinifyEnabled = true
-      isShrinkResources = true
+      isShrinkResources = false
       isDebuggable = false
       buildConfigField("boolean", "ROLLING_DEBUG_ASSET", "true")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

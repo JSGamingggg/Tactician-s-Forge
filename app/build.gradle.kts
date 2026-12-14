@@ -99,9 +99,8 @@ android {
       // release build (R8 tree-shaking + resource shrinking) to keep update
       // downloads small. Signing is unchanged (debugConfig), so in-place
       // updates keep working; only debugger attach is given up.
-      isMinifyEnabled = false
+      isMinifyEnabled = true
       isShrinkResources = false
-      isDebuggable = false
       buildConfigField("boolean", "ROLLING_DEBUG_ASSET", "true")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in

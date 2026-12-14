@@ -668,9 +668,8 @@ fun AppUpdateSettingsCard(
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        val commitTag = updateState.installedCommitShort?.let { " • $it" }.orEmpty()
-                        Text(
-                            text = "Installed: ${updateState.installedVersionLabel}$commitTag",
+                                                Text(
+                            text = "Installed: ${updateState.installedVersionLabel}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.secondary
                         )

@@ -801,13 +801,15 @@ class MainViewModel(
                             add("Comps updated")
                         }
                     }
+                    // Plain words only: internal sync details (counts,
+                    // cache, source) never show to the user.
                     if (updates.isNotEmpty()) {
-                        _snackbarMessage.value = "Updated LIVE & PBE meta: ${updates.joinToString(", ")}"
+                        _snackbarMessage.value = "Updated: ${updates.joinToString(", ")}"
                     } else if (!onlyNotifyOnChanges) {
                         _snackbarMessage.value = if (sync.syncedFromNetwork) {
-                            "Replaced LIVE (${freshBundle.liveComps.size}) & PBE (${freshBundle.pbeComps.size}) comps from Tier S down."
+                            "You're up to date."
                         } else {
-                            "Offline mode — using persistent device cache."
+                            "You're offline — showing what's saved on this device."
                         }
                     }
                 }

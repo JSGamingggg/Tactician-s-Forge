@@ -507,8 +507,28 @@ private fun MainWorkspace(
                 snackbarHost = {
                     SnackbarHost(
                         hostState = snackbarHostState,
-                        modifier = Modifier.padding(bottom = 54.dp)
-                    )
+                        modifier = Modifier.padding(bottom = 54.dp, start = 16.dp, end = 16.dp)
+                    ) { data ->
+                        // Website .toast: dark card2 pill, teal border,
+                        // centred 14px text — never the stock white bar.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFF1A2347))
+                                .border(1.dp, WebTeal, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                data.visuals.message,
+                                color = MistText,
+                                fontSize = 14.sp,
+                                lineHeight = 18.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
                 },
                 bottomBar = {
                     if (!useNavRail) {
@@ -1159,10 +1179,11 @@ private fun HomeScreen(
     BoxWithConstraints(modifier = modifier.background(ObsidianVoid)) {
         val wide = maxWidth >= 900.dp
         val short = maxHeight < 560.dp
+        val scrollHome = maxHeight < 720.dp
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (short) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .then(if (scrollHome) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(start = 14.dp, end = 14.dp, top = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -1173,22 +1194,50 @@ private fun HomeScreen(
                 liveVersionInfo = liveVersionInfo,
                 showCountPill = wide
             )
-            HomeHero(
-                title = "BROWSE",
-                subtitle = "Champions \u00B7 Items \u00B7 Augments",
-                championName = "Ahri",
-                environment = environment,
-                modifier = if (short) Modifier.height(132.dp) else Modifier.weight(1f),
-                onClick = onBrowse
-            )
-            HomeHero(
-                title = "COMPOSITIONS",
-                subtitle = "$liveCompCount live comps \u00B7 $pbeCompCount PBE comps",
-                championName = "Yone",
-                environment = environment,
-                modifier = if (short) Modifier.height(132.dp) else Modifier.weight(1f),
-                onClick = onComps
-            )
+            // Website mobile: header + both halves + tools + foot fit
+            // one screen (halves flex, min 150px). Uncapped weight(1f)
+            // heroes pushed the tier-list tile and foot off-screen and
+            // centre-cropped Yone into an extreme face close-up, so cap
+            // portrait heroes at 180dp (132dp short/landscape, as the
+            // website landscape rule) and let wide layouts share a row
+            // like the website 2-column split.
+            if (wide) {
+                Row(
+                    modifier = if (scrollHome) Modifier.height(220.dp) else Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    HomeHero(
+                        title = "BROWSE",
+                        subtitle = "Champions \u00B7 Items \u00B7 Augments",
+                        artworkUrl = "https://js-tft.co.uk/assets/home/Ahri_0.jpg",
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        onClick = onBrowse
+                    )
+                    HomeHero(
+                        title = "COMPOSITIONS",
+                        subtitle = "$liveCompCount live comps \u00B7 $pbeCompCount PBE comps",
+                        artworkUrl = "https://js-tft.co.uk/assets/home/Yone_0.jpg",
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        onClick = onComps
+                    )
+                }
+            } else {
+                HomeHero(
+                    title = "BROWSE",
+                    subtitle = "Champions \u00B7 Items \u00B7 Augments",
+                    artworkUrl = "https://js-tft.co.uk/assets/home/Ahri_0.jpg",
+                    modifier = Modifier.height(if (short) 132.dp else 180.dp),
+                    onClick = onBrowse
+                )
+                HomeHero(
+                    title = "COMPOSITIONS",
+                    subtitle = "$liveCompCount live comps \u00B7 $pbeCompCount PBE comps",
+                    artworkUrl = "https://js-tft.co.uk/assets/home/Yone_0.jpg",
+                    modifier = Modifier.height(if (short) 132.dp else 180.dp),
+                    onClick = onComps
+                )
+                if (!scrollHome) Spacer(modifier = Modifier.weight(1f))
+            }
             HomeToolTiles(onOpenTool = onOpenTool)
             Text(
                 text = "Unofficial companion \u2014 not endorsed by Riot Games. " +
@@ -1311,20 +1360,14 @@ private fun HomeHeaderCard(
 private fun HomeHero(
     title: String,
     subtitle: String,
-    championName: String,
-    environment: TftEnvironment,
+    artworkUrl: String,
     modifier: Modifier,
     onClick: () -> Unit
 ) {
-    // Artwork comes through the app's existing image loader from the
-    // catalog/data URLs already in the app (same champions as the
-    // website heroes) — never hotlinked from the website. The
+    // Exact website hero assets (assets/home/Ahri_0.jpg, Yone_0.jpg
+    // 1024x604) via the same invisible data route Browse cards use,
+    // so framing matches the website cover/centre crop. The
     // gradient behind keeps the hero intact offline.
-    val catalogRevision = TftAssetIconResolver.catalogRevision
-    val artworkUrl = remember(championName, environment, catalogRevision) {
-        val urls = TftAssetIconResolver.resolveChampionIconFallbackUrls(championName, environment)
-        urls.firstOrNull { TftAssetIconResolver.isWideSplashIconUrl(it) } ?: urls.firstOrNull()
-    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -1335,7 +1378,7 @@ private fun HomeHero(
             .border(1.dp, SlateOutline, RoundedCornerShape(20.dp))
             .clickable { onClick() }
     ) {
-        if (!artworkUrl.isNullOrBlank()) {
+        if (artworkUrl.isNotBlank()) {
             AsyncImage(
                 model = artworkUrl,
                 contentDescription = null,
@@ -1428,7 +1471,7 @@ private fun HomeToolTiles(onOpenTool: (String) -> Unit) {
                     }
                 }
                 repeat(3 - rowTiles.size) {
-                    Spacer(modifier = Modifier.weight(1f))
+                    if (!scrollHome) Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -1804,7 +1847,7 @@ private fun ChampionTierListPage(
                                 )
                             }
                             repeat(columns - rowChampions.size) {
-                                Spacer(modifier = Modifier.weight(1f))
+                                if (!scrollHome) Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }

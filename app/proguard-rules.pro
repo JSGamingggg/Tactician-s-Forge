@@ -21,3 +21,19 @@
 -keep class com.example.data.repository.OverlayPinSnapshot { *; }
 -keep class com.example.data.repository.LocalFavoriteRecord { *; }
 -keep class com.example.update.** { *; }
+
+# R8 full-mode: optional/transitive classes referenced by Firebase, Play
+# services, credentials and Moshi are not all on the compile classpath.
+-dontwarn com.google.**
+-dontwarn com.squareup.**
+-dontwarn okhttp3.**
+-dontwarn retrofit2.**
+-dontwarn androidx.credentials.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+-keepattributes RuntimeVisibleAnnotations,RuntimeInvisibleAnnotations
+-keep class com.example.data.** { *; }
+-keep class com.example.update.** { *; }
+-keep class com.example.notifications.** { *; }
+-keep class com.example.overlay.** { *; }

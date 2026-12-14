@@ -45,7 +45,7 @@ log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [build] $*" | tee -a "$LOG"; }
 fail() { log "FAIL: $*"; exit 1; }
 
 log "starting (repo=$REPO_DIR live=$LIVE_DIR)"
-for f in index.html style.css app.js localize_images.py fetch_catalog.py fetch_comps.py fetch_patch_notes.py publish_catalog_ping.py validate_icons.py check_website.py robots.txt sitemap.xml icon-192.png icon-512.png apple-touch-icon.png favicon.ico manifest.webmanifest sw.js data/set19_guides.json data/set19_trait_details.json; do
+for f in index.html patch.html style.css app.js localize_images.py fetch_catalog.py fetch_comps.py fetch_patch_notes.py publish_catalog_ping.py validate_icons.py check_website.py robots.txt sitemap.xml icon-192.png icon-512.png apple-touch-icon.png favicon.ico manifest.webmanifest sw.js data/set19_guides.json data/set19_trait_details.json; do
   [ -s "$SRC_DIR/$f" ] || fail "site source missing/empty: $SRC_DIR/$f"
 done
 # Browse banners: regenerate the Items/Augments icon strips from the
@@ -67,7 +67,7 @@ done
 rm -rf "$STAGE"
 mkdir -p "$STAGE/data"
 
-cp "$SRC_DIR/index.html" "$SRC_DIR/style.css" "$SRC_DIR/app.js" \
+cp "$SRC_DIR/index.html" "$SRC_DIR/patch.html" "$SRC_DIR/style.css" "$SRC_DIR/app.js" \
    "$SRC_DIR/manifest.webmanifest" "$SRC_DIR/sw.js" "$SRC_DIR/robots.txt" "$SRC_DIR/sitemap.xml" \
    "$SRC_DIR/icon-192.png" "$SRC_DIR/icon-512.png" "$SRC_DIR/apple-touch-icon.png" "$SRC_DIR/favicon.ico" "$STAGE/"
 cp "$SRC_DIR/data/set19_guides.json" "$STAGE/data/"

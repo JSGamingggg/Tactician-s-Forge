@@ -57,6 +57,7 @@ android {
     versionCode = ciVersionCode
     versionName = ciVersionName
 
+    buildConfigField("boolean", "ROLLING_DEBUG_ASSET", "false")
     buildConfigField("String", "GIT_COMMIT_SHA", "\"$ciGitCommitSha\"")
     buildConfigField("long", "BUILD_TIMESTAMP_MS", "${ciBuildTimestampMs}L")
     buildConfigField("String", "RESOLVED_GITHUB_REPO", "\"$resolvedGithubRepo\"")
@@ -87,7 +88,7 @@ android {
     release {
       isCrunchPngs = false
       isMinifyEnabled = true
-      isShrinkResources = false // resource shrinking broke CI build #199/#200; R8 minify still shrinks code
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -99,8 +100,9 @@ android {
       // downloads small. Signing is unchanged (debugConfig), so in-place
       // updates keep working; only debugger attach is given up.
       isMinifyEnabled = true
-      isShrinkResources = false // resource shrinking broke CI build #199/#200; R8 minify still shrinks code
+      isShrinkResources = true
       isDebuggable = false
+      buildConfigField("boolean", "ROLLING_DEBUG_ASSET", "true")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.

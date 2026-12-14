@@ -674,7 +674,10 @@ object AppUpdateCoordinator {
             versionName = BuildConfig.VERSION_NAME,
             gitCommitSha = BuildConfig.GIT_COMMIT_SHA,
             buildTimestampMs = BuildConfig.BUILD_TIMESTAMP_MS,
-            isDebugBuild = isDebuggable || BuildConfig.DEBUG
+            // Rolling latest-apk asset is the debug-signed build even though it is
+            // now shrunk/non-debuggable, so asset selection must not rely on the
+            // debuggable flag alone or updates would pick a differently-signed APK.
+            isDebugBuild = isDebuggable || BuildConfig.DEBUG || BuildConfig.ROLLING_DEBUG_ASSET
         )
     }
 

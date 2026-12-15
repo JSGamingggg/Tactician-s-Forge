@@ -1042,3 +1042,30 @@ header:has(.mobile-back:not(.show)){display:none}
 .ios-install-hint{position:fixed; left:50%; transform:translateX(-50%); bottom:calc(var(--nav-h) + 10px + env(safe-area-inset-bottom, 0px)); z-index:60; display:flex; align-items:center; gap:8px; max-width:92vw; background:var(--card2); border:1px solid var(--line); color:var(--muted); padding:7px 8px 7px 14px; border-radius:999px; font-size:12.5px; white-space:nowrap; box-shadow:0 4px 16px rgba(0,0,0,.45)}
 .ios-install-hint-close{background:none; border:0; color:var(--muted); font-size:16px; line-height:1; padding:2px 6px; cursor:pointer}
 @media (min-width:900px){.ios-install-hint{bottom:calc(14px + env(safe-area-inset-bottom, 0px))}}
+
+/* ---------- Comp overlay window (15 Dec 2026) ---------- */
+.comp-card-wrap{position:relative; min-width:0}
+.comp-card-wrap .comp-card{height:100%}
+.comp-overlay-btn{position:absolute; right:10px; bottom:10px; z-index:2; background:var(--card2); color:var(--gold); border:1px solid var(--gold-dim); border-radius:999px; padding:5px 11px; font-size:12px; font-weight:700; cursor:pointer}
+.comp-overlay-btn:hover{border-color:var(--gold); color:var(--text)}
+.comp-overlay{position:fixed; z-index:90; display:flex; flex-direction:column; background:var(--bg2); border:1px solid var(--gold-dim); border-radius:14px; box-shadow:0 14px 44px rgba(0,0,0,.6); overflow:hidden; max-width:calc(100vw - 8px); max-height:calc(100dvh - 8px)}
+.ov-head{display:flex; align-items:center; gap:6px; padding:9px 10px 9px 14px; background:var(--card2); border-bottom:1px solid var(--line); cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; flex:none}
+.ov-head:active{cursor:grabbing}
+.ov-head-pip{cursor:default}
+.ov-title{flex:1; min-width:0; font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.ov-btn{flex:none; width:30px; height:30px; border-radius:8px; background:var(--card); border:1px solid var(--line); color:var(--text); font-size:17px; line-height:1; cursor:pointer}
+.ov-btn:hover{border-color:var(--gold)}
+.ov-body{overflow-y:auto; padding:12px 14px calc(16px + env(safe-area-inset-bottom, 0px)); -webkit-overflow-scrolling:touch}
+.comp-overlay.min .ov-body,.comp-overlay.min .ov-resize{display:none}
+.ov-meta{display:flex; flex-wrap:wrap; gap:6px; align-items:center}
+.ov-stats{color:var(--muted); font-size:12.5px; margin-top:7px}
+.ov-h{font-size:13px; color:var(--gold); margin:14px 0 7px}
+.ov-unit{display:flex; align-items:center; gap:10px; padding:5px 0; border-bottom:1px solid rgba(42,53,96,.5)}
+.ov-unit .face{flex:none}
+.ov-unit-body{display:flex; flex-direction:column; min-width:0; font-size:13px}
+.ov-unit-body span{color:var(--muted); font-size:12px}
+.ov-tip{font-size:13px; color:var(--muted); margin:0 0 8px}
+.ov-tip b{color:var(--text)}
+.ov-resize{position:absolute; right:0; bottom:0; width:30px; height:30px; cursor:nwse-resize; touch-action:none; background:linear-gradient(135deg, transparent 55%, var(--gold-dim) 56%, var(--gold-dim) 64%, transparent 65%, transparent 74%, var(--gold-dim) 75%, var(--gold-dim) 83%, transparent 84%)}
+.ov-pip-body{padding:0; min-height:0}
+.ov-pip-body .ov-head b{flex:1; font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}

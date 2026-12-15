@@ -1537,14 +1537,14 @@ function renderCompList(scope) {
   const el = (scope || document).querySelector("#compList");
   if (!list.length) { el.innerHTML = `<div class="empty">${compsForEnv().length ? "No comps match that filter." : "Comp data has not loaded yet — check back after the next site build."}</div>`; return; }
   const cardHtml = c => `
-      <a class="comp-card" href="#/comp/${encodeURIComponent(c.id)}">
+      <div class="comp-card-wrap"><a class="comp-card" href="#/comp/${encodeURIComponent(c.id)}">
         <div class="comp-top"><b>${esc(c.title)}</b>${tierPill(c.tier)}</div>
         <div class="comp-meta">${esc(c.playstyle || "")} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")}${hasRealStats(c) ? ` · avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}% · win ${esc(String(c.winRate))}% · pick ${esc(String(c.pickRate))}%` : " · stats forming"}</div>
         <div class="comp-meta">${esc(gamesHtml(c))} · ${trendHtml(c)}</div>
         <div class="comp-traits">${(c.traits || []).slice(0, 4).map(t => { const name = t.replace(/^\d+\s+/, ""); const count = (t.match(/^\d+\s+/) || [""])[0]; return `<span class="pill">${esc(count + traitDisplayName(name))}</span>`; }).join("")}</div>
         <div class="roster">${(c.hex || []).slice(0, 9).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[D19.championCosts && D19.championCosts[h.unit] || h.cost] || "c1", h.items, h.carry)).join("")}</div>
         <div class="comp-src">${isFav("comps", c.id) ? "★ Saved" : ""}</div>
-      </a>`;
+      </a><button type="button" class="comp-overlay-btn" data-comp-overlay="${esc(c.id)}" aria-label="Open ${esc(c.title)} in overlay window">⧉ Overlay</button></div>`;
   if (compUI.sort !== "tier") {
     const key = { avg: c => c.avgPlacement ?? 99, win: c => -(c.winRate ?? -1), top4: c => -(c.top4Rate ?? -1), pick: c => -(c.pickRate ?? -1), games: c => -(c.games || 0) }[compUI.sort] || (c => c.avgPlacement ?? 99);
     list = list.slice().sort((a, b) => key(a) - key(b));
@@ -1847,7 +1847,7 @@ function renderCompDetail(id) {
   const carries = (c.hex || []).filter(h => h.carry);
   $("#view").innerHTML = `
   <section>
-    <p class="comp-actions"><a href="#/comps">← All comps</a>${c.teamPlannerCode ? ` <button class="btn teal-o" data-copycode="${esc(c.id)}">⧉ Code</button>` : ""} <button class="btn ${favd ? "gold" : "ghost"}" data-fav="comps:${esc(c.id)}">${favd ? "★ Saved" : "☆ Save comp"}</button> ${skinsToggleHtml()}</p>
+    <p class="comp-actions"><a href="#/comps">← All comps</a>${c.teamPlannerCode ? ` <button class="btn teal-o" data-copycode="${esc(c.id)}">⧉ Code</button>` : ""} <button class="btn ghost" data-comp-overlay="${esc(c.id)}">⧉ Overlay</button> <button class="btn ${favd ? "gold" : "ghost"}" data-fav="comps:${esc(c.id)}">${favd ? "★ Saved" : "☆ Save comp"}</button> ${skinsToggleHtml()}</p>
     <h1>${esc(c.title)}</h1>
     <p class="sub">${esc(c.metaTitle || "")}</p>
     <div class="tag-row">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE · " + pbePatchLabel() : "LIVE · " + livePatchLabel())}</span><span class="pill">${esc(c.playstyle || "")}</span>${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
@@ -4017,6 +4017,155 @@ async function startLiveSync() {
 }
 window.TFH_READY = loadData().then(() => { checkPatchAlerts(); startLiveSync(); route(); });
 
+
+/* ---------- Comp overlay window (15 Dec 2026) ----------
+   Jordon: a button on a comp that loads a resizable window like the
+   app overlay, on desktop and iOS. Desktop Chrome/Edge get a real
+   floating Document Picture-in-Picture window (floats over other
+   windows, native drag/resize); everywhere else — iOS Safari and
+   Android included — the same content opens as an in-page floating
+   window dragged by its header and resized by its corner handle
+   (mouse + touch). One window at a time; opening another comp
+   replaces the content. Position/size remembered on this device.
+   The Android app already has its own overlay, so no app change. */
+const COMP_OVERLAY_KEY = "tf-comp-overlay-geom-v1";
+let compOverlayEl = null;
+let compOverlayPip = null;
+function compOverlayGeom() {
+  const vw = window.innerWidth, vh = window.innerHeight;
+  let g = null;
+  try { g = JSON.parse(localStorage.getItem(COMP_OVERLAY_KEY) || "null"); } catch (e) {}
+  const w = Math.min(Math.max((g && g.w) || 380, 260), Math.max(260, vw - 16));
+  const h = Math.min(Math.max((g && g.h) || 520, 240), Math.max(240, vh - 16));
+  const x = Math.min(Math.max((g && g.x != null) ? g.x : vw - w - 12, 4), Math.max(4, vw - w - 4));
+  const y = Math.min(Math.max((g && g.y != null) ? g.y : 64, 4), Math.max(4, vh - 64));
+  return { x, y, w, h };
+}
+function compOverlaySaveGeom(g) {
+  try { localStorage.setItem(COMP_OVERLAY_KEY, JSON.stringify(g)); } catch (e) {}
+}
+function compOverlayHtml(c) {
+  const units = (c.hex || []).map(h => {
+    const cost = (D19.championCosts && D19.championCosts[h.unit]) || h.cost || 3;
+    return `<div class="ov-unit">${faceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items, h.carry)}
+      <span class="ov-unit-body"><b>${esc(h.unit)}${h.carry ? ` <span class="pill gold">Carry</span>` : ""}${h.stars >= 3 ? ` <span class="pill">3★</span>` : ""}</b>
+      <span>${cost} cost${(h.items || []).length ? " · " + esc(h.items.join(" · ")) : " · no items"}</span></span></div>`;
+  }).join("");
+  const chips = (names, iconFn) => `<div class="tag-row">${names.map(n =>
+    `<span class="item-chip">${iconFn ? iconFn(n) : ""}${esc(n)}</span>`).join("")}</div>`;
+  return `
+    <div class="ov-meta">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE" : "LIVE")}</span>${c.playstyle ? `<span class="pill">${esc(c.playstyle)}</span>` : ""}${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
+    ${hasRealStats(c) ? `<p class="ov-stats">Avg ${esc(String(c.avgPlacement))} · Top 4 ${esc(String(c.top4Rate))}% · Win ${esc(String(c.winRate))}% · Pick ${esc(String(c.pickRate))}%</p>` : `<p class="ov-stats">Stats forming</p>`}
+    ${hexBoardHtml(c)}
+    ${(c.traits || []).length ? `<h3 class="ov-h">Traits</h3><div class="tag-row">${c.traits.map(t => {
+      const name = t.replace(/^\d+\s+/, "");
+      const count = (t.match(/^\d+\s+/) || [""])[0];
+      return `<span class="item-chip">${thumbHtml(traitIcon19(name), traitDisplayName(name))}${esc(count + traitDisplayName(name))}</span>`;
+    }).join("")}</div>` : ""}
+    ${units ? `<h3 class="ov-h">Units &amp; items</h3>${units}` : ""}
+    ${(c.augments || []).length ? `<h3 class="ov-h">Augments</h3>${chips(c.augments, n => augThumbHtml(n))}` : ""}
+    ${(c.carousel || []).length ? `<h3 class="ov-h">Carousel priority</h3>${chips(c.carousel, n => thumbHtml(itemIcon19(n), n))}` : ""}
+    ${(c.tips || []).length ? `<h3 class="ov-h">Tips</h3>${c.tips.map(t =>
+      `<p class="ov-tip"><b>${esc(t.stage || "")}</b> ${esc(t.tip || "")}</p>`).join("")}` : ""}`;
+}
+function closeCompOverlay() {
+  if (compOverlayPip) { try { compOverlayPip.close(); } catch (e) {} compOverlayPip = null; }
+  if (compOverlayEl) { compOverlayEl.remove(); compOverlayEl = null; }
+}
+async function openCompOverlay(id) {
+  const c = compById(id);
+  if (!c) return;
+  closeCompOverlay();
+  const g = compOverlayGeom();
+  /* Desktop Chrome/Edge: real floating window over other apps. */
+  if (window.documentPictureInPicture && documentPictureInPicture.requestWindow) {
+    try {
+      const pip = await documentPictureInPicture.requestWindow({ width: g.w, height: g.h });
+      compOverlayPip = pip;
+      pip.document.title = c.title + " — Tactician's Forge";
+      document.querySelectorAll('link[rel="stylesheet"], style').forEach(node => {
+        pip.document.head.appendChild(node.cloneNode(true));
+      });
+      pip.document.body.className = "ov-pip-body";
+      pip.document.body.innerHTML =
+        `<div class="ov-head ov-head-pip"><b>${esc(c.title)}</b></div>` +
+        `<div class="ov-body">${compOverlayHtml(c)}</div>`;
+      pip.addEventListener("pagehide", () => {
+        compOverlaySaveGeom({ x: g.x, y: g.y, w: pip.innerWidth, h: pip.innerHeight });
+        if (compOverlayPip === pip) compOverlayPip = null;
+      });
+      return;
+    } catch (e) { compOverlayPip = null; /* fall through to in-page */ }
+  }
+  /* In-page floating window (iOS, Android, other desktop browsers). */
+  const el = document.createElement("div");
+  el.className = "comp-overlay";
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-label", c.title + " overlay");
+  el.innerHTML = `
+    <div class="ov-head">
+      <b class="ov-title">${esc(c.title)}</b>
+      <button type="button" class="ov-btn" data-ov-min aria-label="Minimise overlay">–</button>
+      <button type="button" class="ov-btn" data-ov-close aria-label="Close overlay">×</button>
+    </div>
+    <div class="ov-body">${compOverlayHtml(c)}</div>
+    <div class="ov-resize" data-ov-resize aria-hidden="true"></div>`;
+  document.body.appendChild(el);
+  compOverlayEl = el;
+  const apply = () => {
+    el.style.left = g.x + "px"; el.style.top = g.y + "px";
+    el.style.width = g.w + "px";
+    el.style.height = el.classList.contains("min") ? "" : g.h + "px";
+  };
+  apply();
+  el.querySelector("[data-ov-close]").addEventListener("click", closeCompOverlay);
+  el.querySelector("[data-ov-min]").addEventListener("click", () => {
+    el.classList.toggle("min"); apply();
+  });
+  el.addEventListener("pointerdown", () => { el.style.zIndex = "91"; });
+  const drag = (handle, mode) => {
+    handle.addEventListener("pointerdown", e => {
+      if (e.target.closest("button")) return;
+      e.preventDefault();
+      const sx = e.clientX, sy = e.clientY, start = { ...g };
+      const move = ev => {
+        if (mode === "move") {
+          g.x = Math.min(Math.max(start.x + ev.clientX - sx, 4 - g.w + 80), window.innerWidth - 80);
+          g.y = Math.min(Math.max(start.y + ev.clientY - sy, 0), window.innerHeight - 48);
+        } else {
+          g.w = Math.min(Math.max(start.w + ev.clientX - sx, 260), window.innerWidth - g.x - 4);
+          g.h = Math.min(Math.max(start.h + ev.clientY - sy, 240), window.innerHeight - g.y - 4);
+          el.classList.remove("min");
+        }
+        apply();
+      };
+      const up = () => {
+        document.removeEventListener("pointermove", move);
+        document.removeEventListener("pointerup", up);
+        compOverlaySaveGeom(g);
+      };
+      document.addEventListener("pointermove", move);
+      document.addEventListener("pointerup", up);
+    });
+  };
+  drag(el.querySelector(".ov-head"), "move");
+  drag(el.querySelector("[data-ov-resize]"), "resize");
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-comp-overlay]");
+  if (!b) return;
+  e.preventDefault();
+  e.stopPropagation();
+  openCompOverlay(b.getAttribute("data-comp-overlay"));
+});
+window.addEventListener("resize", () => {
+  if (!compOverlayEl) return;
+  const g = compOverlayGeom();
+  compOverlayEl.style.left = g.x + "px";
+  compOverlayEl.style.top = g.y + "px";
+  compOverlayEl.style.width = g.w + "px";
+  if (!compOverlayEl.classList.contains("min")) compOverlayEl.style.height = g.h + "px";
+});
 
 /* iOS install hint (15 Dec 2026): Safari never offers an install prompt,
    so iPhone/iPad visitors get one small dismissible line. Shown only on

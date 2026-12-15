@@ -684,3 +684,33 @@ bash /root/tft-website/build.sh            # rebuild + redeploy from current rep
 bash /root/tft-website/poll.sh             # one poller pass (check + rebuild if needed)
 tail -50 /root/tft-website/update.log      # what the poller has done
 ```
+
+## Feature bundle (15 Dec 2026) — SEO pages, personal bundle, daily game
+
+Approved by Jordon 15 Dec 2026 (feature-gap items 8, 9, 10):
+
+- **SEO static pages (website-only, like `patch.html`):** `generate_seo_pages.py`
+  runs in `build.sh` on the staged data and writes `comps/<slug>.html`,
+  `champions/<slug>.html`, `items/<slug>.html` plus index pages and a full
+  `sitemap.xml` (static pages + hash routes). Each page has meta description,
+  canonical, Open Graph/Twitter and JSON-LD, links into the app, and renders
+  only existing data — no source notes, stats-forming comps say so. Regenerated
+  on every build/refresh, so pages track the live meta.
+- **Personal bundle:** favourite patch diffs (Patches + Favourites: patch
+  changes naming favourited entities or units/items/augments/traits on
+  favourited comps, plus favourite comps' current tier/stats/trend);
+  component slam helper in Tools (component counts, slam-now ranked by
+  favourite-comp then listed-comp board counts, one-away list); lite
+  best-in-slot on champion/item sheets labelled "played in current comps"
+  (board counts, not performance stats); playstyle (derived from the comp's
+  own playstyle label) and difficulty (only where stated, plus "not stated")
+  filters on Comps; early-game stage boards at `#/early` (Stage 2 opener,
+  Stage 3/4 cumulative level-guide additions).
+- **Daily game + tier builder + export/import:** `#/daily` has two modes
+  (champion; item/augment), six guesses, local streak/best and copyable share
+  text — answer derived deterministically from the date and set catalogue, no
+  backend. `#/tierbuilder` builds S–D lists for champions/items/augments,
+  saved on-device, shareable as a link or a PNG image. Favourites page exports
+  favourites, saved boards and tier lists as a `TF1.` code or JSON file and
+  imports by merging (unknown/current-set-stale entries skipped). No accounts,
+  no analytics, nothing uploaded.

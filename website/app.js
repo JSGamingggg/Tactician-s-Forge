@@ -189,7 +189,7 @@ const LOCAL_DATA_KEYS = [FAV_KEY, "tfh-skins-v1", "tfh-env-v1", "tfh-player-sear
   "tfh-my-riot-id-v1", "tfh-builder-teams-v1", "tfh-builder-draft-v1",
   "tfh-finder-v1", "tfh-patch-notes-seen-v1",
   "tfh-patch-notes-notified-v1", "tf-comp-overlay-geom-v1",
-  "tf-comp-overlay-popout-v1"];
+  "tf-comp-overlay-popout-v1", "tfh-daily-v1", "tfh-tierbuilder-v1"];
 function clearLocalData() {
   favs = { champs: [], comps: [], items: [], augments: [] };
   LOCAL_DATA_KEYS.forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
@@ -409,7 +409,7 @@ function goMobileBack() {
 }
 
 /* ---------- router ---------- */
-const NAVPAGE = { home: "home", browse: "browse", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", comp: "comps", builder: "comps", finder: "comps", tierlist: "champs", patches: "patches", search: "browse", about: "about", privacy: "home", terms: "home" };
+const NAVPAGE = { home: "home", browse: "browse", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", comp: "comps", builder: "comps", finder: "comps", tierlist: "champs", tierbuilder: "champs", daily: "browse", early: "comps", patches: "patches", search: "browse", about: "about", privacy: "home", terms: "home" };
 function route() {
   if (IS_OVERLAY_PAGE) { renderOverlayPage(); return; }
   const h = (location.hash || "#/").replace(/^#/, "");
@@ -474,6 +474,9 @@ function route() {
   if (page === "finder") return renderFinder();
   if (page === "search") return renderSearch();
   if (page === "player") return renderPlayer();
+  if (page === "early") return renderEarly();
+  if (page === "daily") return renderDaily(parts.slice(1));
+  if (page === "tierbuilder") return renderTierBuilder(parts.slice(1));
   renderHome();
 }
 /* A detail sheet is a modal over the current page: when the user actually
@@ -784,6 +787,9 @@ function renderHome() {
       <a class="home-tool" href="#/builder"><b>🧩 Team builder</b><span>Build a board, see traits live, copy a Team Planner code</span></a>
       <a class="home-tool" href="#/finder"><b>🎯 Comp finder</b><span>Tick what you own — comps ranked by overlap</span></a>
       <a class="home-tool" href="#/tools"><b>🧮 Calculators</b><span>Roll odds, DPS, tankiness and augment odds</span></a>
+      <a class="home-tool" href="#/daily"><b>🗓️ Daily game</b><span>Guess today's champion and gear — local streak, share text</span></a>
+      <a class="home-tool" href="#/early"><b>🌱 Early-game boards</b><span>What to play at Stage 2, 3 and 4, comp by comp</span></a>
+      <a class="home-tool" href="#/tierbuilder"><b>📋 Tier-list builder</b><span>Your own S–D list — share as a link or image</span></a>
       <a class="home-tool" href="#/tierlist"><b>🏆 Champion tier list</b><span>Every champion ranked S to X by the comps they appear in</span></a>
     </div>
     <p class="home-foot">Unofficial companion — not endorsed by Riot Games. No ads · fast · works offline once installed.</p>
@@ -1074,6 +1080,7 @@ function openChamp19Sheet(name, returnTo) {
     <p class="kv">${esc(c.abilityDescription || "No ability text in the data.")}</p>${_unlockHtml}
     <h2>Suggested items</h2>
     <div class="tag-row">${(c.items || []).map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml((D19.itemIcons || {})[n], n)}${esc(n)}</button>`).join("") || `<span class="muted">—</span>`}</div>
+    ${bisChampHtml(c.name)}
     <p class="muted small" style="margin-top:10px">Set ${LIVE_SET_NUM} · ${envLabel()}.</p>
     <div style="margin-top:14px">${favStarBtn("champs", c.name, "Save champion")}</div>`, returnTo);
 }
@@ -1146,6 +1153,7 @@ function openItem19Sheet(name, returnTo) {
     <div class="tag-row">${combine.length ? combine.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("") : name.endsWith(" Emblem") ? `<span class="muted">Not craftable.</span>` : `<span class="muted">Base component — not crafted.</span>`}</div>
     <h2>Builds into</h2>
     <div class="tag-row">${into.length ? into.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("") : `<span class="muted">—</span>`}</div>
+    ${bisItemHtml(it.name)}
     <div style="margin-top:14px">${favStarBtn("items", it.name, "Save item")}</div>`, returnTo);
 }
 function openAug19Sheet(name, returnTo) {
@@ -1389,7 +1397,7 @@ document.addEventListener("click", e => {
 });
 
 /* ---------- COMPS ---------- */
-const compUI = { q: "", tier: "all", favOnly: false, sort: "tier" };
+const compUI = { q: "", tier: "all", favOnly: false, sort: "tier", style: "all", difficulty: "all" };
 let compSearchOpen = false; // the Search drop-down panel (open = search field visible)
 /* "Updated HH:MM · n games" line for the Comps page. The time is the
    comps file's last real change (fetch_comps.py keeps the previous file
@@ -1487,6 +1495,15 @@ function renderComps(root) {
         <option value="all"${compUI.tier === "all" ? " selected" : ""}>All tiers</option>
         ${tiers.map(t => `<option value="${t}"${compUI.tier === t ? " selected" : ""}>${t}-tier</option>`).join("")}
       </select>
+      <select class="dd-select" id="compStyleSel" aria-label="Filter by playstyle">
+        <option value="all"${compUI.style === "all" ? " selected" : ""}>All playstyles</option>
+        ${[...new Set(list.map(playstyleCategory))].sort().map(s => `<option value="${esc(s)}"${compUI.style === s ? " selected" : ""}>${esc(s)}</option>`).join("")}
+      </select>
+      <select class="dd-select" id="compDiffSel" aria-label="Filter by difficulty">
+        <option value="all"${compUI.difficulty === "all" ? " selected" : ""}>Any difficulty</option>
+        ${["EASY", "MEDIUM", "HARD"].filter(d => list.some(c => c.difficulty === d)).map(d => `<option value="${d}"${compUI.difficulty === d ? " selected" : ""}>${d.charAt(0) + d.slice(1).toLowerCase()}</option>`).join("")}
+        ${list.some(c => !c.difficulty) ? `<option value="none"${compUI.difficulty === "none" ? " selected" : ""}>Difficulty not stated</option>` : ""}
+      </select>
     </div>
     <div class="search-panel" id="compSearchPanel" ${compSearchOpen ? "" : "hidden"}>
       <input class="search" id="compq" type="search" placeholder="Search comps, units or traits…" value="${esc(compUI.q)}" autocomplete="off">
@@ -1525,6 +1542,10 @@ function renderComps(root) {
   if (sortSel) sortSel.addEventListener("change", e => { compUI.sort = e.target.value; renderComps(root); });
   const tierSel = view.querySelector("#compTierSel");
   if (tierSel) tierSel.addEventListener("change", e => { compUI.tier = e.target.value; renderComps(root); });
+  const styleSel = view.querySelector("#compStyleSel");
+  if (styleSel) styleSel.addEventListener("change", e => { compUI.style = e.target.value; renderComps(root); });
+  const diffSel = view.querySelector("#compDiffSel");
+  if (diffSel) diffSel.addEventListener("change", e => { compUI.difficulty = e.target.value; renderComps(root); });
   const favToggle = view.querySelector("#compFavToggle");
   if (favToggle) favToggle.addEventListener("click", () => { compUI.favOnly = !compUI.favOnly; renderComps(root); });
   const skinToggle = view.querySelector("[data-skins-toggle]");
@@ -1535,6 +1556,9 @@ function renderCompList(scope) {
   const q = compUI.q.trim().toLowerCase();
   let list = compsForEnv().slice();
   if (compUI.tier !== "all") list = list.filter(c => c.tier === compUI.tier);
+  if (compUI.style !== "all") list = list.filter(c => playstyleCategory(c) === compUI.style);
+  if (compUI.difficulty === "none") list = list.filter(c => !c.difficulty);
+  else if (compUI.difficulty !== "all") list = list.filter(c => c.difficulty === compUI.difficulty);
   if (compUI.favOnly) list = list.filter(c => isFav("comps", c.id));
   if (q) list = list.filter(c =>
     c.title.toLowerCase().includes(q) ||
@@ -2057,6 +2081,7 @@ function renderPatches() {
       </div>`).join("")}
     </div>
     <div class="notice">Patch notes are checked every few minutes and this page updates itself. A banner and a dot on Patches appear here when new notes publish; the Android app also sends a phone notification.${patchNotifyButtonHtml()}</div>
+    ${favouritePatchDiffHtml()}
     <h2 class="teal">What changed — buffs &amp; nerfs with before → after</h2>
     ${patchDiffHtml()}
     <h2 class="teal">What moved — trend since the last update</h2>
@@ -2099,12 +2124,15 @@ function renderFavs() {
     ${champ19Favs.length ? `<h2>Set ${LIVE_SET_NUM} champions</h2><div class="grid">${champ19Favs.map(c => `<button type="button" class="unit ${COST[c.cost] || "c1"}" data-pop="champ:${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name)}<span class="nm">${esc(c.name)}</span></button>`).join("")}</div>` : ""}
     ${item19Favs.length ? `<h2>Set ${LIVE_SET_NUM} items</h2>${item19Favs.map(i => `<button type="button" class="row" data-pop="item:${esc(i.name)}">${thumbHtml((D19.itemIcons || {})[i.name], i.name)}<span class="body"><b>${esc(i.name)}</b><span>Set ${LIVE_SET_NUM}</span></span></button>`).join("")}` : ""}
     ${aug19Favs.length ? `<h2>Set ${LIVE_SET_NUM} augments</h2>${aug19Favs.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>Set ${LIVE_SET_NUM}</span></span></button>`).join("")}` : ""}`}
+    ${favouritePatchDiffHtml()}
+    ${exportImportHtml()}
     <div class="card">
       <h3>Data on this device</h3>
       <p class="meta">Favourites, saved player searches, your saved Riot ID, team-builder boards and finder choices are stored in this browser only.</p>
       <div class="btn-row"><button class="btn ghost" id="clearDeviceData">Clear data on this device</button></div>
     </div>
   </section>`;
+  wireExportImport();
   $("#clearDeviceData").addEventListener("click", () => {
     if (!window.confirm("Clear Tactician's Forge data stored on this device? Favourites, saved searches and your saved Riot ID on this device will be removed.")) return;
     clearLocalData();
@@ -2207,6 +2235,9 @@ const GUIDE_HUB_CARDS = [
   { id: "finder", icon: "🎯", title: "Comp finder", desc: "Tick the units, items, augments and traits you already have — meta comps ranked by plain overlap, with the match reasons shown.", pane: false, href: "#/finder" },
   { id: "tools", icon: "🎲", title: "Calculators & item builder", desc: "Roll odds for the gold you have, DPS and tankiness from your own numbers, augment odds, what two components build, and what to build with what you have.", pane: true, route: "#/tools" },
   { id: "patches", icon: "🩹", title: "Patch diffs & movers", desc: "What changed in the latest patch with before → after numbers, which comps rose and fell, and LIVE vs PBE.", pane: false, href: "#/patches" },
+  { id: "early", icon: "🌱", title: "Early-game boards", desc: "What to play at Stage 2, 3 and 4, taken from each comp's own early board and level guide.", pane: false, href: "#/early" },
+  { id: "daily", icon: "🗓️", title: "Daily game", desc: "Guess today's champion and today's item or augment in six tries. Local streak and share text, no account.", pane: false, href: "#/daily" },
+  { id: "tierbuilder", icon: "📋", title: "Tier-list builder", desc: "Build your own S–D list for champions, items or augments and share it as a link or image.", pane: false, href: "#/tierbuilder" },
   { id: "player", icon: "🔍", title: "Player lookup", desc: "Search a Riot ID for rank, recent placements and comps played.", pane: false, href: "#/player" }
 ];
 function renderGuides(root) {
@@ -2573,9 +2604,9 @@ function renderTools(root) {
       <div id="itemBuildResult" style="margin-top:12px"></div>
     </div>
     <div class="card">
-      <h3>🧰 What do I build with what I have?</h3>
-      <p class="meta">Tap the components on your bench — completed items you can make right now, and the ones one component away.</p>
-      <div class="tag-row" id="haveChips">${comps.map(n => `<button type="button" class="item-chip ${toolsUI.have.includes(n) ? "have-on" : ""}" data-have="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>
+      <h3>🧰 Component slam helper — what do I build with what I have?</h3>
+      <p class="meta">Set how many of each component you hold. Items you can slam now come first, ranked by how many of your favourite comps play them, then by how many listed comps play them. Counts are boards, not performance stats.</p>
+      <div class="tag-row" id="haveChips">${comps.map(n => { const count = toolsUI.have.filter(x => x === n).length; return `<span class="item-chip${count ? " have-on" : ""}">${thumbHtml(itemIcon19(n), n)}${esc(n)} <button type="button" class="slam-step" data-have-minus="${esc(n)}" aria-label="One fewer ${esc(n)}">−</button><b>${count}</b><button type="button" class="slam-step" data-have-plus="${esc(n)}" aria-label="One more ${esc(n)}">+</button></span>`; }).join("")}</div>
       <div id="haveResult" style="margin-top:12px"></div>
     </div>
     <div class="card">
@@ -2741,16 +2772,26 @@ function renderTools(root) {
       if (missing === 0) can.push(it);
       else if (missing === 1) oneAway.push({ it, missingName });
     });
+    const played = playedInComps();
+    const rank = it => [-(played.itemFavCount[it.name] || 0), -(played.itemCompCount[it.name] || 0), it.name];
+    const byRank = (a, b) => { const ra = rank(a.it || a), rb = rank(b.it || b); return ra[0] - rb[0] || ra[1] - rb[1] || ra[2].localeCompare(rb[2]); };
+    can.sort(byRank); oneAway.sort(byRank);
+    const note = it => {
+      const fav = played.itemFavCount[it.name] || 0, total = played.itemCompCount[it.name] || 0;
+      return fav ? ` · ★ ${fav} favourite comp${fav === 1 ? "" : "s"}` : total ? ` · ${total} listed comp${total === 1 ? "" : "s"}` : "";
+    };
     $("#haveResult").innerHTML = `
-      ${can.length ? `<p class="kv" style="margin-bottom:6px"><b>You can make now:</b></p><div class="tag-row">${can.map(it => `<button type="button" class="item-chip" data-pop="item:${esc(it.name)}">${thumbHtml(itemIcon19(it.name), it.name)}${esc(it.name)}</button>`).join("")}</div>` : `<p class="muted small">Nothing completable yet — tap two components that pair up.</p>`}
-      ${oneAway.length ? `<p class="kv" style="margin:10px 0 6px"><b>One component away:</b></p><div class="tag-row">${oneAway.slice(0, 12).map(({ it, missingName }) => `<button type="button" class="item-chip" data-pop="item:${esc(it.name)}" title="Needs ${esc(missingName)}">${thumbHtml(itemIcon19(it.name), it.name)}${esc(it.name)} · +${esc(missingName)}</button>`).join("")}</div>` : ""}`;
+      ${can.length ? `<p class="kv" style="margin-bottom:6px"><b>Slam now:</b></p><div class="tag-row">${can.map(it => `<button type="button" class="item-chip" data-pop="item:${esc(it.name)}">${thumbHtml(itemIcon19(it.name), it.name)}${esc(it.name)}${esc(note(it))}</button>`).join("")}</div>` : `<p class="muted small">Nothing completable yet — add two components that pair up.</p>`}
+      ${oneAway.length ? `<p class="kv" style="margin:10px 0 6px"><b>One component away:</b></p><div class="tag-row">${oneAway.slice(0, 12).map(({ it, missingName }) => `<button type="button" class="item-chip" data-pop="item:${esc(it.name)}" title="Needs ${esc(missingName)}">${thumbHtml(itemIcon19(it.name), it.name)}${esc(it.name)} · +${esc(missingName)}${esc(note(it))}</button>`).join("")}</div>` : ""}`;
   };
-  $$("#haveChips [data-have]").forEach(b => b.addEventListener("click", () => {
-    const n = b.dataset.have;
-    const i = toolsUI.have.indexOf(n);
-    if (i >= 0) toolsUI.have.splice(i, 1); else toolsUI.have.push(n);
-    b.classList.toggle("have-on");
-    haveCalc();
+  $$("#haveChips [data-have-plus]").forEach(b => b.addEventListener("click", () => {
+    if (toolsUI.have.length < 20) toolsUI.have.push(b.dataset.havePlus);
+    renderTools(root);
+  }));
+  $$("#haveChips [data-have-minus]").forEach(b => b.addEventListener("click", () => {
+    const i = toolsUI.have.indexOf(b.dataset.haveMinus);
+    if (i >= 0) toolsUI.have.splice(i, 1);
+    renderTools(root);
   }));
   haveCalc();
   calc();
@@ -3837,6 +3878,533 @@ function moversHtml() {
     <div><h3 style="color:#f472b6">Falling</h3><table class="dtable"><thead><tr><th>Comp</th><th>Env</th><th>Avg</th><th>Trend</th></tr></thead><tbody>${fallers.map(row).join("") || `<tr><td colspan="4">None</td></tr>`}</tbody></table></div>
   </div>
   <p class="muted small" style="margin-top:8px">Trend is avg-place change vs the last update. ${compsUpdatedLine() ? esc(compsUpdatedLine()) + "." : ""}</p>`;
+}
+
+
+/* ---------- PERSONAL BUNDLE + DAILY GAME + TIER BUILDER (15 Dec 2026) ----------
+   Everything here is derived from data already in the app or stored on
+   this device only: no accounts, no backend, no invented stats. Counts
+   labelled "played in comps" are board counts, not performance figures. */
+const DAILY_KEY = "tfh-daily-v1";
+const TIERBUILDER_KEY = "tfh-tierbuilder-v1";
+
+function playedInComps() {
+  const champItems = {}, itemHolders = {}, itemCompCount = {}, itemFavCount = {};
+  const favCompIds = new Set(favs.comps || []);
+  compsForEnv().forEach(c => {
+    const seenItem = new Set();
+    (c.hex || []).forEach(h => {
+      (h.items || []).forEach(it => {
+        if (!knownItems19([it]).length) return;
+        (champItems[h.unit] = champItems[h.unit] || {})[it] = ((champItems[h.unit] || {})[it] || 0) + 1;
+        (itemHolders[it] = itemHolders[it] || {})[h.unit] = ((itemHolders[it] || {})[h.unit] || 0) + 1;
+        if (!seenItem.has(it)) {
+          seenItem.add(it);
+          itemCompCount[it] = (itemCompCount[it] || 0) + 1;
+          if (favCompIds.has(c.id)) itemFavCount[it] = (itemFavCount[it] || 0) + 1;
+        }
+      });
+    });
+  });
+  return { champItems, itemHolders, itemCompCount, itemFavCount };
+}
+function topCounts(map, n) {
+  return Object.entries(map || {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, n || 6);
+}
+function bisChampHtml(name) {
+  const rows = topCounts(playedInComps().champItems[name], 6);
+  if (!rows.length) return "";
+  return `<h2>Played in current comps</h2>
+  <p class="muted small">Items actually played on ${esc(name)} across the listed ${env === "pbe" ? "PBE" : "LIVE"} comp boards — a count of boards, not a performance stat.</p>
+  <div class="tag-row">${rows.map(([it, n]) => `<button type="button" class="item-chip" data-pop="item:${esc(it)}">${thumbHtml(itemIcon19(it), it)}${esc(it)} · ${n} board${n === 1 ? "" : "s"}</button>`).join("")}</div>`;
+}
+function bisItemHtml(name) {
+  const rows = topCounts(playedInComps().itemHolders[name], 8);
+  if (!rows.length) return "";
+  return `<h2>Played on, in current comps</h2>
+  <p class="muted small">Champions holding ${esc(name)} across the listed ${env === "pbe" ? "PBE" : "LIVE"} comp boards — a count of boards, not a performance stat.</p>
+  <div class="tag-row">${rows.map(([u, n]) => `<button type="button" class="item-chip" data-pop="champ:${esc(u)}">${thumbHtml(champIcon19(u), u)}${esc(u)} · ${n} board${n === 1 ? "" : "s"}</button>`).join("")}</div>`;
+}
+/* Playstyle category is read off the comp's own playstyle label only. */
+function playstyleCategory(c) {
+  const s = String((c && c.playstyle) || "").toLowerCase();
+  if (/reroll|slow roll/.test(s)) return "Reroll";
+  if (/fast 9/.test(s)) return "Fast 9";
+  if (/fast 8/.test(s)) return "Fast 8";
+  if (/standard/.test(s)) return "Standard";
+  return c && c.playstyle ? c.playstyle : "Not stated";
+}
+/* What changed for my favourites: patch-diff rows whose subject is a
+   favourited champion/item/augment, or a unit/item/augment/trait on a
+   favourited comp, plus each favourite comp's current tier/stats/trend.
+   Factual matching only — no invented impact score. */
+function favouritePatchDiffHtml() {
+  const favComps = (favs.comps || []).map(id => compById(id)).filter(Boolean);
+  const entities = new Set([...(favs.champs || []), ...(favs.items || []), ...(favs.augments || [])]);
+  favComps.forEach(c => {
+    (c.coreUnits || []).forEach(u => entities.add(u));
+    (c.hex || []).forEach(h => { entities.add(h.unit); (h.items || []).forEach(i => entities.add(i)); });
+    (c.augments || []).forEach(a => entities.add(a));
+    (c.traits || []).forEach(t => entities.add(t.replace(/^\d+\s+/, "")));
+  });
+  if (!entities.size) {
+    return `<div class="card"><h3>What changed for my favourites</h3>
+    <p class="meta">Star a comp, champion, item or augment and patch changes that touch it will be listed here. Favourites stay on this device.</p></div>`;
+  }
+  const diffs = (GUIDES && GUIDES.patchDiffs) || {};
+  const keys = Object.keys(diffs).sort();
+  const latest = keys[keys.length - 1];
+  const matches = [];
+  keys.forEach(k => {
+    ((diffs[k] || {}).changes || []).forEach(ch => {
+      const what = String(ch.what || "");
+      const subject = what.split("—")[0].trim();
+      if (entities.has(subject) || [...entities].some(e => e && what.toLowerCase().startsWith(String(e).toLowerCase()))) {
+        matches.push({ patch: k, ...ch });
+      }
+    });
+  });
+  const compRows = favComps.map(c => `<li><a href="#/comp/${encodeURIComponent(c.id)}"><b>${esc(c.title)}</b></a> — ${esc(c.tier)}-tier · ${esc(c.playstyle || "")} · ${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) + " · " + esc(trendText(c)) : "stats forming"}</li>`).join("");
+  return `<div class="card"><h3>What changed for my favourites</h3>
+  <p class="meta">Matched against the patch changes listed here${latest ? " (latest listed: " + esc((diffs[latest] || {}).label || latest) + ")" : ""}. Only changes naming something you favourited, or a unit, item, augment or trait on a favourited comp.</p>
+  ${matches.length ? `<table class="dtable"><thead><tr><th>Patch</th><th>What</th><th>Before</th><th>After</th></tr></thead><tbody>
+    ${matches.map(m => `<tr><td>${esc(m.patch)}</td><td>${esc(m.what)}</td><td>${esc(m.before)}</td><td><b>${esc(m.after)}</b></td></tr>`).join("")}
+    </tbody></table>` : `<p class="kv">No listed patch change names anything in your favourites.</p>`}
+  ${compRows ? `<h3 style="margin-top:12px">Your favourite comps right now</h3><ul class="plain-list">${compRows}</ul>` : ""}
+  </div>`;
+}
+/* Early-game stage boards: re-sliced from each comp's own early board and
+   level guide. Stage 2 = early board; Stage 3/4 = the level-guide stage
+   whose timing names that stage, else the final core units. */
+const earlyUI = { stage: "2", style: "all" };
+function stageUnitsFor(c, stage) {
+  const early = (c.early || []).map(u => u.unit).filter(Boolean);
+  if (stage === "2") return early;
+  /* Level-guide stages name the units added at that stage, so a stage
+     board is the opener plus every addition named up to that stage. */
+  const guide = levelGuideFor(c) || [];
+  const units = [...early];
+  let matched = false;
+  guide.forEach(g => {
+    const m = /Stage (\d)/.exec(String(g.timing || ""));
+    if (m && Number(m[1]) >= 3 && Number(m[1]) <= Number(stage)) {
+      matched = true;
+      (g.units || []).forEach(u => { if (!units.includes(u)) units.push(u); });
+    }
+  });
+  if (matched && units.length) return units.slice(0, 10);
+  return (c.coreUnits || []).slice(0, stage === "3" ? 6 : 8);
+}
+function renderEarly() {
+  const styles = ["all", ...new Set(compsForEnv().map(playstyleCategory))];
+  let list = compsForEnv().filter(c => stageUnitsFor(c, earlyUI.stage).length);
+  if (earlyUI.style !== "all") list = list.filter(c => playstyleCategory(c) === earlyUI.style);
+  list = list.slice().sort((a, b) =>
+    (TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier)) ||
+    ((a.avgPlacement ?? 99) - (b.avgPlacement ?? 99)));
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/">← Home</a> · <a href="#/comps">Comps</a></p>
+    <h1>Early-game boards — Stage ${esc(earlyUI.stage)}</h1>
+    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · What to play at each stage, taken from each comp's own early board and level guide.</p>
+    ${envToggleHtml()}
+    <div class="comp-controls">
+      <select class="dd-select" id="earlyStage" aria-label="Stage">
+        ${[["2", "Stage 2 — opener"], ["3", "Stage 3 — stabilise"], ["4", "Stage 4 — roll / level"]].map(([k, l]) => `<option value="${k}"${earlyUI.stage === k ? " selected" : ""}>${l}</option>`).join("")}
+      </select>
+      <select class="dd-select" id="earlyStyle" aria-label="Playstyle">
+        ${styles.map(s => `<option value="${esc(s)}"${earlyUI.style === s ? " selected" : ""}>${s === "all" ? "All playstyles" : esc(s)}</option>`).join("")}
+      </select>
+    </div>
+    ${list.length ? `<div class="comp-grid">${list.map(c => `
+      <div class="comp-card-wrap"><a class="comp-card" href="#/comp/${encodeURIComponent(c.id)}">
+        <div class="comp-top"><b>${esc(c.title)}</b>${tierPill(c.tier)}</div>
+        <div class="comp-meta">${esc(playstyleCategory(c))} · ${esc(c.playstyle || "")}${hasRealStats(c) ? " · avg " + esc(String(c.avgPlacement)) : " · stats forming"}</div>
+        <div class="roster">${stageUnitsFor(c, earlyUI.stage).slice(0, 9).map(u => faceHtml(champIcon19(u), u, COST[(D19.championCosts || {})[u]] || "c1")).join("")}</div>
+        <div class="comp-meta">${esc(stageUnitsFor(c, earlyUI.stage).join(" · "))}</div>
+      </a></div>`).join("")}</div>`
+    : `<div class="empty">No comps match that stage and playstyle.</div>`}
+    <p class="muted small" style="margin-top:10px">Stage 2 boards are each comp's listed early board. Stage 3 and 4 boards come from the comp's level guide. Tap a comp for the full board and items.</p>
+  </section>`;
+  $("#earlyStage").addEventListener("change", e => { earlyUI.stage = e.target.value; renderEarly(); });
+  $("#earlyStyle").addEventListener("change", e => { earlyUI.style = e.target.value; renderEarly(); });
+}
+
+/* ---------- DAILY GAME (two modes, local streak, share text) ---------- */
+function dailyHash(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function todayKey(offsetDays) {
+  const d = new Date(); d.setDate(d.getDate() + (offsetDays || 0));
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function dailyPool(mode) {
+  if (mode === "champ") return d19Champs().slice().sort((a, b) => a.name.localeCompare(b.name));
+  const gearItems = (D19.items || []).filter(i => (i.combine || []).length === 2 || i.artifact)
+    .map(i => ({ name: i.name, kind: "Item", tier: i.artifact ? "Artifact" : "Completed item", combine: i.combine || [], bonus: (i.bonus || []).join(" ") }));
+  const gearAugs = (D19.augments || []).map(a => ({ name: a.name, kind: "Augment", tier: a.tier || "", combine: [], bonus: a.bonus || "" }));
+  return gearItems.concat(gearAugs).sort((a, b) => a.name.localeCompare(b.name));
+}
+function dailyAnswer(mode, dateKey) {
+  const pool = dailyPool(mode);
+  if (!pool.length) return null;
+  return pool[dailyHash("tf-daily-" + mode + "-" + LIVE_SET_NUM + "-" + dateKey) % pool.length];
+}
+function dailyLoad() {
+  try { return JSON.parse(localStorage.getItem(DAILY_KEY) || "null") || {}; } catch (e) { return {}; }
+}
+function dailySave(state) { try { localStorage.setItem(DAILY_KEY, JSON.stringify(state)); } catch (e) {} }
+function dailyModeState(state, mode) {
+  const today = todayKey();
+  if (!state[mode] || state[mode].date !== today) {
+    state[mode] = { date: today, guesses: [], done: false, won: false,
+      streak: (state[mode] && state[mode].streak) || 0,
+      best: (state[mode] && state[mode].best) || 0,
+      lastWin: (state[mode] && state[mode].lastWin) || "" };
+  }
+  return state[mode];
+}
+const dailyUI = { mode: "champ" };
+function dailyFeedback(mode, guessName, answer) {
+  if (mode === "champ") {
+    const g = champDetails19(guessName);
+    if (!g) return null;
+    const shared = (g.traits || []).filter(t => (answer.traits || []).includes(t));
+    return { name: g.name, correct: g.name === answer.name,
+      cost: g.cost, costHint: g.cost === answer.cost ? "same cost" : (answer.cost > g.cost ? "answer costs more" : "answer costs less"),
+      shared, partial: shared.length > 0 || g.cost === answer.cost };
+  }
+  const g = dailyPool("gear").find(x => x.name === guessName);
+  if (!g) return null;
+  const sharedComp = (g.combine || []).filter(n => (answer.combine || []).includes(n));
+  return { name: g.name, correct: g.name === answer.name, kind: g.kind, tier: g.tier,
+    kindMatch: g.kind === answer.kind, tierMatch: g.tier === answer.tier, sharedComp,
+    partial: g.kind === answer.kind || sharedComp.length > 0 };
+}
+function dailyShareText(mode, ms) {
+  const answer = dailyAnswer(mode, ms.date);
+  const squares = ms.guesses.map(name => {
+    const f = dailyFeedback(mode, name, answer);
+    return !f ? "⬛" : f.correct ? "🟩" : f.partial ? "🟨" : "⬛";
+  }).join("");
+  return `Tactician's Forge Daily ${mode === "champ" ? "Champion" : "Gear"} ${ms.date} — ${ms.won ? ms.guesses.length : "X"}/6 ${squares} · streak ${ms.streak} · https://js-tft.co.uk/#/daily`;
+}
+function renderDaily(parts) {
+  const mode = (parts && parts[0] === "gear") ? "gear" : (parts && parts[0] === "champ" ? "champ" : dailyUI.mode);
+  dailyUI.mode = mode;
+  const state = dailyLoad();
+  const ms = dailyModeState(state, mode);
+  dailySave(state);
+  const answer = dailyAnswer(mode, ms.date);
+  const pool = dailyPool(mode);
+  const rows = ms.guesses.map(name => {
+    const f = dailyFeedback(mode, name, answer);
+    if (!f) return "";
+    if (mode === "champ") {
+      return `<div class="row" style="cursor:default">${faceHtml(champIcon19(f.name), f.name)}<span class="body"><b>${esc(f.name)} ${f.correct ? "🟩" : f.partial ? "🟨" : "⬛"}</b><span>${f.cost} cost · ${esc(f.costHint)}${f.shared.length ? " · shared traits: " + esc(f.shared.map(traitDisplayName).join(", ")) : " · no shared traits"}</span></span></div>`;
+    }
+    return `<div class="row" style="cursor:default">${thumbHtml(f.kind === "Item" ? itemIcon19(f.name) : augIcon19(f.name), f.name)}<span class="body"><b>${esc(f.name)} ${f.correct ? "🟩" : f.partial ? "🟨" : "⬛"}</b><span>${esc(f.kind)} · ${esc(f.tier)}${f.kindMatch ? " · same kind" : " · different kind"}${f.tierMatch ? " · same tier" : ""}${f.sharedComp.length ? " · shared component: " + esc(f.sharedComp.join(", ")) : ""}</span></span></div>`;
+  }).join("");
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/">← Home</a></p>
+    <h1>Daily game</h1>
+    <p class="sub">One champion and one piece of gear a day, from the current set. Six guesses each. Streaks stay on this device — no account.</p>
+    <div class="env-toggle" role="tablist" aria-label="Daily mode">
+      <button class="${mode === "champ" ? "on" : ""}" data-daily-mode="champ">Champion</button>
+      <button class="${mode === "gear" ? "on" : ""}" data-daily-mode="gear">Item / augment</button>
+    </div>
+    <div class="card">
+      <p class="kv"><b>${mode === "champ" ? "Guess today's champion" : "Guess today's item or augment"}</b> · ${esc(ms.date)} · Guess ${Math.min(ms.guesses.length + (ms.done ? 0 : 1), 6)} of 6 · Streak ${ms.streak} · Best ${ms.best}</p>
+      ${mode === "champ"
+        ? `<p class="meta">Each guess tells you the cost direction and any shared traits.</p>`
+        : `<p class="meta">Each guess tells you whether the kind and tier match, and any shared recipe component.</p>`}
+      ${rows}
+      ${ms.done
+        ? `<p class="kv" style="margin-top:10px">${ms.won ? "🎉 Got it in " + ms.guesses.length + "!" : "Out of guesses."} Today's answer was <b>${esc(answer ? answer.name : "")}</b>. Come back tomorrow for a new one.</p>
+           <div class="btn-row"><button type="button" class="btn gold" id="dailyShare">Copy share text</button></div>
+           <p class="muted small">${esc(dailyShareText(mode, ms))}</p>`
+        : `<form id="dailyForm" style="margin-top:10px">
+             <input class="search" id="dailyGuess" list="dailyPool" placeholder="${mode === "champ" ? "Champion name…" : "Item or augment name…"}" autocomplete="off" aria-label="Your guess">
+             <datalist id="dailyPool">${pool.map(x => `<option value="${esc(x.name)}"></option>`).join("")}</datalist>
+             <button class="btn gold block" type="submit">Guess</button>
+           </form>`}
+    </div>
+    <p class="muted small">The daily answer is picked from the current set catalogue and changes at midnight on your device. Nothing is sent anywhere.</p>
+  </section>`;
+  $$("[data-daily-mode]").forEach(b => b.addEventListener("click", () => { location.hash = "#/daily/" + b.dataset.dailyMode; }));
+  const shareBtn = $("#dailyShare");
+  if (shareBtn) shareBtn.addEventListener("click", () => copyText(dailyShareText(mode, ms), "Share text copied"));
+  const form = $("#dailyForm");
+  if (form) form.addEventListener("submit", e => {
+    e.preventDefault();
+    const raw = $("#dailyGuess").value.trim();
+    const hit = pool.find(x => x.name.toLowerCase() === raw.toLowerCase());
+    if (!hit) { toast("Pick a name from the current set list"); return; }
+    if (ms.guesses.includes(hit.name)) { toast("Already guessed that one"); return; }
+    ms.guesses.push(hit.name);
+    if (answer && hit.name === answer.name) {
+      ms.done = true; ms.won = true;
+      ms.streak = ms.lastWin === todayKey(-1) ? ms.streak + 1 : 1;
+      ms.lastWin = ms.date; ms.best = Math.max(ms.best, ms.streak);
+    } else if (ms.guesses.length >= 6) {
+      ms.done = true; ms.won = false; ms.streak = 0;
+    }
+    dailySave(state);
+    renderDaily([mode]);
+  });
+}
+function copyText(text, doneMsg) {
+  const done = () => toast(doneMsg || "Copied");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done, () => toast("Copy failed — select and copy manually")));
+  } else fallbackCopy(text, done, () => toast("Copy failed — select and copy manually"));
+}
+
+/* ---------- TIER-LIST BUILDER (local, share link + share image) ---------- */
+const TIER_ROWS = ["S", "A", "B", "C", "D"];
+const tierBuilderUI = { type: "champs", q: "", sel: "", applied: "" };
+function tierBuilderPool(type) {
+  if (type === "items") return (D19.items || []).map(i => i.name).sort();
+  if (type === "augments") return (D19.augments || []).map(a => a.name).sort();
+  return d19Champs().map(c => c.name).sort();
+}
+function tierBuilderLoad() {
+  try { return JSON.parse(localStorage.getItem(TIERBUILDER_KEY) || "null") || {}; } catch (e) { return {}; }
+}
+function tierBuilderSave(all) { try { localStorage.setItem(TIERBUILDER_KEY, JSON.stringify(all)); } catch (e) {} }
+function tierBuilderState() {
+  const all = tierBuilderLoad();
+  const type = tierBuilderUI.type;
+  if (!all[type]) all[type] = { S: [], A: [], B: [], C: [], D: [] };
+  const pool = new Set(tierBuilderPool(type));
+  TIER_ROWS.forEach(t => { all[type][t] = (all[type][t] || []).filter(n => pool.has(n)); });
+  return { all, state: all[type] };
+}
+function b64urlEncode(obj) {
+  const bytes = new TextEncoder().encode(JSON.stringify(obj));
+  let bin = ""; bytes.forEach(b => { bin += String.fromCharCode(b); });
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function b64urlDecode(text) {
+  const b64 = String(text || "").replace(/-/g, "+").replace(/_/g, "/");
+  const bytes = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+function renderTierBuilder(parts) {
+  parts = parts || [];
+  if (parts[0] && parts[0] !== tierBuilderUI.applied) {
+    try {
+      const data = b64urlDecode(parts[0]);
+      if (data && ["champs", "items", "augments"].includes(data.type)) {
+        tierBuilderUI.type = data.type;
+        const all = tierBuilderLoad();
+        all[data.type] = data.tiers || {};
+        tierBuilderSave(all);
+        tierBuilderUI.applied = parts[0];
+      }
+    } catch (e) { toast("That tier-list link could not be read"); }
+  }
+  const { all, state } = tierBuilderState();
+  const pool = tierBuilderPool(tierBuilderUI.type);
+  const placed = new Set(TIER_ROWS.flatMap(t => state[t]));
+  const q = tierBuilderUI.q.trim().toLowerCase();
+  const unranked = pool.filter(n => !placed.has(n) && (!q || n.toLowerCase().includes(q)));
+  const chip = n => {
+    const icon = tierBuilderUI.type === "champs" ? champIcon19(n)
+      : tierBuilderUI.type === "items" ? itemIcon19(n) : augIcon19(n);
+    return `<button type="button" class="item-chip${tierBuilderUI.sel === n ? " have-on" : ""}" data-tier-pick="${esc(n)}">${thumbHtml(icon, n)}${esc(n)}</button>`;
+  };
+  $("#view").innerHTML = `
+  <section>
+    <p><a href="#/">← Home</a> · <a href="#/tierlist">Champion tier list</a></p>
+    <h1>Tier-list builder</h1>
+    <p class="sub">Your own S–D list for champions, items or augments. Tap a name, then tap a tier. Saved on this device — share it as a link or an image, no account.</p>
+    <div class="comp-controls">
+      <select class="dd-select" id="tbType" aria-label="List type">
+        ${[["champs", "Champions"], ["items", "Items"], ["augments", "Augments"]].map(([k, l]) => `<option value="${k}"${tierBuilderUI.type === k ? " selected" : ""}>${l}</option>`).join("")}
+      </select>
+      <input class="search" id="tbQ" type="search" placeholder="Search unranked…" value="${esc(tierBuilderUI.q)}" autocomplete="off" style="margin-bottom:0">
+    </div>
+    ${tierBuilderUI.sel ? `<p class="kv">Placing <b>${esc(tierBuilderUI.sel)}</b> — tap a tier row, or tap the name again to cancel.</p>` : `<p class="muted small">Tap a name below (or in a tier) to pick it up.</p>`}
+    ${TIER_ROWS.map(t => `
+      <div class="tier-builder-row" data-tier-row="${t}" role="button" tabindex="0" aria-label="Put selected in ${t} tier">
+        <span class="tier-builder-label tier-${t}">${t}</span>
+        <span class="tag-row" style="margin:0">${state[t].length ? state[t].map(chip).join("") : `<span class="muted small">Empty — tap here to place the selected name</span>`}</span>
+      </div>`).join("")}
+    <div class="btn-row">
+      <button type="button" class="btn ghost" id="tbUnrank" ${tierBuilderUI.sel ? "" : "disabled"}>Remove selected from tiers</button>
+      <button type="button" class="btn ghost" id="tbClear">Clear this list</button>
+      <button type="button" class="btn gold" id="tbShareLink">Copy share link</button>
+      <button type="button" class="btn gold" id="tbShareImage">Share image</button>
+    </div>
+    <h2>Unranked (${unranked.length})</h2>
+    <div class="tag-row">${unranked.slice(0, 160).map(chip).join("") || `<span class="muted small">Everything is placed, or nothing matches that search.</span>`}</div>
+    ${unranked.length > 160 ? `<p class="muted small">Showing the first 160 — search to narrow it down.</p>` : ""}
+  </section>`;
+  $("#tbType").addEventListener("change", e => { tierBuilderUI.type = e.target.value; tierBuilderUI.sel = ""; tierBuilderUI.applied = ""; renderTierBuilder([]); });
+  $("#tbQ").addEventListener("input", e => { tierBuilderUI.q = e.target.value; const v = e.target.value; renderTierBuilder([]); const el = $("#tbQ"); el.focus(); el.setSelectionRange(v.length, v.length); });
+  $$("[data-tier-pick]").forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation();
+    tierBuilderUI.sel = tierBuilderUI.sel === b.dataset.tierPick ? "" : b.dataset.tierPick;
+    renderTierBuilder([]);
+  }));
+  $$("[data-tier-row]").forEach(row => row.addEventListener("click", () => {
+    if (!tierBuilderUI.sel) return;
+    TIER_ROWS.forEach(t => { state[t] = state[t].filter(n => n !== tierBuilderUI.sel); });
+    state[row.dataset.tierRow].push(tierBuilderUI.sel);
+    tierBuilderUI.sel = "";
+    tierBuilderSave(all);
+    renderTierBuilder([]);
+  }));
+  $("#tbUnrank").addEventListener("click", () => {
+    TIER_ROWS.forEach(t => { state[t] = state[t].filter(n => n !== tierBuilderUI.sel); });
+    tierBuilderUI.sel = ""; tierBuilderSave(all); renderTierBuilder([]);
+  });
+  $("#tbClear").addEventListener("click", () => {
+    if (!window.confirm("Clear this tier list on this device?")) return;
+    TIER_ROWS.forEach(t => { state[t] = []; });
+    tierBuilderUI.sel = ""; tierBuilderSave(all); renderTierBuilder([]);
+  });
+  $("#tbShareLink").addEventListener("click", () => {
+    const payload = b64urlEncode({ type: tierBuilderUI.type, tiers: state });
+    copyText(location.origin + location.pathname + "#/tierbuilder/" + payload, "Tier-list link copied");
+  });
+  $("#tbShareImage").addEventListener("click", () => shareTierImage(state));
+}
+function shareTierImage(state) {
+  const typeLabel = { champs: "Champions", items: "Items", augments: "Augments" }[tierBuilderUI.type];
+  const W = 1080, rowH = 150, H = 180 + TIER_ROWS.length * rowH + 70;
+  const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#0a1128"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#f5c451"; ctx.font = "bold 52px system-ui, sans-serif";
+  ctx.fillText("My TFT " + typeLabel + " tier list", 48, 84);
+  ctx.fillStyle = "#aebadd"; ctx.font = "32px system-ui, sans-serif";
+  ctx.fillText(LIVE_SET_LABEL + " · Tactician's Forge · js-tft.co.uk", 48, 136);
+  const colours = { S: "#f5c451", A: "#2dd4bf", B: "#60a5fa", C: "#a78bfa", D: "#f472b6" };
+  TIER_ROWS.forEach((t, i) => {
+    const y = 180 + i * rowH;
+    ctx.fillStyle = colours[t]; ctx.fillRect(48, y, 110, rowH - 18);
+    ctx.fillStyle = "#0a1128"; ctx.font = "bold 64px system-ui, sans-serif";
+    ctx.fillText(t, 82, y + 88);
+    ctx.fillStyle = "#131f42"; ctx.fillRect(174, y, W - 222, rowH - 18);
+    ctx.fillStyle = "#eef2ff"; ctx.font = "30px system-ui, sans-serif";
+    const names = state[t].join(" · ") || "—";
+    const words = names.split(" "); let line = "", ly = y + 48;
+    words.forEach(w => {
+      if (ctx.measureText(line + " " + w).width > W - 280 && line) { ctx.fillText(line, 198, ly); ly += 40; line = w; }
+      else line = line ? line + " " + w : w;
+      if (ly > y + rowH - 30) return;
+    });
+    if (line && ly <= y + rowH - 20) ctx.fillText(line, 198, ly);
+  });
+  ctx.fillStyle = "#aebadd"; ctx.font = "28px system-ui, sans-serif";
+  ctx.fillText("Unofficial companion — no ads, no account.", 48, H - 28);
+  canvas.toBlob(blob => {
+    if (!blob) { toast("Image could not be made on this device"); return; }
+    const file = new File([blob], "tacticians-forge-tier-list.png", { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: "My TFT tier list" }).catch(() => {});
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast("Tier-list image downloaded");
+    }
+  }, "image/png");
+}
+
+/* ---------- LOCAL EXPORT / IMPORT (favourites + boards, no backend) ---------- */
+function exportBundle() {
+  return { app: "tacticians-forge", v: 1, exportedAt: new Date().toISOString(),
+    favs, builderTeams: builderSavedTeams(),
+    builderDraft: { board: builderBoard, name: builderName },
+    tierBuilder: tierBuilderLoad(), daily: dailyLoad() };
+}
+function exportCode() { return "TF1." + b64urlEncode(exportBundle()); }
+function importBundle(data) {
+  if (!data || data.app !== "tacticians-forge") throw new Error("not a Tactician's Forge export");
+  let addedFavs = 0, addedTeams = 0;
+  const valid = {
+    champs: new Set(d19Champs().map(c => c.name)),
+    items: new Set((D19.items || []).map(i => i.name)),
+    augments: new Set((D19.augments || []).map(a => a.name)),
+    comps: new Set(((COMPS.live || []).concat(COMPS.pbe || [])).map(c => c.id))
+  };
+  ["champs", "items", "augments", "comps"].forEach(kind => {
+    ((data.favs || {})[kind] || []).forEach(id => {
+      if (valid[kind].has(id) && !favs[kind].includes(id)) { favs[kind].push(id); addedFavs++; }
+    });
+  });
+  saveFavs();
+  const teams = builderSavedTeams();
+  (data.builderTeams || []).forEach(t => {
+    if (!t || !t.name || teams.some(x => x.name === t.name)) return;
+    const board = builderSanitizeBoard(t.board || {});
+    if (!Object.keys(board).length) return;
+    teams.push({ name: String(t.name).slice(0, 60), board, savedAt: t.savedAt || Date.now() });
+    addedTeams++;
+  });
+  try { localStorage.setItem(BUILDER_TEAMS_KEY, JSON.stringify(teams.slice(0, 50))); } catch (e) {}
+  if (data.tierBuilder && typeof data.tierBuilder === "object") {
+    const all = tierBuilderLoad();
+    ["champs", "items", "augments"].forEach(type => {
+      if (!data.tierBuilder[type]) return;
+      const pool = new Set(tierBuilderPool(type));
+      all[type] = all[type] || { S: [], A: [], B: [], C: [], D: [] };
+      TIER_ROWS.forEach(t => {
+        (data.tierBuilder[type][t] || []).forEach(n => {
+          if (pool.has(n) && !TIER_ROWS.some(r => all[type][r].includes(n))) all[type][t].push(n);
+        });
+      });
+    });
+    tierBuilderSave(all);
+  }
+  return { addedFavs, addedTeams };
+}
+function exportImportHtml() {
+  return `<div class="card">
+    <h3>Back up or move your data</h3>
+    <p class="meta">Export your favourites, saved boards and tier lists as a code or a file, then import it on another device. Nothing is uploaded — the code is the data.</p>
+    <textarea class="search" id="exportCode" rows="3" readonly aria-label="Export code">${esc(exportCode())}</textarea>
+    <div class="btn-row">
+      <button type="button" class="btn gold" id="exportCopy">Copy export code</button>
+      <button type="button" class="btn ghost" id="exportFile">Download file</button>
+    </div>
+    <textarea class="search" id="importCode" rows="3" placeholder="Paste an export code here to import…" aria-label="Import code"></textarea>
+    <div class="btn-row">
+      <button type="button" class="btn gold" id="importBtn">Import code</button>
+      <label class="btn ghost" style="cursor:pointer">Import file<input type="file" id="importFile" accept=".json,.txt,application/json,text/plain" hidden></label>
+    </div>
+    <p class="muted small">Import merges: favourites and boards you already have are kept, and anything that no longer exists in the current set is skipped.</p>
+  </div>`;
+}
+function wireExportImport() {
+  const copyBtn = $("#exportCopy"); if (!copyBtn) return;
+  copyBtn.addEventListener("click", () => copyText($("#exportCode").value, "Export code copied"));
+  $("#exportFile").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(exportBundle(), null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "tacticians-forge-export.json"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  });
+  const doImport = text => {
+    try {
+      const trimmed = String(text || "").trim();
+      const data = trimmed.startsWith("TF1.") ? b64urlDecode(trimmed.slice(4)) : JSON.parse(trimmed);
+      const r = importBundle(data);
+      toast("Imported: " + r.addedFavs + " favourites, " + r.addedTeams + " boards added");
+      route();
+    } catch (e) { toast("That import could not be read — check the code or file"); }
+  };
+  $("#importBtn").addEventListener("click", () => doImport($("#importCode").value));
+  $("#importFile").addEventListener("change", e => {
+    const f = e.target.files && e.target.files[0];
+    if (f) f.text().then(doImport).catch(() => toast("That file could not be read"));
+  });
 }
 
 /* ---------- boot ---------- */

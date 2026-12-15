@@ -136,6 +136,10 @@ import com.example.ui.screens.MetaSnapshotsScreen
 import com.example.ui.screens.NativeBuilderScreen
 import com.example.ui.screens.NativeCalculatorsScreen
 import com.example.ui.screens.NativeFinderScreen
+import com.example.ui.screens.NativeDailyScreen
+import com.example.ui.screens.NativeEarlyBoardsScreen
+import com.example.ui.screens.NativePersonalToolsScreen
+import com.example.ui.screens.NativeTierBuilderScreen
 import com.example.ui.screens.PatchesScreen
 import com.example.ui.theme.BrushedGold
 import com.example.ui.theme.Cost1Color
@@ -679,6 +683,31 @@ private fun MainWorkspace(
                                             openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
                                             navigateToTab(AppTab.META)
                                         },
+                                        modifier = contentModifier
+                                    )
+                                    "daily" -> NativeDailyScreen(
+                                        onBack = { overlayPage = "" },
+                                        modifier = contentModifier
+                                    )
+                                    "early" -> NativeEarlyBoardsScreen(
+                                        comps = metaComps,
+                                        onBack = { overlayPage = "" },
+                                        onOpenComp = { compId ->
+                                            openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
+                                            navigateToTab(AppTab.META)
+                                        },
+                                        modifier = contentModifier
+                                    )
+                                    "tierbuilder" -> NativeTierBuilderScreen(
+                                        onBack = { overlayPage = "" },
+                                        modifier = contentModifier
+                                    )
+                                    "personal" -> NativePersonalToolsScreen(
+                                        comps = metaComps,
+                                        favouriteIds = (favoritesState as? UiState.Success)?.data
+                                            .orEmpty().map { it.compId.ifBlank { it.id } }.toSet(),
+                                        onToggleFavourite = mainViewModel::toggleFavorite,
+                                        onBack = { overlayPage = "" },
                                         modifier = contentModifier
                                     )
                                     "favourites" -> FavouritesPage(
@@ -1433,7 +1462,11 @@ private fun HomeToolTiles(onOpenTool: (String) -> Unit) {
         Triple("\uD83E\uDDE9 Team builder", "Build a board, see traits live, copy a Team Planner code", "builder"),
         Triple("\uD83C\uDFAF Comp finder", "Tick what you own \u2014 comps ranked by overlap", "finder"),
         Triple("\uD83E\uDDEE Calculators", "Roll odds, DPS, tankiness and augment odds", "tools"),
-        Triple("\uD83C\uDFC6 Champion tier list", "Every champion ranked S to X by the comps they appear in", "tierlist")
+        Triple("\uD83C\uDFC6 Champion tier list", "Every champion ranked S to X by the comps they appear in", "tierlist"),
+        Triple("\uD83D\uDDD3\uFE0F Daily game", "Guess today's champion and gear \u2014 local streak, share text", "daily"),
+        Triple("\uD83C\uDF31 Early-game boards", "What to play at Stage 2, 3 and 4, comp by comp", "early"),
+        Triple("\uD83D\uDCCB Tier-list builder", "Your own S\u2013D list \u2014 share as text or image", "tierbuilder"),
+        Triple("\uD83E\uDDF0 Personal tools", "Slam helper, played-in-comps, favourite patch changes, backup", "personal")
     )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         tiles.chunked(3).forEach { rowTiles ->

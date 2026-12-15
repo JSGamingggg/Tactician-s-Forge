@@ -1469,8 +1469,13 @@ private fun HomeToolTiles(onOpenTool: (String) -> Unit) {
         Triple("\uD83D\uDCCB Tier-list builder", "Your own S\u2013D list \u2014 share as text or image", "tierbuilder"),
         Triple("\uD83E\uDDF0 Personal tools", "Slam helper, played-in-comps, favourite patch changes, backup", "personal")
     )
+    // Desktop/wide: square tiles (4 across), matching the website.
+    // Phones keep the compact 3-column row.
+    BoxWithConstraints {
+    val wideTiles = maxWidth >= 900.dp
+    val columns = if (wideTiles) 4 else 3
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        tiles.chunked(3).forEach { rowTiles ->
+        tiles.chunked(columns).forEach { rowTiles ->
             Row(
                 modifier = Modifier.height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1479,7 +1484,7 @@ private fun HomeToolTiles(onOpenTool: (String) -> Unit) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight()
+                            .then(if (wideTiles) Modifier.aspectRatio(1f) else Modifier.fillMaxHeight())
                             .clip(RoundedCornerShape(12.dp))
                             .background(DeepSlate)
                             .border(1.dp, SlateOutline, RoundedCornerShape(12.dp))
@@ -1505,11 +1510,12 @@ private fun HomeToolTiles(onOpenTool: (String) -> Unit) {
                         }
                     }
                 }
-                repeat(3 - rowTiles.size) {
+                repeat(columns - rowTiles.size) {
                     Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
+    }
     }
 }
 

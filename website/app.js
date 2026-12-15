@@ -13,6 +13,10 @@
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+/* Standalone comp overlay page (overlay.html?comp=<id>): a separate
+   browser window, so closing the main site tab/window does not close
+   it. Only closing that window — or the whole browser — does. */
+const IS_OVERLAY_PAGE = /(^|\/)overlay\.html$/.test(location.pathname);
 const initials = n => (n || "?").replace(/[^A-Za-z0-9 ]/g, "").split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase() || "?";
 
 let LIVE_SET_NUM = 19;
@@ -184,7 +188,8 @@ function isFav(kind, id) { return (favs[kind] || []).includes(id); }
 const LOCAL_DATA_KEYS = [FAV_KEY, "tfh-skins-v1", "tfh-env-v1", "tfh-player-searches-v1",
   "tfh-my-riot-id-v1", "tfh-builder-teams-v1", "tfh-builder-draft-v1",
   "tfh-finder-v1", "tfh-patch-notes-seen-v1",
-  "tfh-patch-notes-notified-v1"];
+  "tfh-patch-notes-notified-v1", "tf-comp-overlay-geom-v1",
+  "tf-comp-overlay-popout-v1"];
 function clearLocalData() {
   favs = { champs: [], comps: [], items: [], augments: [] };
   LOCAL_DATA_KEYS.forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
@@ -199,7 +204,8 @@ function toggleFav(kind, id) {
 /* ---------- toast ---------- */
 let toastTimer = null;
 function toast(msg) {
-  const r = $("#toastRoot"); r.innerHTML = `<div class="toast">${esc(msg)}</div>`;
+  if (IS_OVERLAY_PAGE) return;
+  const r = $("#toastRoot"); if (!r) return; r.innerHTML = `<div class="toast">${esc(msg)}</div>`;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { r.innerHTML = ""; }, 2200);
 }
 
@@ -405,6 +411,7 @@ function goMobileBack() {
 /* ---------- router ---------- */
 const NAVPAGE = { home: "home", browse: "browse", champs: "champs", champ: "champs", items: "items", item: "items", aug: "items", trait: "items", comps: "comps", comp: "comps", builder: "comps", finder: "comps", tierlist: "champs", patches: "patches", search: "browse", about: "about", privacy: "home", terms: "home" };
 function route() {
+  if (IS_OVERLAY_PAGE) { renderOverlayPage(); return; }
   const h = (location.hash || "#/").replace(/^#/, "");
   const parts = h.split("/").filter(Boolean);
   let page = parts[0] || "home";
@@ -3833,11 +3840,11 @@ function moversHtml() {
 }
 
 /* ---------- boot ---------- */
-$("#favBtn").addEventListener("click", () => { location.hash = "#/favs"; });
+const _favBtn = $("#favBtn"); if (_favBtn) _favBtn.addEventListener("click", () => { location.hash = "#/favs"; });
 /* Header Discord button follows DISCORD_INVITE_URL; hidden while unset. */
 const _discordBtn = document.getElementById("discordBtn");
 if (_discordBtn) { if (DISCORD_INVITE_URL) _discordBtn.href = DISCORD_INVITE_URL; else _discordBtn.remove(); }
-$("#mobileBackBtn").addEventListener("click", goMobileBack);
+const _backBtn = $("#mobileBackBtn"); if (_backBtn) _backBtn.addEventListener("click", goMobileBack);
 /* PWA: installable, offline cache of the current patch's data (sw.js).
    Guarded — a failed registration (e.g. plain http preview) must never
    break the site. No ads, no Overwolf, nothing else bundled. */
@@ -4015,22 +4022,28 @@ async function startLiveSync() {
   setInterval(pollCatalogVersion, 20000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) pollCatalogVersion(); });
 }
-window.TFH_READY = loadData().then(() => { checkPatchAlerts(); startLiveSync(); route(); });
+window.TFH_READY = loadData().then(() => { if (!IS_OVERLAY_PAGE) checkPatchAlerts(); startLiveSync(); route(); });
 
 
 /* ---------- Comp overlay window (15 Dec 2026) ----------
    Jordon: a button on a comp that loads a resizable window like the
-   app overlay, on desktop and iOS. Desktop Chrome/Edge get a real
-   floating Document Picture-in-Picture window (floats over other
-   windows, native drag/resize); everywhere else — iOS Safari and
-   Android included — the same content opens as an in-page floating
-   window dragged by its header and resized by its corner handle
-   (mouse + touch). One window at a time; opening another comp
-   replaces the content. Position/size remembered on this device.
+   app overlay — and it must NOT close when he closes the browser tab
+   he opened it from. So desktop and installed-PWA visitors get a
+   standalone pop-out window (overlay.html?comp=<id>): closing the
+   main site tab/window leaves it open; only closing that window, or
+   the whole browser, kills it (no website can survive that, and iOS
+   Safari kills everything with the tab). Document Picture-in-Picture
+   was dropped for this: a PiP window dies with its opener tab.
+   iOS Safari (not installed) and phone browsers keep the in-page
+   floating window, dragged by its header and resized by its corner
+   handle (mouse + touch). Popup blocked -> in-page fallback.
+   One window at a time; opening another comp reuses it.
+   Position/size remembered on this device.
    The Android app already has its own overlay, so no app change. */
 const COMP_OVERLAY_KEY = "tf-comp-overlay-geom-v1";
+const COMP_POPOUT_KEY = "tf-comp-overlay-popout-v1";
 let compOverlayEl = null;
-let compOverlayPip = null;
+let compPopoutWin = null;
 function compOverlayGeom() {
   const vw = window.innerWidth, vh = window.innerHeight;
   let g = null;
@@ -4043,6 +4056,17 @@ function compOverlayGeom() {
 }
 function compOverlaySaveGeom(g) {
   try { localStorage.setItem(COMP_OVERLAY_KEY, JSON.stringify(g)); } catch (e) {}
+}
+function compPopoutGeom() {
+  let g = null;
+  try { g = JSON.parse(localStorage.getItem(COMP_POPOUT_KEY) || "null"); } catch (e) {}
+  const aw = (window.screen && screen.availWidth) || 1280;
+  const ah = (window.screen && screen.availHeight) || 800;
+  const w = Math.min(Math.max((g && g.w) || 420, 320), 900);
+  const h = Math.min(Math.max((g && g.h) || 640, 400), 1000);
+  const x = (g && Number.isFinite(g.x)) ? g.x : Math.max(0, aw - w - 24);
+  const y = (g && Number.isFinite(g.y)) ? g.y : 40;
+  return { x, y, w: Math.min(w, aw), h: Math.min(h, ah) };
 }
 function compOverlayHtml(c) {
   const units = (c.hex || []).map(h => {
@@ -4069,35 +4093,84 @@ function compOverlayHtml(c) {
       `<p class="ov-tip"><b>${esc(t.stage || "")}</b> ${esc(t.tip || "")}</p>`).join("")}` : ""}`;
 }
 function closeCompOverlay() {
-  if (compOverlayPip) { try { compOverlayPip.close(); } catch (e) {} compOverlayPip = null; }
   if (compOverlayEl) { compOverlayEl.remove(); compOverlayEl = null; }
 }
-async function openCompOverlay(id) {
+/* Standalone overlay page: same comp content, native window controls,
+   live data refresh via the normal catalog poll (route() re-renders
+   here instead of navigating). */
+function renderOverlayPage() {
+  const view = document.getElementById("view");
+  if (!view) return;
+  const q = new URLSearchParams(location.search);
+  const id = q.get("comp") || "";
+  const qEnv = q.get("env");
+  if (qEnv === "live" || qEnv === "pbe") env = qEnv;
+  const c = compById(id);
+  if (!c) {
+    document.title = "Comp overlay — Tactician's Forge";
+    view.innerHTML = `<div class="ov-page"><div class="ov-head ov-head-page"><b class="ov-title">Comp overlay</b></div>
+      <div class="ov-body"><p class="ov-tip">This comp is no longer in the current data — it may have rotated out on a patch or refresh.</p>
+      <p class="ov-tip"><a href="./#/comps">Open the comps list</a> and tap Overlay on a current comp.</p></div></div>`;
+    return;
+  }
+  document.title = c.title + " — Tactician's Forge overlay";
+  const updated = COMPS && COMPS.updatedAt
+    ? `<p class="ov-updated">Data updated ${esc(new Date(COMPS.updatedAt).toLocaleString("en-GB"))} · refreshes automatically</p>` : "";
+  view.innerHTML = `<div class="ov-page">
+    <div class="ov-head ov-head-page"><b class="ov-title">${esc(c.title)}</b>
+    <a class="ov-open-site" href="./#/comp/${encodeURIComponent(c.id)}">Full site</a></div>
+    <div class="ov-body">${compOverlayHtml(c)}${updated}</div></div>`;
+}
+if (IS_OVERLAY_PAGE) {
+  /* Remember pop-out size/position where the browser lets us read it. */
+  let lastGeom = "";
+  const savePopoutGeom = () => {
+    try {
+      const g = { x: window.screenX, y: window.screenY, w: window.outerWidth, h: window.outerHeight };
+      const key = JSON.stringify(g);
+      if (key !== lastGeom && g.w > 200 && g.h > 200) {
+        lastGeom = key;
+        localStorage.setItem(COMP_POPOUT_KEY, key);
+      }
+    } catch (e) {}
+  };
+  window.addEventListener("resize", savePopoutGeom);
+  window.addEventListener("beforeunload", savePopoutGeom);
+  setInterval(savePopoutGeom, 2000);
+}
+function openCompOverlayPopout(c) {
+  const g = compPopoutGeom();
+  const url = "overlay.html?comp=" + encodeURIComponent(c.id) + "&env=" + encodeURIComponent(c.env || env);
+  const features = "popup=yes,resizable=yes,scrollbars=yes,width=" + g.w + ",height=" + g.h +
+    ",left=" + g.x + ",top=" + g.y;
+  let win = null;
+  try { win = window.open(url, "tfCompOverlay", features); } catch (e) { win = null; }
+  if (!win || win.closed) return false;
+  compPopoutWin = win;
+  try { win.focus(); } catch (e) {}
+  return true;
+}
+function openCompOverlay(id) {
   const c = compById(id);
   if (!c) return;
   closeCompOverlay();
-  const g = compOverlayGeom();
-  /* Desktop Chrome/Edge: real floating window over other apps. */
-  if (window.documentPictureInPicture && documentPictureInPicture.requestWindow) {
-    try {
-      const pip = await documentPictureInPicture.requestWindow({ width: g.w, height: g.h });
-      compOverlayPip = pip;
-      pip.document.title = c.title + " — Tactician's Forge";
-      document.querySelectorAll('link[rel="stylesheet"], style').forEach(node => {
-        pip.document.head.appendChild(node.cloneNode(true));
-      });
-      pip.document.body.className = "ov-pip-body";
-      pip.document.body.innerHTML =
-        `<div class="ov-head ov-head-pip"><b>${esc(c.title)}</b></div>` +
-        `<div class="ov-body">${compOverlayHtml(c)}</div>`;
-      pip.addEventListener("pagehide", () => {
-        compOverlaySaveGeom({ x: g.x, y: g.y, w: pip.innerWidth, h: pip.innerHeight });
-        if (compOverlayPip === pip) compOverlayPip = null;
-      });
-      return;
-    } catch (e) { compOverlayPip = null; /* fall through to in-page */ }
+  const ua = navigator.userAgent || "";
+  const isIOS = /iPhone|iPad|iPod/.test(ua) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const standalone = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) ||
+    navigator.standalone === true;
+  const desktop = window.matchMedia && matchMedia("(pointer: fine)").matches && window.innerWidth >= 700;
+  /* Desktop + installed PWA: standalone window that survives closing
+     the main site. iOS Safari tab / phone browser / Android app:
+     in-page window (Apple gives a tab no way to outlive itself). */
+  if (!window.TacticiansForgeApp && (standalone || (desktop && !isIOS))) {
+    if (openCompOverlayPopout(c)) return;
+    /* Popup blocked: fall through to the in-page window. */
   }
-  /* In-page floating window (iOS, Android, other desktop browsers). */
+  openCompOverlayInPage(c);
+}
+function openCompOverlayInPage(c) {
+  const g = compOverlayGeom();
   const el = document.createElement("div");
   el.className = "comp-overlay";
   el.setAttribute("role", "dialog");
@@ -4173,7 +4246,7 @@ window.addEventListener("resize", () => {
    in localStorage and it never nags again. Never in the Android app. */
 (function iosInstallHint() {
   try {
-    if (window.TacticiansForgeApp) return;
+    if (window.TacticiansForgeApp || IS_OVERLAY_PAGE) return;
     const ua = navigator.userAgent || "";
     const isIOS = /iPhone|iPad|iPod/.test(ua) ||
       (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);

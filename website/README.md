@@ -50,6 +50,15 @@ mobile-app UI. Phones keep the bottom nav plus a back button (see below).
   full `https://js-tft.co.uk/#/builder/…` link.
 - **Comps** — full meta comp lists, LIVE and PBE, with tiers, hex boards,
   level guides, early/final boards, augments, carousel and tips (see Comps)
+- **Comp overlay (15 Dec 2026)** — the ⧉ Overlay button on a comp opens
+  a standalone pop-out window (`overlay.html?comp=<id>`, ~420×640,
+  resizable, size/position remembered on the device) on desktop and
+  from the installed PWA, so closing the main site tab/window does
+  not close it — only closing that window or the whole browser does.
+  iOS Safari tabs and phone browsers get the in-page floating window
+  instead (Apple gives a tab no way to outlive itself); a blocked
+  popup falls back to in-page. Same comp data, auto-refreshing.
+  Document Picture-in-Picture was dropped: it dies with its opener.
 - **Patches** — LIVE 19.1 / NEXT 19.2 / PBE 19.2-PBE cards with the **full
   official patch notes rendered inline** under each card (expandable), plus
   the Riot source link (see Patch notes)
@@ -262,6 +271,7 @@ notifications, APK self-updates.
 | File | What it is |
 |---|---|
 | `index.html` | Page shell, header, bottom nav (mobile) |
+| `overlay.html` | Standalone comp overlay window (pop-out; same `app.js`/`style.css`) |
 | `style.css` | Theme + desktop website layout |
 | `app.js` | All views, routing, data lookups |
 | `make_browse_banners.py` | Builds the Browse Items/Augments banner images from self-hosted icons into `assets/home/` |

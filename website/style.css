@@ -1069,3 +1069,15 @@ header:has(.mobile-back:not(.show)){display:none}
 .ov-resize{position:absolute; right:0; bottom:0; width:30px; height:30px; cursor:nwse-resize; touch-action:none; background:linear-gradient(135deg, transparent 55%, var(--gold-dim) 56%, var(--gold-dim) 64%, transparent 65%, transparent 74%, var(--gold-dim) 75%, var(--gold-dim) 83%, transparent 84%)}
 .ov-pip-body{padding:0; min-height:0}
 .ov-pip-body .ov-head b{flex:1; font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+
+/* Standalone comp overlay page (overlay.html): its own browser window,
+   so closing the main site does not close it. Native window controls
+   handle move/resize/close; content fills the window. */
+body.overlay-page{padding-bottom:0; min-height:100dvh}
+body.overlay-page main{max-width:none; margin:0; padding:0}
+.ov-page{display:flex; flex-direction:column; min-height:100dvh; background:var(--bg2)}
+.ov-head-page{position:sticky; top:0; z-index:5; cursor:default; padding-top:calc(9px + env(safe-area-inset-top, 0px))}
+.ov-open-site{flex:none; font-size:12.5px; font-weight:700; color:var(--gold); border:1px solid var(--gold-dim); border-radius:999px; padding:4px 10px}
+.ov-open-site:hover{border-color:var(--gold); color:var(--text)}
+.ov-page .ov-body{flex:1; overflow-y:auto}
+.ov-updated{color:var(--muted2); font-size:11.5px; margin-top:14px}

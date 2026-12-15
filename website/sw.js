@@ -5,7 +5,7 @@
    replaces __BUILD_HASH__ in the staged copy — never bump it by hand. */
 const CACHE = "tfh-__BUILD_HASH__";
 const CORE = [
-  "./", "index.html", "style.css", "app.js",
+  "./", "index.html", "overlay.html", "style.css", "app.js",
   "manifest.webmanifest", "icon-192.png", "icon-512.png",
   "apple-touch-icon.png", "favicon.ico",
   "data/set19_pbe_catalog_preload.json", "data/set19_comps.json",
@@ -31,7 +31,7 @@ self.addEventListener("fetch", e => {
   const isNav = e.request.mode === "navigate";
   /* Shell code is network-first too: cache-first app.js/style.css left
      the APK running stale code against fresh data (blank comp detail). */
-  const isShell = /\/(app\.js|style\.css|index\.html)$/.test(url.pathname);
+  const isShell = /\/(app\.js|style\.css|index\.html|overlay\.html)$/.test(url.pathname);
   if (isData || isNav || isShell) {
     /* Network first, cache fallback — data must be fresh when online. */
     e.respondWith(fetch(e.request).then(res => {

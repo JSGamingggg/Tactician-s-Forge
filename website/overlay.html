@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Tactician's Forge comp overlay — a standalone window for one Teamfight Tactics composition that stays open when the main site is closed.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0a1128">
+<title>Comp overlay — Tactician's Forge</title>
+<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preload" href="data/set19_pbe_catalog_preload.json" as="fetch">
+<link rel="preload" href="data/set19_comps.json" as="fetch">
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+</head>
+<body class="overlay-page">
+<div id="staleBanner" class="stale-banner" role="status" hidden></div>
+<main id="view"><div class="loading">Loading comp overlay…</div></main>
+<div id="sheetRoot"></div>
+<div id="toastRoot" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

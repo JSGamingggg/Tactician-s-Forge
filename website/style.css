@@ -677,11 +677,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .trait-count-row .body span{display:block; font-size:12.5px; color:var(--muted); overflow-wrap:anywhere}
 .finder-chips{max-height:220px; overflow-y:auto; padding-right:2px}
 @media (max-width:899px){
-  .home-tools{grid-template-columns:1fr 1fr 1fr; gap:8px; margin-top:10px}
-  .home-tool{padding:9px 10px; border-radius:12px}
-  .home-tool b{font-size:13px}
-  .home-tool span{font-size:11px}
-  .home-half{min-height:118px}
+  /* Compact tool buttons (still >=56px tap targets, readable) so the
+     BROWSE / COMPOSITIONS banners get real height: picture and words
+     fit instead of the strips looking cut/empty. */
+  .home-tools{grid-template-columns:1fr 1fr 1fr; gap:6px; margin-top:8px}
+  .home-tool{padding:8px; border-radius:12px; min-height:56px}
+  .home-tool b{font-size:12.5px; line-height:1.25}
+  .home-tool span{font-size:10.5px; line-height:1.3}
+  .home-split{flex:none}
+  .home-half{min-height:215px}
+  .home-half-bg{background-position:center 28%}
+  .home-half-text{padding:16px}
 }
 @media (orientation: landscape) and (max-height: 500px){
   .home-tools{margin-top:8px}

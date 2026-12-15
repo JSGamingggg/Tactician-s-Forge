@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -1208,7 +1209,7 @@ private fun HomeScreen(
     BoxWithConstraints(modifier = modifier.background(ObsidianVoid)) {
         val wide = maxWidth >= 900.dp
         val short = maxHeight < 560.dp
-        val scrollHome = maxHeight < 720.dp
+        val scrollHome = maxHeight < 860.dp
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1255,14 +1256,14 @@ private fun HomeScreen(
                     title = "BROWSE",
                     subtitle = "Champions \u00B7 Items \u00B7 Augments",
                     artworkUrl = "https://js-tft.co.uk/assets/home/Ahri_0.jpg",
-                    modifier = Modifier.height(if (short) 132.dp else 180.dp),
+                    modifier = Modifier.height(if (short) 132.dp else 215.dp),
                     onClick = onBrowse
                 )
                 HomeHero(
                     title = "COMPOSITIONS",
                     subtitle = "$liveCompCount live comps \u00B7 $pbeCompCount PBE comps",
                     artworkUrl = "https://js-tft.co.uk/assets/home/Yone_0.jpg",
-                    modifier = Modifier.height(if (short) 132.dp else 180.dp),
+                    modifier = Modifier.height(if (short) 132.dp else 215.dp),
                     onClick = onComps
                 )
                 if (!scrollHome) Spacer(modifier = Modifier.weight(1f))
@@ -1468,11 +1469,11 @@ private fun HomeToolTiles(onOpenTool: (String) -> Unit) {
         Triple("\uD83D\uDCCB Tier-list builder", "Your own S\u2013D list \u2014 share as text or image", "tierbuilder"),
         Triple("\uD83E\uDDF0 Personal tools", "Slam helper, played-in-comps, favourite patch changes, backup", "personal")
     )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         tiles.chunked(3).forEach { rowTiles ->
             Row(
                 modifier = Modifier.height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 rowTiles.forEach { (title, sub, page) ->
                     Box(
@@ -1483,21 +1484,22 @@ private fun HomeToolTiles(onOpenTool: (String) -> Unit) {
                             .background(DeepSlate)
                             .border(1.dp, SlateOutline, RoundedCornerShape(12.dp))
                             .clickable { onOpenTool(page) }
-                            .padding(10.dp)
+                            .heightIn(min = 56.dp)
+                            .padding(8.dp)
                     ) {
                         Column {
                             Text(
                                 title,
                                 color = BrushedGold,
-                                fontSize = 13.sp,
-                                lineHeight = 17.sp,
+                                fontSize = 12.5.sp,
+                                lineHeight = 16.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 sub,
                                 color = MutedSlateText,
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp,
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
                                 modifier = Modifier.padding(top = 2.dp)
                             )
                         }

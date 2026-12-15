@@ -45,7 +45,7 @@ log() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [build] $*" | tee -a "$LOG"; }
 fail() { log "FAIL: $*"; exit 1; }
 
 log "starting (repo=$REPO_DIR live=$LIVE_DIR)"
-for f in index.html patch.html overlay.html style.css app.js localize_images.py fetch_catalog.py fetch_comps.py fetch_patch_notes.py publish_catalog_ping.py validate_icons.py check_website.py robots.txt sitemap.xml icon-192.png icon-512.png apple-touch-icon.png favicon.ico manifest.webmanifest sw.js data/set19_guides.json data/set19_trait_details.json; do
+for f in index.html patch.html overlay.html style.css app.js localize_images.py fetch_catalog.py fetch_comps.py fetch_patch_notes.py publish_catalog_ping.py validate_icons.py check_website.py generate_seo_pages.py robots.txt sitemap.xml icon-192.png icon-512.png apple-touch-icon.png favicon.ico manifest.webmanifest sw.js data/set19_guides.json data/set19_trait_details.json; do
   [ -s "$SRC_DIR/$f" ] || fail "site source missing/empty: $SRC_DIR/$f"
 done
 # Browse banners: regenerate the Items/Augments icon strips from the
@@ -438,6 +438,13 @@ python3 "$SRC_DIR/localize_images.py" \
   "$STAGE/data/set19_pbe_catalog_preload.json" "$STAGE/assets" --check-only \
   | tee -a "$LOG" || fail "localized image check failed"
 log "images localized OK"
+
+# --- SEO static pages (15 Dec 2026, website-only exception like patch.html):
+#     per-comp / per-champion / per-item pages + sitemap, generated from the
+#     staged data so every refresh rebuild regenerates them from fresh comps.
+python3 "$SRC_DIR/generate_seo_pages.py" "$STAGE" | tee -a "$LOG" \
+  || fail "SEO page generation failed"
+log "SEO pages generated"
 
 # --- icon validation: every icon the comps reference must resolve to a
 #     local file that exists (same rules as app.js: normalized champion

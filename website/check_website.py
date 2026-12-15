@@ -245,6 +245,26 @@ def main(argv):
             errors.append("sitemap.xml missing #/%s route" % route)
         if 'page === "%s"' % route not in served["app.js"]:
             errors.append("app.js missing #/%s route" % route)
+    # SEO static pages (website-only): when generated pages are present
+    # (staged build), they must carry canonical/OG/JSON-LD, name no source,
+    # and be listed in the sitemap. Source tree has no generated dirs.
+    for rel in ("comps/index.html", "champions/index.html", "items/index.html"):
+        pth = os.path.join(site, rel)
+        if os.path.isfile(pth):
+            with open(pth, encoding="utf-8", errors="replace") as fh:
+                txt = fh.read()
+            for needle in ('rel="canonical"', 'property="og:title"',
+                           'application/ld+json'):
+                if needle not in txt:
+                    errors.append("%s missing %s" % (rel, needle))
+            for bad in FORBIDDEN:
+                if bad in txt.lower():
+                    errors.append("forbidden source name %r in %s" % (bad, rel))
+            if ("https://js-tft.co.uk/" + rel.replace("index.html", "")) not in served["sitemap.xml"]:
+                errors.append("sitemap.xml missing /%s" % rel.replace("index.html", ""))
+    for route in ("daily", "tierbuilder", "early"):
+        if "https://js-tft.co.uk/#/" + route not in served["sitemap.xml"]:
+            errors.append("sitemap.xml missing #/%s route" % route)
     if "data/teamplanner_codes.json" not in served["sw.js"]:
         errors.append("sw.js CORE missing teamplanner_codes.json")
     build_sh_path = os.path.join(site, "build.sh")

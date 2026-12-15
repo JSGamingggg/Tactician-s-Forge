@@ -4017,3 +4017,41 @@ async function startLiveSync() {
 }
 window.TFH_READY = loadData().then(() => { checkPatchAlerts(); startLiveSync(); route(); });
 
+
+/* iOS install hint (15 Dec 2026): Safari never offers an install prompt,
+   so iPhone/iPad visitors get one small dismissible line. Shown only on
+   iOS/iPadOS Safari when not already installed; dismissal is remembered
+   in localStorage and it never nags again. Never in the Android app. */
+(function iosInstallHint() {
+  try {
+    if (window.TacticiansForgeApp) return;
+    const ua = navigator.userAgent || "";
+    const isIOS = /iPhone|iPad|iPod/.test(ua) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (!isIOS) return;
+    /* Safari only: other iOS browsers can't Add to Home Screen. */
+    if (!/Safari/.test(ua) || /CriOS|FxiOS|EdgiOS|OPiOS/.test(ua)) return;
+    const installed = navigator.standalone === true ||
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+    if (installed) return;
+    const KEY = "tf-ios-install-hint-dismissed";
+    if (localStorage.getItem(KEY) === "1") return;
+    const bar = document.createElement("div");
+    bar.className = "ios-install-hint";
+    bar.setAttribute("role", "note");
+    const text = document.createElement("span");
+    text.textContent = "Install: tap Share, then Add to Home Screen";
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "ios-install-hint-close";
+    close.setAttribute("aria-label", "Dismiss install hint");
+    close.textContent = "×";
+    close.addEventListener("click", () => {
+      try { localStorage.setItem(KEY, "1"); } catch (e) {}
+      bar.remove();
+    });
+    bar.appendChild(text);
+    bar.appendChild(close);
+    document.body.appendChild(bar);
+  } catch (e) { /* hint must never break the site */ }
+})();

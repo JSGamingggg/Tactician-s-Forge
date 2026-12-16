@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.model.MetaComp
+import com.example.data.model.hasRealStats
 import com.example.data.model.TftEnvironment
 import com.example.ui.components.EnvironmentToggleBar
 import org.json.JSONArray
@@ -724,9 +725,10 @@ fun NativeFinderScreen(
                         modifier = Modifier.weight(1f).clickable { onOpenComp(comp.id) })
                     WebPill("${comp.tier.name}-TIER", WebGold, WebGold)
                 }
-                WebCardMeta("${comp.playstyle} · " + if (comp.avgPlacement > 0)
-                    "avg ${comp.avgPlacement} · top 4 ${comp.top4Rate}%"
+                WebCardMeta("${comp.playstyle} · " + if (comp.hasRealStats)
+                    "avg ${comp.avgPlacement} · top 4 ${comp.top4Rate}% · win ${comp.winRate}% · pick ${comp.pickRate}%"
                 else "stats forming")
+                WebCardMeta(compTrustText(comp))
                 Text("${result.units.size} of ${result.boardUnits.size} units · ${result.items.size} of ${result.boardItems.size} board items · ${result.augs.size} augment${if (result.augs.size == 1) "" else "s"} · ${result.traits.size} listed trait${if (result.traits.size == 1) "" else "s"}",
                     color = WebMuted, fontSize = 12.5.sp, modifier = Modifier.padding(top = 3.dp))
                 if (result.units.isNotEmpty()) WebCardMeta("Units you have: " + result.units.joinToString(", "))

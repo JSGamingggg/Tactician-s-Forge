@@ -1109,3 +1109,7 @@ body.overlay-page main{max-width:none; margin:0; padding:0}
   .home-tool span{font-size:11.5px; line-height:1.35; margin-top:4px}
   .home-half-faces{bottom:150px; left:20px}
 }
+
+/* Data-trust label: patch · sample · freshness on comp/tier surfaces */
+.trust-line{opacity:.92}
+.comp-card .trust-line{font-size:11.5px}

@@ -125,7 +125,8 @@ fun NativeEarlyBoardsScreen(
             WebCard(onClick = { onOpenComp(comp.id) }) {
                 WebCardTitle("${comp.title} · ${comp.tier.name}-tier")
                 WebCardMeta("${playstyleCategory(comp)} · ${comp.playstyle}" +
-                    if (comp.hasRealStats) " · avg ${comp.avgPlacement}" else " · stats forming")
+                    if (comp.hasRealStats) " · avg ${comp.avgPlacement} · top 4 ${comp.top4Rate}%" else " · stats forming")
+                WebCardMeta(compTrustText(comp))
                 Spacer(Modifier.height(6.dp))
                 WebBody(stageUnits(comp).joinToString(" · "))
             }
@@ -642,7 +643,8 @@ fun NativePersonalToolsScreen(
                 WebBody("Your favourite comps right now:")
                 favComps.forEach { comp ->
                     WebMutedText("• ${comp.title} — ${comp.tier.name}-tier · ${comp.playstyle} · " +
-                        if (comp.hasRealStats) "avg ${comp.avgPlacement}" else "stats forming")
+                        (if (comp.hasRealStats) "avg ${comp.avgPlacement} · " else "stats forming · ") +
+                        compTrustText(comp))
                 }
             }
         }

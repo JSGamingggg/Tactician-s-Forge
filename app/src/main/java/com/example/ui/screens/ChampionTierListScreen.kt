@@ -594,7 +594,9 @@ fun ChampionTierListScreen(
                     Text(
                         text = "A champion's tier is the highest tier of the comps it " +
                             "appears in (core board), so it moves with the comps and " +
-                            "the LIVE/PBE toggle.",
+                            "the LIVE/PBE toggle. It is not a separate champion stat: " +
+                            "open a comp to see the games behind its tier. " +
+                            dataTrustNoteText(),
                         color = WebMuted,
                         fontSize = 12.5.sp,
                         modifier = Modifier.padding(top = 4.dp)
@@ -1560,7 +1562,7 @@ private fun ItemDetailCard(
         // Only real, known stats — 0.0 means unknown and stays hidden.
         if (item.avgPlacement > 0.0) {
             Text(
-                text = "Avg place ${fmtStat(item.avgPlacement)}" +
+                text = "Avg place ${fmtStat(item.avgPlacement)} (sample size not in the data)" +
                     if (item.top4Rate > 0.0) {
                         " \u00b7 Top 4 ${fmtStat(item.top4Rate)}%"
                     } else {
@@ -1592,7 +1594,7 @@ private fun AugmentDetailCard(augment: AugmentTierEntry) {
         }
         if (augment.avgPlacement > 0.0) {
             Text(
-                text = "Avg place ${fmtStat(augment.avgPlacement)}" +
+                text = "Avg place ${fmtStat(augment.avgPlacement)} (sample size not in the data)" +
                     if (augment.top4Rate > 0.0) {
                         " \u00b7 Top 4 ${fmtStat(augment.top4Rate)}%"
                     } else {

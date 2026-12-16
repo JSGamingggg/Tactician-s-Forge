@@ -195,7 +195,9 @@ import com.example.ui.components.sanitizeExternalSourceMentions
 import com.example.ui.components.sortCompUnitsByCostAscending
 import com.example.ui.components.traitAccentColor
 import com.example.ui.util.DisplayRefreshRateHelper
+import com.example.ui.screens.compTrustText
 import com.example.ui.screens.groupCompsByTier
+import com.example.data.model.hasRealStats
 import com.example.ui.theme.ArcaneCyan
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.BrushedGold
@@ -3223,7 +3225,12 @@ private fun OverlayCompLeftDetailPane(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${comp.environment.label} • ${comp.playstyle} • Avg ${String.format(Locale.US, "%.2f", comp.avgPlacement)} • ${comp.setName}",
+                        text = "${comp.playstyle} • " +
+                            (if (comp.hasRealStats) {
+                                "Avg ${String.format(Locale.US, "%.2f", comp.avgPlacement)} • Top 4 ${String.format(Locale.US, "%.1f", comp.top4Rate)}%"
+                            } else {
+                                "Stats forming"
+                            }) + " • ${compTrustText(comp)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (comp.environment == TftEnvironment.PBE) PbePurple else ArcaneCyan,
                         maxLines = 1,
@@ -3364,7 +3371,7 @@ private fun OverlayCompCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${comp.environment.label} • ${comp.tier.label}-Tier • ${comp.setName}",
+                        text = "${comp.tier.label}-Tier • ${compTrustText(comp)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (comp.environment == TftEnvironment.PBE) PbePurple else ArcaneCyan,
                         maxLines = 1,
@@ -3398,7 +3405,12 @@ private fun OverlayCompCard(
             }
 
             Text(
-                text = "Carry: ${comp.carryName} • ${comp.playstyle} • Avg ${String.format(Locale.US, "%.2f", comp.avgPlacement)}",
+                text = "Carry: ${comp.carryName} • ${comp.playstyle} • " +
+                    if (comp.hasRealStats) {
+                        "Avg ${String.format(Locale.US, "%.2f", comp.avgPlacement)} • Top 4 ${String.format(Locale.US, "%.1f", comp.top4Rate)}%"
+                    } else {
+                        "Stats forming"
+                    },
                 style = MaterialTheme.typography.bodySmall,
                 color = BrightGold,
                 maxLines = 1,

@@ -989,7 +989,7 @@ function renderChamps19(root) {
     </div>
     <p class="muted small" style="margin:0 0 10px"><a href="#/tierlist">🏆 View as a tier list →</a></p>
     <div id="champList"></div>
-    <p class="muted small" style="margin-top:10px">A champion's tier is the highest tier of the comps it appears in (core board). Sort by cost or name.</p>
+    <p class="muted small" style="margin-top:10px">A champion's tier is the highest tier of the comps it appears in (core board) on ${esc(envLabel())} — not a separate champion stat.${compsUpdatedLine() ? " " + esc(compsUpdatedLine()) + "." : ""} Sort by cost or name.</p>
   </section>`;
   view.querySelector("#cq").addEventListener("input", e => { champ19UI.q = e.target.value; renderChamp19List(view); });
   view.querySelector("#sortSel").addEventListener("change", e => { champ19UI.sort = e.target.value; renderChamp19List(view); });
@@ -1054,10 +1054,10 @@ function renderTierList() {
   <section>
     <p><a href="#/">← Home</a> · <a href="#/champs">Champions</a> · <a href="#/comps">Comps</a></p>
     <h1>Champion tier list — ${env === "pbe" ? "PBE" : "LIVE"}</h1>
-    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · tap a champion for the full detail sheet</p>
+    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · tap a champion for the full detail sheet${compsUpdatedLine() ? " · " + esc(compsUpdatedLine()) : ""}</p>
     ${envToggleHtml()}
     ${rows || `<div class="empty">No champions in the data.</div>`}
-    <p class="muted small" style="margin-top:10px">A champion's tier is the highest tier of the comps it appears in (core board), so it moves with the comps and the LIVE/PBE toggle.</p>
+    <p class="muted small" style="margin-top:10px">A champion's tier is the highest tier of the comps it appears in (core board), so it moves with the comps and the LIVE/PBE toggle. It is not a separate champion stat: open a comp to see the games behind its tier. ${esc(dataTrustNoteText())}</p>
   </section>`;
 }
 function openChamp19Sheet(name, returnTo) {
@@ -1397,7 +1397,7 @@ document.addEventListener("click", e => {
 });
 
 /* ---------- COMPS ---------- */
-const compUI = { q: "", tier: "all", favOnly: false, sort: "tier", style: "all", difficulty: "all" };
+const compUI = { q: "", tier: "all", favOnly: false, sort: "tier", style: "all", difficulty: "all", minGames: 0 };
 let compSearchOpen = false; // the Search drop-down panel (open = search field visible)
 /* "Updated HH:MM · n games" line for the Comps page. The time is the
    comps file's last real change (fetch_comps.py keeps the previous file
@@ -1405,17 +1405,56 @@ let compSearchOpen = false; // the Search drop-down panel (open = search field v
    fetch"). gamesTotal is the sum of the real game counts behind the
    comps that carry one — guide-only comps contribute no games. */
 function fmtNum(n) { return Number(n || 0).toLocaleString("en-GB"); }
-function compsUpdatedLine() {
-  if (!COMPS || !COMPS.updatedAt) return "";
-  /* Per-environment stamp + games: PBE stats come from far fewer games
-     and move minute to minute; LIVE stats are backed by far more games
-     and change slowly. One shared stamp hid that (11 Dec 2026). */
-  const stamp = (env === "pbe" ? COMPS.pbeUpdatedAt : COMPS.liveUpdatedAt) || COMPS.updatedAt;
-  let t = "";
-  try { t = new Date(stamp).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); } catch (e) {}
-  const games = (COMPS[env] || []).reduce((s, c) => s + (Number(c.games) || 0), 0);
-  const g = games ? " · " + fmtNum(games) + " games" : "";
-  return (env === "pbe" ? "PBE" : "LIVE") + " updated " + t + g;
+/* ---- Data-trust layer (16 Dec 2026) ----------------------------------
+   Every comp/tier surface states patch, environment, sample size and
+   freshness from the data itself. Feed/source names stay hidden (5 Dec
+   rule), so the label describes WHAT the numbers are — ranked-game
+   stats, games behind the comp, when they last changed — never where
+   they came from. The data carries no rank band, so none is shown or
+   implied; the methodology note says so plainly. Sample bands are a
+   reading aid over the real games count, disclosed wherever used:
+   large >= 10,000 games, moderate 1,000-9,999, small 100-999,
+   very small under 100 (tier can swing on a handful of games). */
+function compsStampFor(envName) {
+  if (!COMPS) return "";
+  return (envName === "pbe" ? COMPS.pbeUpdatedAt : COMPS.liveUpdatedAt) || COMPS.updatedAt || "";
+}
+function fmtStamp(stamp) {
+  const d = new Date(stamp);
+  if (!stamp || isNaN(d.getTime())) return "";
+  /* Date AND time: a time alone made stale data look fresh. */
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) +
+    ", " + d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+function compsUpdatedLine(envName) {
+  const e = envName || env;
+  const stamp = compsStampFor(e);
+  if (!stamp) return "";
+  const games = ((COMPS && COMPS[e]) || []).reduce((sum, c) => sum + (Number(c.games) || 0), 0);
+  const g = games ? " · " + fmtNum(games) + " games behind listed comps" : "";
+  return (e === "pbe" ? "PBE" : "LIVE") + " data updated " + fmtStamp(stamp) + g;
+}
+function sampleBand(c) {
+  if (!hasRealStats(c)) return "no sample yet";
+  const g = Number(c.games) || 0;
+  if (g >= 10000) return "large sample";
+  if (g >= 1000) return "moderate sample";
+  if (g >= 100) return "small sample — tier can move";
+  return "very small sample — tier can swing";
+}
+function compPatchLabel(c) {
+  return c && c.env === "pbe" ? "PBE · " + pbePatchLabel() : "LIVE · " + livePatchLabel();
+}
+/* One-line trust label for a comp card/row: patch, sample, freshness. */
+function compTrustText(c) {
+  const stamp = fmtStamp(compsStampFor(c && c.env));
+  const sample = hasRealStats(c)
+    ? fmtNum(c.games) + " games (" + sampleBand(c) + ")"
+    : "stats forming — no games behind this guide yet";
+  return compPatchLabel(c) + " · " + sample + (stamp ? " · data updated " + stamp : " · update time unknown");
+}
+function dataTrustNoteText() {
+  return "How to read these numbers: Avg Place, Win %, Top 4 % and Pick Rate are ranked-game stats for the patch shown; Games is the sample behind that comp (large sample = 10,000+ games, moderate = 1,000–9,999, small = 100–999, very small = under 100, where a tier can swing on a handful of games). Guide-only comps show \u201cstats forming\u201d and no figures. The data does not carry a rank band, so no rank band is shown — do not read these as Challenger-only or any single rank. Tiers come from avg place (S \u2264 4.15 · A \u2264 4.42 · B \u2264 4.68 · else C). Trend is avg-place change vs the last data update. PBE numbers come from far fewer games and move minute to minute; LIVE numbers change slowly.";
 }
 function trendHtml(c) {
   if (!hasRealStats(c)) return `<span class="muted">trend — stats forming</span>`;
@@ -1465,7 +1504,7 @@ function pivotOptions(c) {
   if (!scored.length) return "";
   return `<h2>Pivot options — if this comp is taken</h2>
     <p class="muted small" style="margin-bottom:8px">Comps that share this carry or most of this board, so the switch costs the fewest units:</p>
-    ${scored.map(({ o, shared, sameCarry }) => `<a class="row" href="#/comp/${encodeURIComponent(o.id)}">${faceHtml(champIcon19(o.carryName || (o.coreUnits || [])[0]), o.title)}<span class="body"><b>${esc(o.title)}</b><span>${esc(o.tier)}-tier · ${hasRealStats(o) ? "avg " + esc(String(o.avgPlacement)) : "stats forming"} · ${sameCarry ? "same carry (" + esc(o.carryName) + ")" : shared + " shared units"}</span></span><span class="chev">›</span></a>`).join("")}`;
+    ${scored.map(({ o, shared, sameCarry }) => `<a class="row" href="#/comp/${encodeURIComponent(o.id)}">${faceHtml(champIcon19(o.carryName || (o.coreUnits || [])[0]), o.title)}<span class="body"><b>${esc(o.title)}</b><span>${esc(o.tier)}-tier · ${hasRealStats(o) ? "avg " + esc(String(o.avgPlacement)) + " · " + esc(fmtNum(o.games)) + " games (" + esc(sampleBand(o)) + ")" : "stats forming"} · ${sameCarry ? "same carry (" + esc(o.carryName) + ")" : shared + " shared units"}</span></span><span class="chev">›</span></a>`).join("")}`;
 }
 /* root: optional container (Browse right pane does not use comps, but the
    same pattern keeps the full-page and pane renders identical). */
@@ -1484,7 +1523,7 @@ function renderComps(root) {
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · ${list.length} comps${compsUpdatedLine() ? " · " + esc(compsUpdatedLine()) : ""}</p>
     ${envToggleHtml()}
     <details class="comps-note"><summary>About these stats · 🎯 Comp finder · 🧩 Team builder</summary>
-      <p class="muted small">Got units or items already? <a href="#/finder">Comp finder</a> ranks comps by overlap. Building your own? <a href="#/builder">Team builder</a>.${env === "pbe" ? " PBE comps carry PBE stats — boards are the same as LIVE." : ""} Avg Place, Win %, Top 4 % and Pick Rate are ranked-game stats; Games is games behind that comp. Guide-only comps show "stats forming". Trend is avg-place change vs last update. PBE stats come from far fewer games, so PBE numbers move minute to minute; LIVE stats are backed by far more games, so they change slowly — both refresh every minute.</p>
+      <p class="muted small">Got units or items already? <a href="#/finder">Comp finder</a> ranks comps by overlap. Building your own? <a href="#/builder">Team builder</a>.${env === "pbe" ? " PBE comps carry PBE stats — boards are the same as LIVE." : ""} ${esc(dataTrustNoteText())}</p>
     </details>
     <div class="comp-controls">
       <button type="button" class="dd-btn" id="compSearchBtn" aria-expanded="${compSearchOpen}"><span class="dd-label" id="compSearchLabel">🔍 ${compUI.q ? "“" + esc(compUI.q) + "”" : "Search"}</span><span class="dd-chev">▾</span></button>
@@ -1503,6 +1542,9 @@ function renderComps(root) {
         <option value="all"${compUI.difficulty === "all" ? " selected" : ""}>Any difficulty</option>
         ${["EASY", "MEDIUM", "HARD"].filter(d => list.some(c => c.difficulty === d)).map(d => `<option value="${d}"${compUI.difficulty === d ? " selected" : ""}>${d.charAt(0) + d.slice(1).toLowerCase()}</option>`).join("")}
         ${list.some(c => !c.difficulty) ? `<option value="none"${compUI.difficulty === "none" ? " selected" : ""}>Difficulty not stated</option>` : ""}
+      </select>
+      <select class="dd-select" id="compMinGamesSel" aria-label="Filter by sample size">
+        ${[[0, "Any sample size"], [100, "100+ games"], [1000, "1,000+ games"], [10000, "10,000+ games (large sample)"]].map(([k, l]) => `<option value="${k}"${compUI.minGames === k ? " selected" : ""}>${l}</option>`).join("")}
       </select>
     </div>
     <div class="search-panel" id="compSearchPanel" ${compSearchOpen ? "" : "hidden"}>
@@ -1546,6 +1588,8 @@ function renderComps(root) {
   if (styleSel) styleSel.addEventListener("change", e => { compUI.style = e.target.value; renderComps(root); });
   const diffSel = view.querySelector("#compDiffSel");
   if (diffSel) diffSel.addEventListener("change", e => { compUI.difficulty = e.target.value; renderComps(root); });
+  const minGamesSel = view.querySelector("#compMinGamesSel");
+  if (minGamesSel) minGamesSel.addEventListener("change", e => { compUI.minGames = Number(e.target.value) || 0; renderComps(root); });
   const favToggle = view.querySelector("#compFavToggle");
   if (favToggle) favToggle.addEventListener("click", () => { compUI.favOnly = !compUI.favOnly; renderComps(root); });
   const skinToggle = view.querySelector("[data-skins-toggle]");
@@ -1559,6 +1603,7 @@ function renderCompList(scope) {
   if (compUI.style !== "all") list = list.filter(c => playstyleCategory(c) === compUI.style);
   if (compUI.difficulty === "none") list = list.filter(c => !c.difficulty);
   else if (compUI.difficulty !== "all") list = list.filter(c => c.difficulty === compUI.difficulty);
+  if (compUI.minGames > 0) list = list.filter(c => hasRealStats(c) && Number(c.games) >= compUI.minGames);
   if (compUI.favOnly) list = list.filter(c => isFav("comps", c.id));
   if (q) list = list.filter(c =>
     c.title.toLowerCase().includes(q) ||
@@ -1572,6 +1617,7 @@ function renderCompList(scope) {
         <div class="comp-top"><b>${esc(c.title)}</b>${tierPill(c.tier)}</div>
         <div class="comp-meta">${esc(c.playstyle || "")} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")}${hasRealStats(c) ? ` · avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}% · win ${esc(String(c.winRate))}% · pick ${esc(String(c.pickRate))}%` : " · stats forming"}</div>
         <div class="comp-meta">${esc(gamesHtml(c))} · ${trendHtml(c)}</div>
+        <div class="comp-meta trust-line">${esc(compTrustText(c))}</div>
         <div class="comp-traits">${(c.traits || []).slice(0, 4).map(t => { const name = t.replace(/^\d+\s+/, ""); const count = (t.match(/^\d+\s+/) || [""])[0]; return `<span class="pill">${esc(count + traitDisplayName(name))}</span>`; }).join("")}</div>
         <div class="roster">${(c.hex || []).slice(0, 9).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[D19.championCosts && D19.championCosts[h.unit] || h.cost] || "c1", h.items, h.carry)).join("")}</div>
         <div class="comp-src">${isFav("comps", c.id) ? "★ Saved" : ""}</div>
@@ -1884,7 +1930,7 @@ function renderCompDetail(id) {
     <div class="tag-row">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE · " + pbePatchLabel() : "LIVE · " + livePatchLabel())}</span><span class="pill">${esc(c.playstyle || "")}</span>${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
     ${hasRealStats(c) ? statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["PICK", String(c.pickRate) + "%", ""], ["GAMES", fmtNum(c.games), ""], ["TREND", trendText(c), ""]])
       : `<div class="notice">Stats forming — no ranked games back this guide yet, so no average, top-4, win or pick rate is shown.</div>`}
-    <p class="muted small" style="margin-bottom:10px">${compsUpdatedLine() ? esc(compsUpdatedLine()) + " · " : ""}${hasRealStats(c) ? "Trend is avg-place change vs the last update (lower avg place is better). Games is the number of games behind this comp." : "Stats will appear here once ranked games back this comp."}</p>
+    <p class="muted small trust-line" style="margin-bottom:10px">${esc(compTrustText(c))}. ${hasRealStats(c) ? "Trend is avg-place change vs the last update (lower avg place is better)." : "Stats will appear here once ranked games back this comp."} The data does not carry a rank band, so none is shown.</p>
     <p class="muted small" style="margin-bottom:10px">Contested: <b>${esc(contestedBand(c))}</b>${hasRealStats(c) ? " (from pick rate " + esc(String(c.pickRate)) + "%)" : ""} · Difficulty: <b>${esc(c.difficulty || "Not stated")}</b></p>
     <div class="comp-layout">
       <div>
@@ -2120,7 +2166,7 @@ function renderFavs() {
     <h1>My favourites</h1>
     <p class="sub">Favourites — comps, champions, items and augments — are saved on this device only. There are no user accounts, so they do not follow you to another device or browser.</p>
     ${empty ? `<div class="empty">Nothing saved yet.<br><span class="small">Tap ☆ on any champion, item, augment or comp to save it here.</span></div>` : `
-    ${compFavs.length ? `<h2>Comps</h2>${compFavs.map(c => `<a class="row" href="#/comp/${encodeURIComponent(c.id)}">${faceHtml(champIcon19(c.carryName || (c.coreUnits || [])[0]), c.title)}<span class="body"><b>${esc(c.title)}</b><span>${esc(c.tier)}-tier · ${esc(c.playstyle || "")} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")}</span></span><span class="chev">›</span></a>`).join("")}` : ""}
+    ${compFavs.length ? `<h2>Comps</h2>${compFavs.map(c => `<a class="row" href="#/comp/${encodeURIComponent(c.id)}">${faceHtml(champIcon19(c.carryName || (c.coreUnits || [])[0]), c.title)}<span class="body"><b>${esc(c.title)}</b><span>${esc(c.tier)}-tier · ${esc(c.playstyle || "")} · ${esc(compTrustText(c))}${hasRealStats(c) ? " · avg " + esc(String(c.avgPlacement)) : ""}</span></span><span class="chev">›</span></a>`).join("")}` : ""}
     ${champ19Favs.length ? `<h2>Set ${LIVE_SET_NUM} champions</h2><div class="grid">${champ19Favs.map(c => `<button type="button" class="unit ${COST[c.cost] || "c1"}" data-pop="champ:${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name)}<span class="nm">${esc(c.name)}</span></button>`).join("")}</div>` : ""}
     ${item19Favs.length ? `<h2>Set ${LIVE_SET_NUM} items</h2>${item19Favs.map(i => `<button type="button" class="row" data-pop="item:${esc(i.name)}">${thumbHtml((D19.itemIcons || {})[i.name], i.name)}<span class="body"><b>${esc(i.name)}</b><span>Set ${LIVE_SET_NUM}</span></span></button>`).join("")}` : ""}
     ${aug19Favs.length ? `<h2>Set ${LIVE_SET_NUM} augments</h2>${aug19Favs.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>Set ${LIVE_SET_NUM}</span></span></button>`).join("")}` : ""}`}
@@ -2873,7 +2919,7 @@ function globalSearchResultsHtml() {
   if (champs.length) html += `<h2>Champions</h2>${champs.map(c => `<button type="button" class="row" data-pop="champ:${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name, COST[c.cost] || "c1")}<span class="body"><b>${esc(c.name)}</b><span>${c.cost} cost · ${esc((c.traits || []).map(traitDisplayName).join(" · "))}</span></span><span class="chev">›</span></button>`).join("")}`;
   if (items.length) html += `<h2>Items</h2>${items.map(i => `<button type="button" class="row" data-pop="item:${esc(i.name)}">${thumbHtml(itemIcon19(i.name), i.name)}<span class="body"><b>${esc(i.name)}</b><span>${esc((i.bonus || [])[0] || "")}</span></span><span class="chev">›</span></button>`).join("")}`;
   if (augs.length) html += `<h2>Augments</h2>${augs.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>${esc(a.tier || "")} · ${esc(String(a.bonus || "").slice(0, 70))}</span></span><span class="chev">›</span></button>`).join("")}`;
-  if (comps.length) html += `<h2>Comps</h2>${comps.map(c => `<a class="row" href="#/comp/${encodeURIComponent(c.id)}">${faceHtml(champIcon19(c.carryName || (c.coreUnits || [])[0]), c.title)}<span class="body"><b>${esc(c.title)}</b><span>${esc(c.tier)}-tier · ${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) : "stats forming"}</span></span><span class="chev">›</span></a>`).join("")}`;
+  if (comps.length) html += `<h2>Comps</h2>${comps.map(c => `<a class="row" href="#/comp/${encodeURIComponent(c.id)}">${faceHtml(champIcon19(c.carryName || (c.coreUnits || [])[0]), c.title)}<span class="body"><b>${esc(c.title)}</b><span>${esc(c.tier)}-tier · ${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) + " · top 4 " + esc(String(c.top4Rate)) + "%" : "stats forming"} · ${esc(compTrustText(c))}</span></span><span class="chev">›</span></a>`).join("")}`;
   return html;
 }
 function renderSearch() {
@@ -3540,7 +3586,8 @@ function finderResultsHtml() {
   <div class="comp-grid">${shown.map(({ c, boardUnits, boardItems, mUnits, mItems, mCarousel, mAugs, mTraits, need }) => `
     <div class="comp-card">
       <div class="comp-top"><b><a href="#/comp/${encodeURIComponent(c.id)}" style="color:var(--text)">${esc(c.title)}</a></b>${tierPill(c.tier)}</div>
-      <div class="comp-meta">${esc(c.playstyle || "")} · ${hasRealStats(c) ? `avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}% · ${fmtNum(c.games)} games` : "stats forming"}</div>
+      <div class="comp-meta">${esc(c.playstyle || "")} · ${hasRealStats(c) ? `avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}% · win ${esc(String(c.winRate))}% · pick ${esc(String(c.pickRate))}%` : "stats forming"}</div>
+      <div class="comp-meta trust-line">${esc(compTrustText(c))}</div>
       <div class="comp-meta"><b style="color:var(--gold)">${mUnits.length} of ${boardUnits.length} units</b> · ${mItems.length} of ${boardItems.length} board items · ${mAugs.length} augment${mAugs.length === 1 ? "" : "s"} · ${mTraits.length} listed trait${mTraits.length === 1 ? "" : "s"}</div>
       ${mUnits.length ? `<div class="comp-meta">Units you have: ${esc(mUnits.join(", "))}</div>` : ""}
       ${mItems.length ? `<div class="comp-meta">Board items you have: ${esc(mItems.join(", "))}</div>` : ""}
@@ -3571,7 +3618,7 @@ function renderFinder() {
   <section class="finder-view">
     <p><a href="#/">← Home</a> · <a href="#/comps">Comps</a> · <a href="#/builder">Team builder</a></p>
     <h1>Comp finder — Set ${LIVE_SET_NUM}</h1>
-    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · Tick what you already have and the meta comps are ranked by plain overlap — units first, then items, augments and traits.</p>
+    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · Tick what you already have and the meta comps are ranked by plain overlap — units first, then items, augments and traits.${compsUpdatedLine() ? " " + esc(compsUpdatedLine()) + "." : ""}</p>
     ${envToggleHtml()}
     <p><button type="button" class="fav-toggle" id="finderClear">✕ Clear selection</button></p>
     <div class="builder-layout">
@@ -3856,11 +3903,11 @@ function pbeLiveDiffHtml() {
   const rows = (COMPS.pbe || []).map(p => {
     const l = liveByTitle[normTitle(p.title)];
     if (!l || !hasRealStats(l) || !hasRealStats(p)) return null;
-    return { title: p.title, live: l.avgPlacement, pbe: p.avgPlacement, delta: +(p.avgPlacement - l.avgPlacement).toFixed(2) };
+    return { title: p.title, live: l.avgPlacement, pbe: p.avgPlacement, liveGames: l.games, pbeGames: p.games, delta: +(p.avgPlacement - l.avgPlacement).toFixed(2) };
   }).filter(Boolean).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
   if (!rows.length) return `<p class="muted small">No comp appears in both LIVE and PBE yet, so no diff can be computed.</p>`;
-  return `<table class="dtable"><thead><tr><th>Comp</th><th>LIVE avg</th><th>PBE avg</th><th>Difference</th></tr></thead><tbody>
-    ${rows.slice(0, 12).map(r => `<tr><td><b>${esc(r.title)}</b></td><td>${r.live}</td><td>${r.pbe}</td><td>${r.delta < 0 ? Math.abs(r.delta).toFixed(2) + " better avg place on PBE" : r.delta > 0 ? r.delta.toFixed(2) + " worse avg place on PBE" : "Same"}</td></tr>`).join("")}
+  return `<table class="dtable"><thead><tr><th>Comp</th><th>LIVE avg (games)</th><th>PBE avg (games)</th><th>Difference</th></tr></thead><tbody>
+    ${rows.slice(0, 12).map(r => `<tr><td><b>${esc(r.title)}</b></td><td>${r.live} (${esc(fmtNum(r.liveGames))})</td><td>${r.pbe} (${esc(fmtNum(r.pbeGames))})</td><td>${r.delta < 0 ? Math.abs(r.delta).toFixed(2) + " better avg place on PBE" : r.delta > 0 ? r.delta.toFixed(2) + " worse avg place on PBE" : "Same"}</td></tr>`).join("")}
   </tbody></table>
   <p class="muted small" style="margin-top:8px">PBE numbers come from PBE games; LIVE numbers from ranked games. A comp can look stronger on PBE simply because PBE lobbies play differently — treat the diff as a signal, not a verdict.</p>`;
 }
@@ -3872,10 +3919,10 @@ function moversHtml() {
     : "No comp has moved by 0.05 avg place or more since the last data update. Movers appear here automatically after the next refresh."}${compsUpdatedLine() ? " (" + esc(compsUpdatedLine()) + ")" : ""}</p>`;
   const risers = all.filter(c => c.trend < 0).sort((a, b) => a.trend - b.trend).slice(0, 5);
   const fallers = all.filter(c => c.trend > 0).sort((a, b) => b.trend - a.trend).slice(0, 5);
-  const row = c => `<tr><td><b>${esc(c.title)}</b></td><td>${esc(c.env === "pbe" ? "PBE" : "LIVE")}</td><td>${c.avgPlacement}</td><td>${trendHtml(c)}</td></tr>`;
+  const row = c => `<tr><td><b>${esc(c.title)}</b></td><td>${esc(compPatchLabel(c))}</td><td>${c.avgPlacement}</td><td>${esc(fmtNum(c.games))} (${esc(sampleBand(c))})</td><td>${trendHtml(c)}</td></tr>`;
   return `<div class="meta-grid">
-    <div><h3 style="color:var(--teal)">Rising</h3><table class="dtable"><thead><tr><th>Comp</th><th>Env</th><th>Avg</th><th>Trend</th></tr></thead><tbody>${risers.map(row).join("") || `<tr><td colspan="4">None</td></tr>`}</tbody></table></div>
-    <div><h3 style="color:#f472b6">Falling</h3><table class="dtable"><thead><tr><th>Comp</th><th>Env</th><th>Avg</th><th>Trend</th></tr></thead><tbody>${fallers.map(row).join("") || `<tr><td colspan="4">None</td></tr>`}</tbody></table></div>
+    <div><h3 style="color:var(--teal)">Rising</h3><table class="dtable"><thead><tr><th>Comp</th><th>Patch</th><th>Avg</th><th>Games</th><th>Trend</th></tr></thead><tbody>${risers.map(row).join("") || `<tr><td colspan="5">None</td></tr>`}</tbody></table></div>
+    <div><h3 style="color:#f472b6">Falling</h3><table class="dtable"><thead><tr><th>Comp</th><th>Patch</th><th>Avg</th><th>Games</th><th>Trend</th></tr></thead><tbody>${fallers.map(row).join("") || `<tr><td colspan="5">None</td></tr>`}</tbody></table></div>
   </div>
   <p class="muted small" style="margin-top:8px">Trend is avg-place change vs the last update. ${compsUpdatedLine() ? esc(compsUpdatedLine()) + "." : ""}</p>`;
 }
@@ -3915,14 +3962,14 @@ function bisChampHtml(name) {
   const rows = topCounts(playedInComps().champItems[name], 6);
   if (!rows.length) return "";
   return `<h2>Played in current comps</h2>
-  <p class="muted small">Items actually played on ${esc(name)} across the listed ${env === "pbe" ? "PBE" : "LIVE"} comp boards — a count of boards, not a performance stat.</p>
+  <p class="muted small">Items actually played on ${esc(name)} across the ${compsForEnv().length} listed ${esc(envLabel())} comp boards — a count of boards, not a performance stat.${compsUpdatedLine() ? " " + esc(compsUpdatedLine()) + "." : ""}</p>
   <div class="tag-row">${rows.map(([it, n]) => `<button type="button" class="item-chip" data-pop="item:${esc(it)}">${thumbHtml(itemIcon19(it), it)}${esc(it)} · ${n} board${n === 1 ? "" : "s"}</button>`).join("")}</div>`;
 }
 function bisItemHtml(name) {
   const rows = topCounts(playedInComps().itemHolders[name], 8);
   if (!rows.length) return "";
   return `<h2>Played on, in current comps</h2>
-  <p class="muted small">Champions holding ${esc(name)} across the listed ${env === "pbe" ? "PBE" : "LIVE"} comp boards — a count of boards, not a performance stat.</p>
+  <p class="muted small">Champions holding ${esc(name)} across the ${compsForEnv().length} listed ${esc(envLabel())} comp boards — a count of boards, not a performance stat.${compsUpdatedLine() ? " " + esc(compsUpdatedLine()) + "." : ""}</p>
   <div class="tag-row">${rows.map(([u, n]) => `<button type="button" class="item-chip" data-pop="champ:${esc(u)}">${thumbHtml(champIcon19(u), u)}${esc(u)} · ${n} board${n === 1 ? "" : "s"}</button>`).join("")}</div>`;
 }
 /* Playstyle category is read off the comp's own playstyle label only. */
@@ -3964,7 +4011,7 @@ function favouritePatchDiffHtml() {
       }
     });
   });
-  const compRows = favComps.map(c => `<li><a href="#/comp/${encodeURIComponent(c.id)}"><b>${esc(c.title)}</b></a> — ${esc(c.tier)}-tier · ${esc(c.playstyle || "")} · ${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) + " · " + esc(trendText(c)) : "stats forming"}</li>`).join("");
+  const compRows = favComps.map(c => `<li><a href="#/comp/${encodeURIComponent(c.id)}"><b>${esc(c.title)}</b></a> — ${esc(c.tier)}-tier · ${esc(c.playstyle || "")} · ${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) + " · " + esc(trendText(c)) : "stats forming"} · ${esc(compTrustText(c))}</li>`).join("");
   return `<div class="card"><h3>What changed for my favourites</h3>
   <p class="meta">Matched against the patch changes listed here${latest ? " (latest listed: " + esc((diffs[latest] || {}).label || latest) + ")" : ""}. Only changes naming something you favourited, or a unit, item, augment or trait on a favourited comp.</p>
   ${matches.length ? `<table class="dtable"><thead><tr><th>Patch</th><th>What</th><th>Before</th><th>After</th></tr></thead><tbody>
@@ -4006,7 +4053,7 @@ function renderEarly() {
   <section>
     <p><a href="#/">← Home</a> · <a href="#/comps">Comps</a></p>
     <h1>Early-game boards — Stage ${esc(earlyUI.stage)}</h1>
-    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · What to play at each stage, taken from each comp's own early board and level guide.</p>
+    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · What to play at each stage, taken from each comp's own early board and level guide.${compsUpdatedLine() ? " " + esc(compsUpdatedLine()) + "." : ""}</p>
     ${envToggleHtml()}
     <div class="comp-controls">
       <select class="dd-select" id="earlyStage" aria-label="Stage">
@@ -4019,7 +4066,8 @@ function renderEarly() {
     ${list.length ? `<div class="comp-grid">${list.map(c => `
       <div class="comp-card-wrap"><a class="comp-card" href="#/comp/${encodeURIComponent(c.id)}">
         <div class="comp-top"><b>${esc(c.title)}</b>${tierPill(c.tier)}</div>
-        <div class="comp-meta">${esc(playstyleCategory(c))} · ${esc(c.playstyle || "")}${hasRealStats(c) ? " · avg " + esc(String(c.avgPlacement)) : " · stats forming"}</div>
+        <div class="comp-meta">${esc(playstyleCategory(c))} · ${esc(c.playstyle || "")}${hasRealStats(c) ? " · avg " + esc(String(c.avgPlacement)) + " · top 4 " + esc(String(c.top4Rate)) + "%" : " · stats forming"}</div>
+        <div class="comp-meta trust-line">${esc(compTrustText(c))}</div>
         <div class="roster">${stageUnitsFor(c, earlyUI.stage).slice(0, 9).map(u => faceHtml(champIcon19(u), u, COST[(D19.championCosts || {})[u]] || "c1")).join("")}</div>
         <div class="comp-meta">${esc(stageUnitsFor(c, earlyUI.stage).join(" · "))}</div>
       </a></div>`).join("")}</div>`
@@ -4646,8 +4694,9 @@ function compOverlayHtml(c) {
   const chips = (names, iconFn) => `<div class="tag-row">${names.map(n =>
     `<span class="item-chip">${iconFn ? iconFn(n) : ""}${esc(n)}</span>`).join("")}</div>`;
   return `
-    <div class="ov-meta">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE" : "LIVE")}</span>${c.playstyle ? `<span class="pill">${esc(c.playstyle)}</span>` : ""}${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
+    <div class="ov-meta">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(compPatchLabel(c))}</span>${c.playstyle ? `<span class="pill">${esc(c.playstyle)}</span>` : ""}${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
     ${hasRealStats(c) ? `<p class="ov-stats">Avg ${esc(String(c.avgPlacement))} · Top 4 ${esc(String(c.top4Rate))}% · Win ${esc(String(c.winRate))}% · Pick ${esc(String(c.pickRate))}%</p>` : `<p class="ov-stats">Stats forming</p>`}
+    <p class="ov-stats trust-line">${esc(compTrustText(c))}</p>
     ${hexBoardHtml(c)}
     ${(c.traits || []).length ? `<h3 class="ov-h">Traits</h3><div class="tag-row">${c.traits.map(t => {
       const name = t.replace(/^\d+\s+/, "");
@@ -4682,8 +4731,8 @@ function renderOverlayPage() {
     return;
   }
   document.title = c.title + " — Tactician's Forge overlay";
-  const updated = COMPS && COMPS.updatedAt
-    ? `<p class="ov-updated">Data updated ${esc(new Date(COMPS.updatedAt).toLocaleString("en-GB"))} · refreshes automatically</p>` : "";
+  const updated = compsUpdatedLine(c.env)
+    ? `<p class="ov-updated">${esc(compsUpdatedLine(c.env))} · refreshes automatically</p>` : "";
   view.innerHTML = `<div class="ov-page">
     <div class="ov-head ov-head-page"><b class="ov-title">${esc(c.title)}</b>
     <a class="ov-open-site" href="./#/comp/${encodeURIComponent(c.id)}">Full site</a></div>

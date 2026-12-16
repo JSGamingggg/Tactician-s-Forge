@@ -262,6 +262,13 @@ def main(argv):
                     errors.append("forbidden source name %r in %s" % (bad, rel))
             if ("https://js-tft.co.uk/" + rel.replace("index.html", "")) not in served["sitemap.xml"]:
                 errors.append("sitemap.xml missing /%s" % rel.replace("index.html", ""))
+    # Data-trust layer (16 Dec 2026): patch/sample/freshness labelling and
+    # the honest no-rank-band note must stay on comp/tier surfaces.
+    for needle in ("compTrustText", "sampleBand", "dataTrustNoteText",
+                   "does not carry a rank band", "compMinGamesSel",
+                   "large sample", "data updated"):
+        if needle not in served["app.js"]:
+            errors.append("app.js missing data-trust marker %r" % needle)
     for route in ("daily", "tierbuilder", "early"):
         if "https://js-tft.co.uk/#/" + route not in served["sitemap.xml"]:
             errors.append("sitemap.xml missing #/%s route" % route)

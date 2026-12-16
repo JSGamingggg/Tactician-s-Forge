@@ -122,6 +122,50 @@ internal fun groupCompsByTier(comps: List<MetaComp>): List<Pair<TierRank, List<M
         }
 }
 
+/* ---- Data-trust layer (16 Dec 2026), mirroring the website ----------
+   Patch, environment, sample size and freshness from the data itself on
+   every comp/tier surface. Feed/source names stay hidden, so labels say
+   what the numbers are, never where they came from. No rank band is
+   carried in the data, so none is shown or implied. Sample bands:
+   large >= 10,000 games, moderate 1,000-9,999, small 100-999,
+   very small under 100. */
+internal fun sampleBand(comp: MetaComp): String = when {
+    !comp.hasRealStats -> "no sample yet"
+    comp.games >= 10_000L -> "large sample"
+    comp.games >= 1_000L -> "moderate sample"
+    comp.games >= 100L -> "small sample \u2014 tier can move"
+    else -> "very small sample \u2014 tier can swing"
+}
+
+internal fun compTrustText(comp: MetaComp): String {
+    val stamp = if (comp.updatedAtMillis > 0L) {
+        "data updated " + SimpleDateFormat("d MMM yyyy, HH:mm", Locale.UK)
+            .format(Date(comp.updatedAtMillis))
+    } else {
+        "update time unknown"
+    }
+    val sample = if (comp.hasRealStats) {
+        "${fmtGames(comp.games)} games (${sampleBand(comp)})"
+    } else {
+        "stats forming \u2014 no games behind this guide yet"
+    }
+    return "${comp.environment.label} \u00b7 " +
+        "${comp.patchTag.ifBlank { "patch unknown" }} \u00b7 $sample \u00b7 $stamp"
+}
+
+internal fun dataTrustNoteText(): String =
+    "How to read these numbers: Avg Place, Win %, Top 4 % and Pick Rate are " +
+        "ranked-game stats for the patch shown; Games is the sample behind that " +
+        "comp (large sample = 10,000+ games, moderate = 1,000\u20139,999, " +
+        "small = 100\u2013999, very small = under 100, where a tier can swing " +
+        "on a handful of games). Guide-only comps show \u201cstats forming\u201d " +
+        "and no figures. The data does not carry a rank band, so no rank band " +
+        "is shown \u2014 do not read these as Challenger-only or any single " +
+        "rank. Tiers come from avg place (S \u2264 4.15 \u00b7 A \u2264 4.42 " +
+        "\u00b7 B \u2264 4.68 \u00b7 else C). Trend is avg-place change vs " +
+        "the last data update. PBE numbers come from far fewer games and move " +
+        "minute to minute; LIVE numbers change slowly."
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MetaSnapshotsScreen(
@@ -176,6 +220,7 @@ fun MetaSnapshotsScreen(
     var inspectedChampion by remember { mutableStateOf<Pair<String, Int?>?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var sortMode by rememberSaveable { mutableStateOf("tier") }
+    var minGames by rememberSaveable { mutableStateOf(0L) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var statsOpen by rememberSaveable { mutableStateOf(false) }
     val searchFocus = remember { FocusRequester() }
@@ -223,7 +268,7 @@ fun MetaSnapshotsScreen(
 
     val displayedComps = remember(
         comps, publishedComps, favorites, showFavoritesOnly,
-        searchQuery, effectiveTier, environment, sortMode
+        searchQuery, effectiveTier, environment, sortMode, minGames
     ) {
         val baseList = if (showFavoritesOnly) {
             val compsById = comps.associateBy { it.id }
@@ -242,7 +287,9 @@ fun MetaSnapshotsScreen(
                 comp.traits.any { it.contains(query, ignoreCase = true) } ||
                 comp.playstyle.contains(query, ignoreCase = true)
             val matchesTier = effectiveTier == "ALL" || comp.tier.label == effectiveTier
-            matchesSearch && matchesTier
+            val matchesSample = minGames <= 0L ||
+                (comp.hasRealStats && comp.games >= minGames)
+            matchesSearch && matchesTier && matchesSample
         }
         // Website sorts; missing stats always last.
         when (sortMode) {
@@ -288,11 +335,11 @@ fun MetaSnapshotsScreen(
         if (stamp <= 0L) {
             ""
         } else {
-            val time = SimpleDateFormat("HH:mm", Locale.UK).format(Date(stamp))
+            val time = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.UK).format(Date(stamp))
             val games = publishedComps.sumOf { it.games }
             buildString {
-                append("${environment.label} updated $time")
-                if (games > 0L) append(" \u00b7 ${fmtGames(games)} games")
+                append("${environment.label} data updated $time")
+                if (games > 0L) append(" \u00b7 ${fmtGames(games)} games behind listed comps")
             }
         }
     }
@@ -432,6 +479,24 @@ fun MetaSnapshotsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
+                            Spacer(Modifier.height(8.dp))
+                            WebDropdown(
+                                label = when (minGames) {
+                                    100L -> "100+ games"
+                                    1_000L -> "1,000+ games"
+                                    10_000L -> "10,000+ games (large sample)"
+                                    else -> "Any sample size"
+                                },
+                                options = listOf(
+                                    "0" to "Any sample size",
+                                    "100" to "100+ games",
+                                    "1000" to "1,000+ games",
+                                    "10000" to "10,000+ games (large sample)"
+                                ),
+                                selectedKey = minGames.toString(),
+                                onSelect = { minGames = it.toLongOrNull() ?: 0L },
+                                modifier = Modifier.fillMaxWidth()
+                            )
                             if (searchOpen) {
                                 Spacer(Modifier.height(10.dp))
                                 Row(
@@ -822,14 +887,7 @@ private fun AboutStatsText(
             if (environment == TftEnvironment.PBE) {
                 append(" PBE comps carry PBE stats \u2014 boards are the same as LIVE.")
             }
-            append(
-                " Avg Place, Win %, Top 4 % and Pick Rate are ranked-game stats; " +
-                    "Games is games behind that comp. Guide-only comps show " +
-                    "\u201cstats forming\u201d. Trend is avg-place change vs last update. " +
-                    "PBE stats come from far fewer games, so PBE numbers move minute " +
-                    "to minute; LIVE stats are backed by far more games, so they " +
-                    "change slowly \u2014 both refresh every minute."
-            )
+            append(" " + dataTrustNoteText())
         }
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -930,6 +988,12 @@ private fun MetaCompCard(
             },
             color = WebMuted,
             fontSize = 12.5.sp,
+            modifier = Modifier.padding(top = 3.dp)
+        )
+        Text(
+            text = compTrustText(comp),
+            color = WebMuted,
+            fontSize = 11.5.sp,
             modifier = Modifier.padding(top = 3.dp)
         )
         if (comp.traits.isNotEmpty()) {
@@ -1180,8 +1244,8 @@ fun CompDetailSheetContent(
                         trendValue == null || trendDataForming -> "forming"
                         abs(trendValue) < 0.005 -> "\u2014 steady"
                         trendValue < 0 ->
-                            "${String.format(Locale.US, "%.2f", abs(trendValue))} better"
-                        else -> "${String.format(Locale.US, "%.2f", trendValue)} worse"
+                            "\u25bc ${String.format(Locale.US, "%.2f", abs(trendValue))}"
+                        else -> "\u25b2 ${String.format(Locale.US, "%.2f", trendValue)}"
                     },
                     trend.color,
                     Modifier.weight(1f)
@@ -1205,6 +1269,12 @@ fun CompDetailSheetContent(
                 )
             }
         }
+        Text(
+            text = compTrustText(comp) +
+                ". The data does not carry a rank band, so none is shown.",
+            color = WebMuted,
+            fontSize = 12.5.sp
+        )
         Text(
             text = buildString {
                 append("Contested: ${contestedBand(comp)}")

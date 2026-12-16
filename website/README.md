@@ -50,6 +50,16 @@ mobile-app UI. Phones keep the bottom nav plus a back button (see below).
   full `https://js-tft.co.uk/#/builder/…` link.
 - **Comps** — full meta comp lists, LIVE and PBE, with tiers, hex boards,
   level guides, early/final boards, augments, carousel and tips (see Comps)
+- **Data-trust layer (16 Dec 2026)** — every comp/tier surface (comp cards
+  and detail, champion tier list, Champions, comp finder, early boards,
+  favourites, search, movers, PBE-vs-LIVE diff, overlay, SEO comp pages,
+  and the Android app equivalents) labels patch, environment, sample size
+  with a disclosed band (large 10,000+ games / moderate 1,000–9,999 /
+  small 100–999 / very small under 100) and the data's last-change date
+  and time. Avg/top-4/win/pick show wherever a tier shows. The data
+  carries no rank band, so the methodology note says none is shown; feed
+  names stay hidden. Comps gained a minimum-sample filter (any / 100+ /
+  1,000+ / 10,000+ games) on website and app.
 - **Comp overlay (15 Dec 2026)** — the ⧉ Overlay button on a comp opens
   a standalone pop-out window (`overlay.html?comp=<id>`, ~420×640,
   resizable, size/position remembered on the device) on desktop and

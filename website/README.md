@@ -717,7 +717,7 @@ Approved by Jordon 15 Dec 2026 (feature-gap items 8, 9, 10):
   filters on Comps; early-game stage boards at `#/early` (Stage 2 opener,
   Stage 3/4 cumulative level-guide additions).
 - **Daily game + tier builder + export/import:** `#/daily` has two modes
-  (champion; item/augment), six guesses, local streak/best and copyable share
+  (champion; item), six guesses, local streak/best and copyable share
   text — answer derived deterministically from the date and set catalogue, no
   backend. `#/tierbuilder` builds S–D lists for champions/items/augments,
   saved on-device, shareable as a link or a PNG image. Favourites page exports

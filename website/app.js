@@ -799,7 +799,7 @@ function renderHome() {
       <a class="home-tool" href="#/builder"><b>🧩 Team builder</b><span>Build a board, see traits live, copy a Team Planner code</span></a>
       <a class="home-tool" href="#/finder"><b>🎯 What do I play?</b><span>Tick your units and components — lines ranked by overlap</span></a>
       <a class="home-tool" href="#/tools"><b>🧮 Calculators</b><span>Roll odds, DPS, tankiness and augment odds</span></a>
-      <a class="home-tool" href="#/daily"><b>🗓️ Daily game</b><span>Guess today's champion and gear — local streak, share text</span></a>
+      <a class="home-tool" href="#/daily"><b>🗓️ Daily game</b><span>Guess today's champion and item — local streak, share text</span></a>
       <a class="home-tool" href="#/early"><b>🌱 Early-game boards</b><span>What to play at Stage 2, 3 and 4, comp by comp</span></a>
       <a class="home-tool" href="#/tierbuilder"><b>📋 Tier-list builder</b><span>Your own S–D list — share as a link or image</span></a>
       <a class="home-tool" href="#/tierlist"><b>🏆 Champion tier list</b><span>Every champion ranked S to X by the comps they appear in</span></a>
@@ -2569,7 +2569,7 @@ const GUIDE_HUB_CARDS = [
   { id: "tools", icon: "🎲", title: "Calculators & item builder", desc: "Roll odds for the gold you have, DPS and tankiness from your own numbers, augment odds, what two components build, and what to build with what you have.", pane: true, route: "#/tools" },
   { id: "patches", icon: "🩹", title: "Patch diffs & movers", desc: "What changed in the latest patch with before → after numbers, which comps rose and fell, and LIVE vs PBE.", pane: false, href: "#/patches" },
   { id: "early", icon: "🌱", title: "Early-game boards", desc: "What to play at Stage 2, 3 and 4, taken from each comp's own early board and level guide.", pane: false, href: "#/early" },
-  { id: "daily", icon: "🗓️", title: "Daily game", desc: "Guess today's champion and today's item or augment in six tries. Local streak and share text, no account.", pane: false, href: "#/daily" },
+  { id: "daily", icon: "🗓️", title: "Daily game", desc: "Guess today's champion and today's item in six tries. Local streak and share text, no account.", pane: false, href: "#/daily" },
   { id: "tierbuilder", icon: "📋", title: "Tier-list builder", desc: "Build your own S–D list for champions, items or augments and share it as a link or image.", pane: false, href: "#/tierbuilder" },
   { id: "player", icon: "🔍", title: "Player lookup", desc: "Search a Riot ID for rank, recent placements and comps played.", pane: false, href: "#/player" }
 ];
@@ -4402,10 +4402,9 @@ function todayKey(offsetDays) {
 }
 function dailyPool(mode) {
   if (mode === "champ") return d19Champs().slice().sort((a, b) => a.name.localeCompare(b.name));
-  const gearItems = (D19.items || []).filter(i => (i.combine || []).length === 2 || i.artifact)
-    .map(i => ({ name: i.name, kind: "Item", tier: i.artifact ? "Artifact" : "Completed item", combine: i.combine || [], bonus: (i.bonus || []).join(" ") }));
-  const gearAugs = (D19.augments || []).map(a => ({ name: a.name, kind: "Augment", tier: a.tier || "", combine: [], bonus: a.bonus || "" }));
-  return gearItems.concat(gearAugs).sort((a, b) => a.name.localeCompare(b.name));
+  return (D19.items || []).filter(i => (i.combine || []).length === 2 || i.artifact)
+    .map(i => ({ name: i.name, kind: "Item", tier: i.artifact ? "Artifact" : "Completed item", combine: i.combine || [], bonus: (i.bonus || []).join(" ") }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 function dailyAnswer(mode, dateKey) {
   const pool = dailyPool(mode);
@@ -4441,7 +4440,7 @@ function dailyFeedback(mode, guessName, answer) {
   const sharedComp = (g.combine || []).filter(n => (answer.combine || []).includes(n));
   return { name: g.name, correct: g.name === answer.name, kind: g.kind, tier: g.tier,
     kindMatch: g.kind === answer.kind, tierMatch: g.tier === answer.tier, sharedComp,
-    partial: g.kind === answer.kind || sharedComp.length > 0 };
+    partial: g.tier === answer.tier || sharedComp.length > 0 };
 }
 function dailyShareText(mode, ms) {
   const answer = dailyAnswer(mode, ms.date);
@@ -4449,7 +4448,7 @@ function dailyShareText(mode, ms) {
     const f = dailyFeedback(mode, name, answer);
     return !f ? "⬛" : f.correct ? "🟩" : f.partial ? "🟨" : "⬛";
   }).join("");
-  return `Tactician's Forge Daily ${mode === "champ" ? "Champion" : "Gear"} ${ms.date} — ${ms.won ? ms.guesses.length : "X"}/6 ${squares} · streak ${ms.streak} · https://js-tft.co.uk/#/daily`;
+  return `Tactician's Forge Daily ${mode === "champ" ? "Champion" : "Item"} ${ms.date} — ${ms.won ? ms.guesses.length : "X"}/6 ${squares} · streak ${ms.streak} · https://js-tft.co.uk/#/daily`;
 }
 function renderDaily(parts) {
   const mode = (parts && parts[0] === "gear") ? "gear" : (parts && parts[0] === "champ" ? "champ" : dailyUI.mode);
@@ -4465,29 +4464,29 @@ function renderDaily(parts) {
     if (mode === "champ") {
       return `<div class="row" style="cursor:default">${faceHtml(champIcon19(f.name), f.name)}<span class="body"><b>${esc(f.name)} ${f.correct ? "🟩" : f.partial ? "🟨" : "⬛"}</b><span>${f.cost} cost · ${esc(f.costHint)}${f.shared.length ? " · shared traits: " + esc(f.shared.map(traitDisplayName).join(", ")) : " · no shared traits"}</span></span></div>`;
     }
-    return `<div class="row" style="cursor:default">${thumbHtml(f.kind === "Item" ? itemIcon19(f.name) : augIcon19(f.name), f.name)}<span class="body"><b>${esc(f.name)} ${f.correct ? "🟩" : f.partial ? "🟨" : "⬛"}</b><span>${esc(f.kind)} · ${esc(f.tier)}${f.kindMatch ? " · same kind" : " · different kind"}${f.tierMatch ? " · same tier" : ""}${f.sharedComp.length ? " · shared component: " + esc(f.sharedComp.join(", ")) : ""}</span></span></div>`;
+    return `<div class="row" style="cursor:default">${thumbHtml(itemIcon19(f.name), f.name)}<span class="body"><b>${esc(f.name)} ${f.correct ? "🟩" : f.partial ? "🟨" : "⬛"}</b><span>${esc(f.tier)}${f.tierMatch ? " · same tier" : " · different tier"}${f.sharedComp.length ? " · shared component: " + esc(f.sharedComp.join(", ")) : ""}</span></span></div>`;
   }).join("");
   $("#view").innerHTML = `
   <section>
     <p><a href="#/">← Home</a></p>
     <h1>Daily game</h1>
-    <p class="sub">One champion and one piece of gear a day, from the current set. Six guesses each. Streaks stay on this device — no account.</p>
+    <p class="sub">One champion and one item a day, from the current set. Six guesses each. Streaks stay on this device — no account.</p>
     <div class="env-toggle" role="tablist" aria-label="Daily mode">
       <button class="${mode === "champ" ? "on" : ""}" data-daily-mode="champ">Champion</button>
-      <button class="${mode === "gear" ? "on" : ""}" data-daily-mode="gear">Item / augment</button>
+      <button class="${mode === "gear" ? "on" : ""}" data-daily-mode="gear">Item</button>
     </div>
     <div class="card">
-      <p class="kv"><b>${mode === "champ" ? "Guess today's champion" : "Guess today's item or augment"}</b> · ${esc(ms.date)} · Guess ${Math.min(ms.guesses.length + (ms.done ? 0 : 1), 6)} of 6 · Streak ${ms.streak} · Best ${ms.best}</p>
+      <p class="kv"><b>${mode === "champ" ? "Guess today's champion" : "Guess today's item"}</b> · ${esc(ms.date)} · Guess ${Math.min(ms.guesses.length + (ms.done ? 0 : 1), 6)} of 6 · Streak ${ms.streak} · Best ${ms.best}</p>
       ${mode === "champ"
         ? `<p class="meta">Each guess tells you the cost direction and any shared traits.</p>`
-        : `<p class="meta">Each guess tells you whether the kind and tier match, and any shared recipe component.</p>`}
+        : `<p class="meta">Each guess tells you whether the tier matches, and any shared recipe component.</p>`}
       ${rows}
       ${ms.done
         ? `<p class="kv" style="margin-top:10px">${ms.won ? "🎉 Got it in " + ms.guesses.length + "!" : "Out of guesses."} Today's answer was <b>${esc(answer ? answer.name : "")}</b>. Come back tomorrow for a new one.</p>
            <div class="btn-row"><button type="button" class="btn gold" id="dailyShare">Copy share text</button></div>
            <p class="muted small">${esc(dailyShareText(mode, ms))}</p>`
         : `<form id="dailyForm" style="margin-top:10px">
-             <input class="search" id="dailyGuess" list="dailyPool" placeholder="${mode === "champ" ? "Champion name…" : "Item or augment name…"}" autocomplete="off" aria-label="Your guess">
+             <input class="search" id="dailyGuess" list="dailyPool" placeholder="${mode === "champ" ? "Champion name…" : "Item name…"}" autocomplete="off" aria-label="Your guess">
              <datalist id="dailyPool">${pool.map(x => `<option value="${esc(x.name)}"></option>`).join("")}</datalist>
              <button class="btn gold block" type="submit">Guess</button>
            </form>`}

@@ -144,7 +144,7 @@ private fun TwoPersonalFields(
     }
 }
 
-/* ---------- Daily game (champion + item/augment, local streak) ---------- */
+/* ---------- Daily game (champion + item, local streak) ---------- */
 
 private fun dailyHash(text: String): Long {
     var h = 2166136261L
@@ -171,10 +171,7 @@ private fun gearPool(data: NativeCatalog): List<GearEntry> {
             if (it.optBoolean("artifact")) "Artifact" else "Completed item",
             it.optJSONArray("combine").strings())
     }
-    val augs = data.augments.map {
-        GearEntry(it.optString("name"), "Augment", it.optString("tier"), emptyList())
-    }
-    return (items + augs).sortedBy { it.name }
+    return items.sortedBy { it.name }
 }
 
 @Composable
@@ -240,29 +237,28 @@ fun NativeDailyScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         val shared = g.combine.filter { it in a.combine }
         val square = when {
             name == answerName -> "🟩"
-            g.kind == a.kind || shared.isNotEmpty() -> "🟨"
+            g.tier == a.tier || shared.isNotEmpty() -> "🟨"
             else -> "⬛"
         }
-        return square to "${g.kind} · ${g.tier}" +
-            (if (g.kind == a.kind) " · same kind" else " · different kind") +
-            (if (g.tier == a.tier) " · same tier" else "") +
+        return square to g.tier +
+            (if (g.tier == a.tier) " · same tier" else " · different tier") +
             if (shared.isNotEmpty()) " · shared component: ${shared.joinToString(", ")}" else ""
     }
     val done = ms.optBoolean("done"); val won = ms.optBoolean("won")
-    val share = "Tactician's Forge Daily ${if (mode == "champ") "Champion" else "Gear"} $today — " +
+    val share = "Tactician's Forge Daily ${if (mode == "champ") "Champion" else "Item"} $today — " +
         "${if (won) guesses.size else "X"}/6 ${guesses.joinToString("") { feedback(it).first }} " +
         "· streak ${ms.optInt("streak")}"
     NativePage(modifier) {
         WebBack("← Home", onBack)
         WebH1("Daily game")
-        WebSub("One champion and one piece of gear a day, from the current set. Six guesses each. Streaks stay on this device — no account.")
+        WebSub("One champion and one item a day, from the current set. Six guesses each. Streaks stay on this device — no account.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WebChip("Champion", selected = mode == "champ") { mode = "champ"; guess = "" }
-            WebChip("Item / augment", selected = mode == "gear") { mode = "gear"; guess = "" }
+            WebChip("Item", selected = mode == "gear") { mode = "gear"; guess = "" }
         }
         Spacer(Modifier.height(12.dp))
         WebCard {
-            WebCardTitle(if (mode == "champ") "Guess today's champion" else "Guess today's item or augment")
+            WebCardTitle(if (mode == "champ") "Guess today's champion" else "Guess today's item")
             WebCardMeta("$today · Guess ${minOf(guesses.size + if (done) 0 else 1, 6)} of 6 · " +
                 "Streak ${ms.optInt("streak")} · Best ${ms.optInt("best")}")
             Spacer(Modifier.height(8.dp))

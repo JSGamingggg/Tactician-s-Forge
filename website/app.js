@@ -2196,19 +2196,21 @@ function renderCompDetail(id) {
   const carries = (c.hex || []).filter(h => h.carry);
   $("#view").innerHTML = `
   <section>
-    <p class="comp-actions"><a href="#/comps">← All comps</a>${c.teamPlannerCode ? ` <button class="btn teal-o" data-copycode="${esc(c.id)}">⧉ Code</button>` : ""} <button class="btn ghost" data-comp-overlay="${esc(c.id)}">⧉ Overlay</button> <button class="btn ${favd ? "gold" : "ghost"}" data-fav="comps:${esc(c.id)}">${favd ? "★ Saved" : "☆ Save comp"}</button> ${skinsToggleHtml()}</p>
+    <p class="comp-actions"><a href="#/comps">← All comps</a> ${skinsToggleHtml()}</p>
     <h1>${esc(c.title)}</h1>
     <p class="sub">${esc(c.metaTitle || "")}</p>
     <div class="tag-row">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE · " + pbePatchLabel() : "LIVE · " + livePatchLabel())}</span><span class="pill">${esc(c.playstyle || "")}</span>${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
-    ${hasRealStats(c) ? statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["PICK", String(c.pickRate) + "%", ""], ["GAMES", fmtNum(c.games), ""], ["TREND", trendText(c), ""]])
-      : `<div class="notice">Stats forming — no ranked games back this guide yet, so no average, top-4, win or pick rate is shown.</div>`}
-    <p class="muted small trust-line" style="margin-bottom:10px">${esc(compTrustText(c))}. ${hasRealStats(c) ? "Trend is avg-place change vs the last update (lower avg place is better)." : "Stats will appear here once ranked games back this comp."} The data does not carry a rank band, so none is shown.</p>
-    <p class="muted small" style="margin-bottom:10px">Contested: <b>${esc(contestedBand(c))}</b>${hasRealStats(c) ? " (from pick rate " + esc(String(c.pickRate)) + "%)" : ""} · Difficulty: <b>${esc(c.difficulty || "Not stated")}</b></p>
     <div class="comp-layout">
       <div>
         <h2>Hex board — frontline top, backline bottom</h2>
         ${hexBoardHtml(c)}
-        <h2>Traits</h2>
+        ${hasRealStats(c) ? statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["PICK", String(c.pickRate) + "%", ""], ["GAMES", fmtNum(c.games), ""], ["TREND", trendText(c), ""]])
+          : `<div class="notice">Stats forming — no ranked games back this guide yet, so no average, top-4, win or pick rate is shown.</div>`}
+        <p class="muted small trust-line" style="margin-bottom:6px">${esc(compTrustText(c))}. ${hasRealStats(c) ? "Trend is avg-place change vs the last update (lower avg place is better)." : "Stats will appear here once ranked games back this comp."} The data does not carry a rank band, so none is shown.</p>
+        <p class="muted small" style="margin-bottom:10px">Contested: <b>${esc(contestedBand(c))}</b>${hasRealStats(c) ? " (from pick rate " + esc(String(c.pickRate)) + "%)" : ""} · Difficulty: <b>${esc(c.difficulty || "Not stated")}</b></p>
+        <p class="comp-actions"><button class="btn ${favd ? "gold" : "ghost"}" data-fav="comps:${esc(c.id)}">${favd ? "★ Saved" : "☆ Save comp"}</button> <button class="btn ghost" data-comp-overlay="${esc(c.id)}">📌 Pin to Overlay</button></p>
+        ${c.teamPlannerCode ? `<button class="btn gold block" data-copycode="${esc(c.id)}" style="margin-bottom:8px">⧉ Copy Team Planner Code</button>` : ""}
+        <h2>Active Synergies & Traits</h2>
         <div class="tag-row">${(c.traits || []).map(t => {
           const name = t.replace(/^\d+\s+/, "");
           const count = (t.match(/^\d+\s+/) || [""])[0];
@@ -2219,6 +2221,7 @@ function renderCompDetail(id) {
       </div>
       <div>
         ${gamePlanHtml(c, progression)}
+        ${pivotOptions(c)}
         ${collapsibleHtml("Levelling guide — keep / add / remove each level", progression.length + " levels", stageHtml || `<p class="muted">No level guide for this comp yet.</p>`)}
         <h2>Opener — temporary units</h2>
         <p class="muted small" style="margin-bottom:6px">Early holders only — these are swapped out for the final board above, they are not part of the finished army.</p>
@@ -2227,7 +2230,6 @@ function renderCompDetail(id) {
         ${c.levelUps && c.levelUps.length ? `<h2>Level-up units</h2><div class="roster">${c.levelUps.map(u => faceHtml(champIcon19(u), u, COST[(D19.championCosts && D19.championCosts[u]) || 3] || "c1")).join("")}</div>` : ""}
         ${(c.augments || []).length ? collapsibleHtml("Augments", c.augments.length + " augments", `<div class="tag-row">${c.augments.map(n => `<button type="button" class="item-chip" data-pop="aug:${esc(n)}">${augThumbHtml(n)}${esc(n)}</button>`).join("")}</div>`) : ""}
         ${(c.carousel || []).length ? collapsibleHtml("Carousel priority", c.carousel.length + " items", `<div class="tag-row">${c.carousel.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>`) : ""}
-        ${pivotOptions(c)}
         ${compVariantsHtml(c)}
         <div class="card share-card">
           <h3 style="margin-bottom:6px">Share this comp</h3>

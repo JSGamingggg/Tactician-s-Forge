@@ -1222,6 +1222,20 @@ fun CompDetailSheetContent(
             }
         }
 
+        com.example.ui.components.TftInteractiveHexBoard(
+            comp = comp,
+            champions = champions,
+            onChampionClick = onChampionClick,
+            compact = false
+        )
+
+        CompFullBoardRosterSection(
+            comp = comp,
+            champions = champions,
+            allComps = allComps,
+            onChampionClick = onChampionClick
+        )
+
         // Stats strip (AVG/TOP 4/WIN/PICK/GAMES/TREND) or the honest
         // stats-forming notice — never avg 0.00 placeholders.
         if (comp.hasRealStats) {
@@ -1287,22 +1301,6 @@ fun CompDetailSheetContent(
             color = WebMuted,
             fontSize = 12.5.sp
         )
-
-        if (comp.traits.isNotEmpty()) {
-            Text(
-                text = "Active Synergies & Traits",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                comp.traits.forEach { trait ->
-                    TftTraitChip(traitLabel = trait, environment = comp.environment)
-                }
-            }
-        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
@@ -1385,7 +1383,29 @@ fun CompDetailSheetContent(
             }
         }
 
+        if (comp.traits.isNotEmpty()) {
+            Text(
+                text = "Active Synergies & Traits",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                comp.traits.forEach { trait ->
+                    TftTraitChip(traitLabel = trait, environment = comp.environment)
+                }
+            }
+        }
+
         GamePlanSection(comp, allComps, onOpenComp)
+
+        CompLevelTransitionGuideSection(
+            comp = comp,
+            champions = champions,
+            onChampionClick = onChampionClick
+        )
 
         run {
             val shareContext = androidx.compose.ui.platform.LocalContext.current
@@ -1407,26 +1427,6 @@ fun CompDetailSheetContent(
                 ) { Text("💬 Copy for Discord", fontWeight = FontWeight.Bold) }
             }
         }
-
-        com.example.ui.components.TftInteractiveHexBoard(
-            comp = comp,
-            champions = champions,
-            onChampionClick = onChampionClick,
-            compact = false
-        )
-
-        CompFullBoardRosterSection(
-            comp = comp,
-            champions = champions,
-            allComps = allComps,
-            onChampionClick = onChampionClick
-        )
-
-        CompLevelTransitionGuideSection(
-            comp = comp,
-            champions = champions,
-            onChampionClick = onChampionClick
-        )
 
         if (comp.augmentPriorities.isNotEmpty()) {
             Text(

@@ -445,6 +445,38 @@ fun NativeBuilderScreen(
                     else { clearArm = false; board = emptyMap(); selected = null; message = "Board cleared." }
                 }
             }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                WebButton("🖼️ Share board image", "teal", Modifier.weight(1f)) {
+                    if (units.isEmpty()) message = "Add at least one champion first."
+                    else shareBoardImage(context, ShareCard(
+                        title = teamName.trim().ifBlank { "My Tactician's Forge board" },
+                        sub = "Set 19 · Prismatic Tour · ${environment.label} · ${units.size} units",
+                        units = units.map { (_, unit) ->
+                            unit.name + (if (unit.stars > 1) " ${unit.stars}★" else "") +
+                                if (unit.items.isNotEmpty())
+                                    " (${unit.items.joinToString(", ")})" else ""
+                        },
+                        traits = emptyList(), code = teamCode,
+                        url = "https://js-tft.co.uk/#/builder"))
+                }
+                WebButton("💬 Copy for Discord", "ghost", Modifier.weight(1f)) {
+                    if (units.isEmpty()) message = "Add at least one champion first."
+                    else {
+                        clipboard.setText(AnnotatedString(discordShareText(ShareCard(
+                            title = teamName.trim().ifBlank { "My Tactician's Forge board" },
+                            sub = "Set 19 · Prismatic Tour · ${environment.label} · ${units.size} units",
+                            units = units.map { (_, unit) ->
+                                unit.name + (if (unit.stars > 1) " ${unit.stars}★" else "") +
+                                    if (unit.items.isNotEmpty())
+                                        " (${unit.items.joinToString(", ")})" else ""
+                            },
+                            traits = emptyList(), code = teamCode,
+                            url = "https://js-tft.co.uk/#/builder"))))
+                        message = "Copied for Discord — paste it in your server."
+                    }
+                }
+            }
             if (shareText.isNotBlank()) WebMutedText(shareText, Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(12.dp))
             WebTextField("Import a Team Planner code or share code", importCode, "02…TFTSet19",
@@ -634,7 +666,13 @@ fun NativeFinderScreen(
             "units" to saved.optJSONArray("units").strings().toSet(),
             "items" to saved.optJSONArray("items").strings().toSet(),
             "augs" to saved.optJSONArray("augs").strings().toSet(),
-            "traits" to saved.optJSONArray("traits").strings().toSet()))
+            "traits" to saved.optJSONArray("traits").strings().toSet(),
+            "comps" to saved.optJSONArray("comps").strings().toSet()))
+    }
+    var contested by rememberSaveable {
+        mutableStateOf(runCatching {
+            JSONObject(prefs.getString("finder", "{}") ?: "{}").optBoolean("contested")
+        }.getOrDefault(false))
     }
     fun toggle(kind: String, name: String) {
         selected = selected.toMutableMap().also { map ->
@@ -643,6 +681,7 @@ fun NativeFinderScreen(
         }
         prefs.edit().putString("finder", JSONObject().apply {
             selected.forEach { (k, v) -> put(k, JSONArray(v.toList())) }
+            put("contested", contested)
         }.toString()).apply()
     }
     NativePage(modifier) {
@@ -655,13 +694,24 @@ fun NativeFinderScreen(
                 modifier = Modifier.clickable { onOpenBuilder(null) })
         }
         Spacer(Modifier.height(6.dp))
-        WebH1("Comp finder — Set 19")
-        WebSub("Set 19 · Prismatic Tour · ${environment.label} · Tick what you already have and the meta comps are ranked by plain overlap — units first, then items, augments and traits.")
+        WebH1("What do I play? — Comp finder, Set 19")
+        WebSub("Set 19 · Prismatic Tour · ${environment.label} · Tick your early units, components, items and augments and several lines are ranked by plain overlap — units first, then components that build into the board. You choose; nothing here reads your live game.")
         EnvironmentToggleBar(environment, onSelectEnvironment, modifier = Modifier.padding(bottom = 12.dp))
-        WebButton("✕ Clear selection", "ghost") {
-            selected = mapOf("units" to emptySet(), "items" to emptySet(),
-                "augs" to emptySet(), "traits" to emptySet())
-            prefs.edit().remove("finder").apply()
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WebButton("✕ Clear selection", "ghost") {
+                selected = mapOf("units" to emptySet(), "items" to emptySet(),
+                    "augs" to emptySet(), "traits" to emptySet(), "comps" to emptySet())
+                contested = false
+                prefs.edit().remove("finder").apply()
+            }
+            WebButton((if (contested) "✓ " else "") + "Someone else is playing my line",
+                if (contested) "gold" else "ghost") {
+                contested = !contested
+                prefs.edit().putString("finder", JSONObject().apply {
+                    selected.forEach { (k, v) -> put(k, JSONArray(v.toList())) }
+                    put("contested", contested)
+                }.toString()).apply()
+            }
         }
         Spacer(Modifier.height(12.dp))
         FinderSelector(data, "units", "Units you own", "Champions on your board or bench.",
@@ -669,8 +719,11 @@ fun NativeFinderScreen(
         FinderSelector(data, "traits", "Traits you are aiming for",
             "Matched against the traits each comp lists.", "Search traits…",
             selected.getValue("traits")) { toggle("traits", it) }
+        FinderSelector(data, "comps", "Components you hold",
+            "Matched against the recipes of each comp's board items — your components are the direction signal.",
+            "Search components…", selected.getValue("comps")) { toggle("comps", it) }
         FinderSelector(data, "items", "Items you own",
-            "Completed items and components both count; board items and carousel priority are reported separately.",
+            "Completed items count; board items and carousel priority are reported separately.",
             "Search items…", selected.getValue("items")) { toggle("items", it) }
         FinderSelector(data, "augs", "Augments you have", "Matched against each comp's listed augments.",
             "Search augments…", selected.getValue("augs")) { toggle("augs", it) }
@@ -679,12 +732,12 @@ fun NativeFinderScreen(
         val envComps = comps.filter { it.environment == environment }
         val total = selected.values.sumOf { it.size }
         if (total == 0) {
-            WebNotice("Tick anything you already have — units, items, augments or traits — and the ${environment.label} comps will be ranked by overlap.")
+            WebNotice("What do I play? Tick what your spot already has — early units, components, items or augments — and several lines will be ranked by overlap, never one dictated answer.")
             return@NativePage
         }
         data class Scored(val comp: MetaComp, val boardUnits: List<String>, val boardItems: List<String>,
                           val units: List<String>, val items: List<String>, val augs: List<String>,
-                          val traits: List<String>, val need: List<String>)
+                          val traits: List<String>, val compsHeld: List<String>, val need: List<String>)
         val scored = envComps.map { comp ->
             val boardUnits = comp.hexPlacements.map { it.unitName }
             val boardItems = comp.hexPlacements.flatMap { it.items }.distinct()
@@ -697,12 +750,18 @@ fun NativeFinderScreen(
                 boardItems.filter { it in selected.getValue("items") },
                 comp.augmentPriorities.filter { it in selected.getValue("augs") },
                 compTraits.filter { it in selected.getValue("traits") },
+                boardItems.flatMap { itemName ->
+                    data.item(itemName)?.optJSONArray("combine").strings()
+                }.distinct().filter { it in selected.getValue("comps") },
                 comp.coreUnits.ifEmpty { boardUnits }.filter {
                     it !in selected.getValue("units") &&
                         data.champion(it)?.optString("name")?.let { n -> n in selected.getValue("units") } != true
                 })
-        }.filter { it.units.size + it.items.size + it.augs.size + it.traits.size > 0 }
-            .sortedWith(compareByDescending<Scored> { it.units.size }
+        }.filter { it.units.size + it.items.size + it.augs.size + it.traits.size + it.compsHeld.size > 0 }
+            .sortedWith(compareBy<Scored> {
+                    if (contested && contestedBand(it.comp) == "Very contested") 1 else 0 }
+                .thenByDescending { it.units.size }
+                .thenByDescending { it.compsHeld.size }
                 .thenByDescending { it.items.size }.thenByDescending { it.augs.size }
                 .thenByDescending { it.traits.size }
                 .thenBy { if (it.comp.avgPlacement > 0) it.comp.avgPlacement else 99.0 }
@@ -712,7 +771,9 @@ fun NativeFinderScreen(
             return@NativePage
         }
         val shown = scored.take(20)
-        WebMutedText("Ranked by units matched, then board items, augments and listed traits — plain overlap counts, no hidden score. Showing ${shown.size} of ${scored.size} comps with at least one match (${environment.label})." +
+        WebMutedText("Several lines to consider, ranked by units matched, then components that build into the board, board items, augments and listed traits — plain overlap counts, no hidden score." +
+            (if (contested) " Very contested lines are pushed down because you said your line is taken." else "") +
+            " Showing ${shown.size} of ${scored.size} comps with at least one match (${environment.label})." +
             if (envComps.none { it.augmentPriorities.isNotEmpty() })
                 " Augment lists are not in this environment's comp data, so augment matches cannot show here." else "",
             Modifier.padding(bottom = 10.dp))
@@ -729,9 +790,10 @@ fun NativeFinderScreen(
                     "avg ${comp.avgPlacement} · top 4 ${comp.top4Rate}% · win ${comp.winRate}% · pick ${comp.pickRate}%"
                 else "stats forming")
                 WebCardMeta(compTrustText(comp))
-                Text("${result.units.size} of ${result.boardUnits.size} units · ${result.items.size} of ${result.boardItems.size} board items · ${result.augs.size} augment${if (result.augs.size == 1) "" else "s"} · ${result.traits.size} listed trait${if (result.traits.size == 1) "" else "s"}",
+                Text("${result.units.size} of ${result.boardUnits.size} units · ${result.compsHeld.size} component${if (result.compsHeld.size == 1) "" else "s"} that build in · ${result.items.size} of ${result.boardItems.size} board items · ${result.augs.size} augment${if (result.augs.size == 1) "" else "s"} · ${result.traits.size} listed trait${if (result.traits.size == 1) "" else "s"} · Contested: ${contestedBand(comp)}",
                     color = WebMuted, fontSize = 12.5.sp, modifier = Modifier.padding(top = 3.dp))
                 if (result.units.isNotEmpty()) WebCardMeta("Units you have: " + result.units.joinToString(", "))
+                if (result.compsHeld.isNotEmpty()) WebCardMeta("Your components build into this board: " + result.compsHeld.joinToString(", "))
                 if (result.items.isNotEmpty()) WebCardMeta("Board items you have: " + result.items.joinToString(", "))
                 if (result.augs.isNotEmpty()) WebCardMeta("Augments you have: " + result.augs.joinToString(", "))
                 if (result.traits.isNotEmpty()) WebCardMeta("Listed traits you picked: " +
@@ -775,6 +837,14 @@ private fun FinderSelector(data: NativeCatalog, kind: String, title: String, des
             Option(it.optString("name"), it.optString("name"), it.optString("tier"),
                 data.icon("aug", it.optString("name")))
         }
+        "comps" -> data.items.filter {
+            it.optJSONArray("combine").strings().isEmpty() &&
+                it.optJSONArray("into").strings().isNotEmpty()
+        }.map { it.optString("name") }.plus(
+            listOf("Spatula", "Frying Pan").filter { data.item(it) != null })
+            .distinct().sorted().map {
+                Option(it, it, "component", data.icon("item", it))
+            }
         else -> data.traitNames.map {
             Option(it, data.traitDisplay(it), data.traitBreakpoints(it), data.icon("trait", it))
         }

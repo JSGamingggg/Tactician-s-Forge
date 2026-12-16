@@ -24,6 +24,9 @@ import com.example.ui.components.TftAssetIconResolver
 import com.example.ui.components.formatChampionDisplayName
 import com.example.ui.components.formatRiotAssetLabel
 import com.example.ui.components.sanitizeTftDescription
+import com.example.ui.screens.ShareCard
+import com.example.ui.screens.discordShareText
+import com.example.ui.screens.pivotComps
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -1413,5 +1416,37 @@ class ExampleUnitTest {
         assertTrue("Set 19 Ahri must remain", "Ahri" in names)
         assertTrue("Set 19 Lux must remain", "Lux" in names)
         assertEquals(40, OfflineMetaBundle.CURRENT_CACHE_VERSION)
+    }
+
+    @Test
+    fun `discord share text carries board code and link`() {
+        val text = discordShareText(ShareCard(
+            title = "Ahri Alune", sub = "S-tier · 4-Cost Fast 8",
+            units = listOf("Ahri (Spear of Shojin)", "Alune"),
+            traits = listOf("6 K/DA"), code = "02001TFTSet19",
+            url = "https://js-tft.co.uk/#/comp/x"))
+        assertTrue(text.contains("**Ahri Alune**"))
+        assertTrue(text.contains("Team Planner code: `02001TFTSet19`"))
+        assertTrue(text.contains("https://js-tft.co.uk/#/comp/x"))
+    }
+
+    @Test
+    fun `pivot comps share carry or most of the board, same environment only`() {
+        fun comp(id: String, carry: String, core: List<String>, env: TftEnvironment) = MetaComp(
+            id = id, environment = env, title = id, tier = TierRank.A,
+            playstyle = "Fast 8", avgPlacement = 4.2, top4Rate = 55.0,
+            winRate = 15.0, pickRate = 2.0, trendDelta = "", isTrending = false,
+            patchTag = "19.1", carryName = carry, traits = emptyList(),
+            coreUnits = core, hexPlacements = emptyList(),
+            augmentPriorities = emptyList(), levelingGuide = "", notes = "")
+        val base = comp("base", "Ahri", listOf("Ahri", "Alune", "Garen", "Sona", "Lux"),
+            TftEnvironment.LIVE)
+        val sameCarry = comp("same", "Ahri", listOf("Ahri"), TftEnvironment.LIVE)
+        val shared = comp("shared", "Lux", listOf("Alune", "Garen", "Sona", "Lux"),
+            TftEnvironment.LIVE)
+        val unrelated = comp("far", "Jinx", listOf("Jinx"), TftEnvironment.LIVE)
+        val pbeTwin = comp("pbe", "Ahri", base.coreUnits, TftEnvironment.PBE)
+        val pivots = pivotComps(base, listOf(base, sameCarry, shared, unrelated, pbeTwin))
+        assertEquals(listOf("shared", "same"), pivots.map { it.id })
     }
 }

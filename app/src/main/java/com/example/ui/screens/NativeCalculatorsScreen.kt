@@ -183,7 +183,19 @@ private fun RollCalculator(data: NativeCatalog) {
                 Triple("WITH ${goldNum}G", fmt(pHit * 100) + "%", true),
                 Triple("EXPECTED", fmt(slots * pSlot) + " copies", false),
                 Triple("NEED", need.toString(), false)))
-            WebMutedText("Chance of at least one copy in a single 5-slot roll: ${fmt(pOneRoll * 100)}%. Chance of $need more ${if (need == 1) "copy" else "copies"} in $rolls rolls ($slots slots): ${fmt(pHit * 100)}%. Rerolls cost 2 gold each.")
+            WebMutedText("Chance of at least one copy in a single 5-slot roll: ${fmt(pOneRoll * 100)}%. Chance of $need more ${if (need == 1) "copy" else "copies"} in $rolls rolls ($slots slots): ${fmt(pHit * 100)}%. Rerolls cost 2 gold each." +
+                if (pSlot <= 0) " No copies are left in the pool at these odds, so rolling cannot hit — pivot or level instead."
+                else {
+                    fun goldFor(target: Double): Int {
+                        var lo = 0; var hi = 400
+                        while (lo < hi) {
+                            val mid = (lo + hi) / 2
+                            if (binomAtLeast(mid * 5, pSlot, need) >= target) hi = mid else lo = mid + 1
+                        }
+                        return lo * 2
+                    }
+                    " About ${goldFor(0.5)} gold of rolls for a 50% chance and ${goldFor(0.8)} gold for 80% (contested copies out of the pool are already counted above)."
+                })
         }
     }
 }
@@ -231,8 +243,8 @@ private fun HaveBuilder(data: NativeCatalog) {
     val comps = components(data)
     var have by remember { mutableStateOf<List<String>>(emptyList()) }
     WebCard {
-        WebCardTitle("🧰 What do I build with what I have?")
-        WebCardMeta("Tap the components on your bench — completed items you can make right now, and the ones one component away.")
+        WebCardTitle("🧰 Component slam helper — what do I build with what I have?")
+        WebCardMeta("Tap the components on your bench — completed items you can slam now, and the ones one component away. Flexible items are played across many listed comps and are safe to build early; comp-specific items should wait until you are on that line (counts in Personal tools).")
         Spacer(Modifier.height(10.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {

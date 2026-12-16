@@ -530,7 +530,7 @@ fun NativePersonalToolsScreen(
         // Slam helper
         WebCard {
             WebCardTitle("🧰 Component slam helper")
-            WebCardMeta("Tap + for each component you hold. Items you can slam now come first, ranked by favourite comps then listed comps that play them. Counts are boards, not performance stats.")
+            WebCardMeta("Tap + for each component you hold. Items you can slam now come first, ranked by favourite comps then listed comps that play them. “Flexible slam” = played in 5+ listed comps, safe to build early; “comp-specific” = played in one listed comp, hold the components unless you are on that line. Counts are boards, not performance stats.")
             Spacer(Modifier.height(10.dp))
             val componentNames = data.items.filter {
                 it.optJSONArray("combine").strings().isEmpty() &&
@@ -569,11 +569,16 @@ fun NativePersonalToolsScreen(
                 .thenByDescending { itemCompCount[it] ?: 0 }.thenBy { it }
             fun note(item: String): String {
                 val fav = itemFavCount[item] ?: 0; val total = itemCompCount[item] ?: 0
+                val flex = when {
+                    total >= 5 -> " · flexible slam"
+                    total == 1 -> " · comp-specific — hold unless you are on that line"
+                    else -> ""
+                }
                 return when {
                     fav > 0 -> " · ★ $fav favourite comp${if (fav == 1) "" else "s"}"
                     total > 0 -> " · $total listed comp${if (total == 1) "" else "s"}"
                     else -> ""
-                }
+                } + flex
             }
             Spacer(Modifier.height(8.dp))
             if (can.isEmpty()) WebMutedText("Nothing completable yet — add two components that pair up.")

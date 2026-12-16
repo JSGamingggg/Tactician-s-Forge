@@ -23,15 +23,15 @@ import org.json.JSONObject
 
 private data class GuideCard(val id: String, val icon: String, val title: String, val desc: String)
 private val GUIDE_CARDS = listOf(
-    GuideCard("beginner", "🔰", "Beginner guide", "New to TFT? How a game works, champions, traits, items and augments — Set 19 only."),
+    GuideCard("beginner", "🔰", "Beginner guide", "New to TFT? How a game works, plus your first-10-games path with a local tick-off list."),
     GuideCard("econ", "💰", "Econ & streaks", "Interest breakpoints, streak gold, base income, and carousel priority — the economy rules in one place."),
     GuideCard("leveling", "📈", "Levelling guide", "Fast 8, Fast 9, Standard and reroll — when to level, what each level costs, and the shop odds at every level."),
-    GuideCard("positioning", "🧭", "Positioning guide", "Frontline and backline, protecting the carry, corners, and when to spread or clump."),
+    GuideCard("positioning", "🧭", "Positioning guide", "Frontline and backline, protecting the carry, plus a tap-the-better-spot trainer and scouting checklist."),
     GuideCard("unlocks", "🔓", "Unlocks guide", "Every unlockable champion — the exact unlock condition and level requirement for each."),
     GuideCard("quests", "✦", "Prismatic Quests", "The five traits whose Prismatic breakpoint only opens through a Prismatic quest augment."),
     GuideCard("collab", "🎵", "Collab explainer", "The trait that lands on a different set of champions every game — what it does and how it ties to Sona."),
     GuideCard("builder", "🧩", "Team builder", "Place champions on the hex board, set stars and items, watch trait breakpoints update live, then save, share or copy a Team Planner code."),
-    GuideCard("finder", "🎯", "Comp finder", "Tick the units, items, augments and traits you already have — meta comps ranked by plain overlap, with the match reasons shown."),
+    GuideCard("finder", "🎯", "Comp finder", "What do I play? Tick your units, components, items and augments — lines ranked by plain overlap, with contested warnings."),
     GuideCard("tools", "🎲", "Calculators & item builder", "Roll odds for the gold you have, DPS and tankiness from your own numbers, augment odds, what two components build, and what to build with what you have."),
     GuideCard("patches", "🩹", "Patch diffs & movers", "What changed in the latest patch with before → after numbers, which comps rose and fell, and LIVE vs PBE."),
     GuideCard("player", "🔍", "Player lookup", "Search a Riot ID for rank, recent placements and comps played.")
@@ -49,7 +49,7 @@ fun NativeGuidesScreen(
     // Edge-swipe from a guide detail returns to the guides hub first.
     BackHandler(enabled = page != "hub") { page = "hub" }
     if (page != "hub") {
-        NativeGuideDetail(page, data, onBack = { page = "hub" }, onOpenNative = onOpenNative, modifier = modifier)
+        NativeGuideDetail(page, data, onBack = { page = "hub" }, onOpenNative = onOpenNative, onOpenGuide = { page = it }, modifier = modifier)
         return
     }
     NativePage(modifier) {
@@ -74,15 +74,22 @@ fun NativeGuidesScreen(
 
 @Composable
 private fun NativeGuideDetail(page: String, data: NativeCatalog, onBack: () -> Unit,
-                              onOpenNative: (String) -> Unit, modifier: Modifier) {
+                              onOpenNative: (String) -> Unit, onOpenGuide: (String) -> Unit,
+                              modifier: Modifier) {
     val g = data.guides
     NativePage(modifier) {
         WebBack("← Guides", onBack)
         when (page) {
-            "beginner" -> TextGuide(g.optJSONObject("beginner"), "Beginner guide — Set 19: Prismatic Tour",
-                "Set 19 · New to TFT? Start here.", onOpenNative)
-            "positioning" -> TextGuide(g.optJSONObject("positioning"), "Positioning guide",
-                "Set 19 · Where to stand your units — and why.", onOpenNative)
+            "beginner" -> {
+                TextGuide(g.optJSONObject("beginner"), "Beginner guide — Set 19: Prismatic Tour",
+                    "Set 19 · New to TFT? Start here.", onOpenNative)
+                First10Section(onOpenNative, onOpenGuide)
+            }
+            "positioning" -> {
+                TextGuide(g.optJSONObject("positioning"), "Positioning guide",
+                    "Set 19 · Where to stand your units — and why.", onOpenNative)
+                PositioningTrainerSection()
+            }
             "unlocks" -> UnlocksGuide(data)
             "quests" -> QuestsGuide(data)
             "collab" -> CollabGuide(data)

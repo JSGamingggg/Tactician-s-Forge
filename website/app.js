@@ -364,11 +364,23 @@ async function loadData() {
     REFRESH_STATUS = await fetch("data/refresh_status.json").then(r => r.ok ? r.json() : null);
   } catch (e) { REFRESH_STATUS = null; }
   syncActiveSetMeta();
-  paintStaleBanner();
+  paintStaleBanner(); paintOfflineBanner();
 }
 /* Staleness alarm: comps refresh every few minutes when the pipeline is
    healthy, so data older than 2 hours means a refresh fell back to the
    previous copy. Say so plainly instead of presenting it as current. */
+function paintOfflineBanner() {
+  let el = document.getElementById("offlineBanner");
+  if (navigator.onLine) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "offlineBanner"; el.className = "stale-banner"; el.setAttribute("role", "status");
+    document.body.insertBefore(el, document.querySelector("main"));
+  }
+  el.textContent = "You are offline — showing the last saved patch data on this device. It may be stale until you reconnect.";
+}
+window.addEventListener("offline", paintOfflineBanner);
+window.addEventListener("online", () => { paintOfflineBanner(); paintStaleBanner(); });
 function paintStaleBanner() {
   const el = document.getElementById("staleBanner");
   if (!el) return;
@@ -785,7 +797,7 @@ function renderHome() {
     </div>
     <div class="home-tools">
       <a class="home-tool" href="#/builder"><b>🧩 Team builder</b><span>Build a board, see traits live, copy a Team Planner code</span></a>
-      <a class="home-tool" href="#/finder"><b>🎯 Comp finder</b><span>Tick what you own — comps ranked by overlap</span></a>
+      <a class="home-tool" href="#/finder"><b>🎯 What do I play?</b><span>Tick your units and components — lines ranked by overlap</span></a>
       <a class="home-tool" href="#/tools"><b>🧮 Calculators</b><span>Roll odds, DPS, tankiness and augment odds</span></a>
       <a class="home-tool" href="#/daily"><b>🗓️ Daily game</b><span>Guess today's champion and gear — local streak, share text</span></a>
       <a class="home-tool" href="#/early"><b>🌱 Early-game boards</b><span>What to play at Stage 2, 3 and 4, comp by comp</span></a>
@@ -1508,6 +1520,259 @@ function pivotOptions(c) {
 }
 /* root: optional container (Browse right pane does not use comps, but the
    same pattern keeps the full-page and pane renders identical). */
+
+/* ---------- SHARE CARDS, GAME PLAN, FIRST-10, POSITIONING TRAINER ----------
+   16 Dec 2026 £0 list. All local/manual-input only: no live reading, no
+   accounts, no invented stats. Share cards carry the board, the Team
+   Planner code and the comp/builder link so they work in Discord. */
+function copyTextWithToast(text, okMsg) {
+  const done = () => toast(okMsg);
+  const fail = () => toast("Copy failed — your browser blocked it.");
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done, fail));
+  else fallbackCopy(text, done, fail);
+}
+function shareCardFromComp(c) {
+  return {
+    title: c.title,
+    sub: [c.tier ? c.tier + "-tier" : "", c.playstyle || "", compPatchLabel(c),
+      hasRealStats(c) ? "avg " + c.avgPlacement + " · " + fmtNum(c.games) + " games (" + sampleBand(c) + ")" : "stats forming"]
+      .filter(Boolean).join(" · "),
+    units: (c.hex || []).map(h => h.unit + ((h.items || []).length ? " (" + h.items.join(", ") + ")" : "")),
+    traits: (c.traits || []).slice(),
+    code: c.teamPlannerCode || "",
+    url: "https://js-tft.co.uk/#/comp/" + encodeURIComponent(c.id)
+  };
+}
+function shareCardFromBuilder() {
+  const units = builderUnits();
+  const code = teamCodeLookup() && units.length ? builderTeamCode().code : "";
+  return {
+    title: (builderName || "").trim() || "My Tactician's Forge board",
+    sub: LIVE_SET_LABEL + " · " + envLabel() + " · " + units.length + " units",
+    units: units.map(u => u.name + (u.stars > 1 ? " " + u.stars + "★" : "") +
+      ((u.items || []).length ? " (" + u.items.join(", ") + ")" : "")),
+    traits: [],
+    code,
+    url: units.length ? "https://js-tft.co.uk/#/builder/" + builderSharePayload() : "https://js-tft.co.uk/#/builder"
+  };
+}
+function discordShareText(card) {
+  return ["**" + card.title + "**", card.sub,
+    card.units.length ? "Units: " + card.units.join(" · ") : "",
+    card.traits.length ? "Traits: " + card.traits.join(" · ") : "",
+    card.code ? "Team Planner code: `" + card.code + "`" : "",
+    card.url].filter(Boolean).join("\n");
+}
+function shareBoardImage(card) {
+  const W = 1080;
+  const lines = [];
+  const wrap = (text, max) => {
+    const out = []; let line = "";
+    String(text || "").split(" ").forEach(w => {
+      if ((line + " " + w).trim().length > max && line) { out.push(line); line = w; }
+      else line = line ? line + " " + w : w;
+    });
+    if (line) out.push(line);
+    return out;
+  };
+  wrap(card.units.join(" · "), 52).forEach(l => lines.push(["Units", l]));
+  if (card.traits.length) wrap(card.traits.join(" · "), 52).forEach(l => lines.push(["Traits", l]));
+  const H = 250 + lines.length * 46 + (card.code ? 90 : 30) + 80;
+  const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#0a1128"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#f5c451"; ctx.font = "bold 50px system-ui, sans-serif";
+  wrap(card.title, 34).slice(0, 2).forEach((l, i) => ctx.fillText(l, 48, 82 + i * 56));
+  ctx.fillStyle = "#aebadd"; ctx.font = "30px system-ui, sans-serif";
+  ctx.fillText(card.sub.slice(0, 64), 48, 196);
+  let y = 262;
+  lines.forEach(([label, l]) => {
+    ctx.fillStyle = "#2dd4bf"; ctx.font = "bold 28px system-ui, sans-serif";
+    ctx.fillText(label, 48, y);
+    ctx.fillStyle = "#eef2ff"; ctx.font = "30px system-ui, sans-serif";
+    ctx.fillText(l, 190, y);
+    y += 46;
+  });
+  if (card.code) {
+    ctx.fillStyle = "#aebadd"; ctx.font = "26px system-ui, sans-serif";
+    ctx.fillText("Team Planner code — paste in TFT:", 48, y + 24);
+    ctx.fillStyle = "#f5c451"; ctx.font = "bold 30px ui-monospace, monospace";
+    ctx.fillText(card.code, 48, y + 66);
+    y += 90;
+  }
+  ctx.fillStyle = "#aebadd"; ctx.font = "28px system-ui, sans-serif";
+  ctx.fillText("Tactician's Forge · js-tft.co.uk · no ads, no account", 48, H - 36);
+  canvas.toBlob(blob => {
+    if (!blob) { toast("Image could not be made on this device"); return; }
+    const file = new File([blob], "tacticians-forge-board.png", { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: card.title, text: discordShareText(card) }).catch(() => {});
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast("Board image downloaded — drop it in Discord with the code.");
+    }
+  }, "image/png");
+}
+document.addEventListener("click", e => {
+  const imgBtn = e.target && e.target.closest ? e.target.closest("[data-shareimage]") : null;
+  const disBtn = e.target && e.target.closest ? e.target.closest("[data-discordcopy]") : null;
+  const btn = imgBtn || disBtn;
+  if (!btn) return;
+  const which = (imgBtn ? imgBtn.dataset.shareimage : disBtn.dataset.discordcopy) || "";
+  let card = null;
+  if (which === "builder") {
+    if (!builderUnits().length) { toast("Add at least one champion first."); return; }
+    card = shareCardFromBuilder();
+  } else {
+    const c = compById(which);
+    if (!c) { toast("That comp could not be found."); return; }
+    card = shareCardFromComp(c);
+  }
+  if (imgBtn) shareBoardImage(card);
+  else copyTextWithToast(discordShareText(card), "Copied for Discord — paste it in your server.");
+});
+/* Game plan at a glance: only fields the comp data already carries
+   (opener/holder, carry + tank items, listed augments, carousel,
+   contested band from pick rate, pivot comps by shared units). */
+function pivotCompList(c) {
+  const mine = new Set(c.coreUnits || []);
+  return compsForEnv().filter(o => o.id !== c.id).map(o => ({
+    o, shared: (o.coreUnits || []).filter(u => mine.has(u)).length,
+    sameCarry: !!(o.carryName && c.carryName && o.carryName === c.carryName)
+  })).filter(x => x.sameCarry || x.shared >= 4)
+    .sort((a, b) => (b.shared - a.shared) || ((a.o.avgPlacement ?? 99) - (b.o.avgPlacement ?? 99)))
+    .slice(0, 3);
+}
+function gamePlanHtml(c, progression) {
+  const hex = c.hex || [];
+  const carry = hex.find(h => h.unit === c.carryName) || hex.find(h => h.carry) || null;
+  const tank = hex.filter(h => h !== carry && (h.items || []).length)
+    .sort((a, b) => (a.row ?? 9) - (b.row ?? 9))[0] || null;
+  const holder = ((c.early || []).find(u => (u.items || []).length) || (c.early || [])[0] || {}).unit || "";
+  const pivots = pivotCompList(c);
+  const row = (label, text) => text ? `<p class="kv" style="margin:4px 0"><b>${esc(label)}:</b> ${esc(text)}</p>` : "";
+  const stages = (progression || []).map(s2 => s2.label + " (" + s2.timing + ")").join(" → ");
+  return `<div class="card game-plan">
+    <h3 style="margin-bottom:6px">🎯 Game plan at a glance</h3>
+    ${row("Early board", (c.early || []).map(u => u.unit).join(", "))}
+    ${row("Item holder", holder ? holder + " holds items until the carry lands" : "")}
+    ${row("Carry", carry ? carry.unit + ((carry.items || []).length ? " — " + carry.items.join(", ") : "") : "")}
+    ${row("Tank", tank ? tank.unit + ((tank.items || []).length ? " — " + tank.items.join(", ") : "") : "")}
+    ${row("Augments listed", (c.augments || []).join(", "))}
+    ${row("Carousel first", (c.carousel || []).slice(0, 3).join(", "))}
+    ${row("Stages", stages)}
+    ${row("If contested", contestedBand(c) + (hasRealStats(c) ? " (pick rate " + c.pickRate + "%)" : "") +
+      (pivots.length ? " — pivot to " + pivots.map(x => x.o.title).join(", ") + " (same carry or most of this board)" : " — no close pivot listed; play for top four rather than rolling to zero"))}
+    <p class="muted small" style="margin-top:6px">Full stage-by-stage keep / add / remove is in the levelling guide below. Nothing here is a live read of your game — it is this comp's listed plan.</p>
+  </div>`;
+}
+/* Beginner first-10-games path: one system per game, local tick-off. */
+const FIRST10 = [
+  ["Game 1 — Gold first", "Hold gold to earn interest and do not roll every round. Mistake to avoid: spending below interest for a unit that does not make a pair.", "Econ & streaks", "#/econ"],
+  ["Game 2 — Pairs before traits", "Buy pairs of the same champion; a two-star unit beats a weak trait. Mistake to avoid: fielding five one-stars for a trait bonus.", "Browse comps", "#/comps"],
+  ["Game 3 — Slam items", "Combine two components into a finished item early instead of waiting for a perfect one. Mistake to avoid: holding components all game.", "Item slam helper", "#/tools"],
+  ["Game 4 — One carry, one tank", "Put damage items on one carry and tank items on one frontline unit. Mistake to avoid: spreading items across the whole board.", "What do I play?", "#/finder"],
+  ["Game 5 — Augments set direction", "Read all three augment choices and pick the one that fits your items and units, not just the rarest colour.", "Items & augments", "#/items"],
+  ["Game 6 — Level on time", "Level at the usual timings for your comp style instead of rolling at a low level. Mistake to avoid: levelling late with a weak board.", "Levelling guide", "#/leveling"],
+  ["Game 7 — Position on purpose", "Tanks in front, carry behind, and move the carry away from the enemy carry's side.", "Positioning trainer", "#/positioning"],
+  ["Game 8 — Scout the lobby", "Check who else is buying your units. If your line is contested, plan a pivot early instead of forcing it.", "What do I play?", "#/finder"],
+  ["Game 9 — Pivot, do not force", "If your items or units point at a different comp, switch. Several good lines beat one forced line.", "Browse comps", "#/comps"],
+  ["Game 10 — One lesson per game", "After the game, name one decision you would change — gold, items, levelling or positioning — and fix only that next game.", "Early-game boards", "#/early"]
+];
+const FIRST10_KEY = "tfh-first10-v1";
+function first10Done() {
+  try { const v = JSON.parse(localStorage.getItem(FIRST10_KEY) || "[]"); return Array.isArray(v) ? v : []; }
+  catch (e) { return []; }
+}
+function first10Html() {
+  const done = first10Done();
+  return `<div class="card first10">
+    <h3 style="margin-bottom:6px">🔰 Your first 10 games — one lesson per game</h3>
+    <p class="meta">Tick each game off as you play it. Progress is saved on this device only — no account. ${done.length} of 10 done.</p>
+    ${FIRST10.map(([title, body, label, href], i) => `
+      <div class="row" style="cursor:default;align-items:flex-start">
+        <button type="button" class="btn ${done.includes(i) ? "gold" : "ghost"}" data-first10="${i}" aria-pressed="${done.includes(i)}">${done.includes(i) ? "✓ Done" : "Tick off"}</button>
+        <span class="body"><b>${esc(title)}</b><span>${esc(body)}</span>
+        <span><a href="${esc(href)}">${esc(label)} →</a></span></span>
+      </div>`).join("")}
+  </div>`;
+}
+document.addEventListener("click", e => {
+  const b = e.target && e.target.closest ? e.target.closest("[data-first10]") : null;
+  if (!b) return;
+  const i = parseInt(b.dataset.first10, 10);
+  let done = first10Done();
+  done = done.includes(i) ? done.filter(x => x !== i) : done.concat(i);
+  try { localStorage.setItem(FIRST10_KEY, JSON.stringify(done)); } catch (err) {}
+  const box = b.closest(".first10");
+  if (box) box.outerHTML = first10Html();
+});
+/* Positioning trainer: static scenarios, tap the better spot, local score.
+   No opponent-board reading — generic rules only. */
+const POS_QUIZ = [
+  ["The enemy carry is in their bottom-left corner. Where does your carry go?",
+   ["Bottom-left, same side", "Bottom-right, opposite side"], 1,
+   "Opposite side: your carry targets their frontline first and stays out of the enemy carry's opening damage."],
+  ["The enemy team deals heavy area damage. How should your frontline stand?",
+   ["Clumped in the centre", "Spread across the front row"], 1,
+   "Spread out so one area spell cannot hit every tank at once."],
+  ["An enemy diver jumps to your backline every fight. Where does your carry stand?",
+   ["Alone in the far corner", "One hex in, with a tank beside them"], 1,
+   "A bodyguard next to the carry gives the diver a second target and buys your carry time."],
+  ["Where does your main tank belong?",
+   ["Front row, centre", "Back row, protecting the carry"], 0,
+   "Front and centre: the tank takes the first hits so the carry can deal damage."],
+  ["You have five seconds before the fight. What is the best use of them?",
+   ["Roll once for luck", "Scout the next opponent and move your carry"], 1,
+   "Scouting and moving the carry opposite their carry wins more fights than one hopeful roll."],
+  ["Your carry keeps dying to a single-target backline threat. What helps most?",
+   ["More damage items on the carry", "Move the carry and put a cheap unit where it stood"], 1,
+   "Bait the threat onto a cheap unit and keep the carry out of its line."]
+];
+const POS_KEY = "tfh-pos-trainer-v1";
+function posAnswers() {
+  try { const v = JSON.parse(localStorage.getItem(POS_KEY) || "{}"); return v && typeof v === "object" ? v : {}; }
+  catch (e) { return {}; }
+}
+function positioningTrainerHtml() {
+  const ans = posAnswers();
+  const answered = Object.keys(ans).length;
+  const score = POS_QUIZ.filter((q, i) => ans[i] === q[2]).length;
+  return `<div class="card pos-trainer">
+    <h3 style="margin-bottom:6px">🧭 Positioning trainer — tap the better spot</h3>
+    <p class="meta">Six static scenarios. Score is saved on this device only. ${answered ? "Score: " + score + " of " + answered + " answered." : "Not started yet."}</p>
+    ${POS_QUIZ.map(([q, opts, correct, why], i) => `
+      <div style="margin-top:12px">
+        <p class="kv"><b>${i + 1}. ${esc(q)}</b></p>
+        <div class="btn-row">
+          ${opts.map((o, j) => `<button type="button" class="btn ${ans[i] == null ? "ghost" : j === correct ? "gold" : ans[i] === j ? "teal-o" : "ghost"}" data-posq="${i}" data-posa="${j}">${esc(o)}</button>`).join("")}
+        </div>
+        ${ans[i] != null ? `<p class="muted small">${ans[i] === correct ? "✓ Correct. " : "✗ Not quite. "}${esc(why)}</p>` : ""}
+      </div>`).join("")}
+    ${answered ? `<button type="button" class="btn ghost" data-posreset="1" style="margin-top:12px">Reset trainer</button>` : ""}
+    <h3 style="margin-top:16px">60-second scouting checklist</h3>
+    <ul class="tips">
+      <li>Which side is the enemy carry on? Move yours opposite.</li>
+      <li>Is anyone diving or sniping your backline? Add a bodyguard or bait unit.</li>
+      <li>Heavy area damage opposite? Spread the frontline.</li>
+      <li>Is your line contested? Check who is buying your units before you roll.</li>
+    </ul>
+  </div>`;
+}
+document.addEventListener("click", e => {
+  const reset = e.target && e.target.closest ? e.target.closest("[data-posreset]") : null;
+  const b = e.target && e.target.closest ? e.target.closest("[data-posq]") : null;
+  if (!reset && !b) return;
+  let ans = posAnswers();
+  if (reset) ans = {};
+  else ans[b.dataset.posq] = parseInt(b.dataset.posa, 10);
+  try { localStorage.setItem(POS_KEY, JSON.stringify(ans)); } catch (err) {}
+  const box = (reset || b).closest(".pos-trainer");
+  if (box) box.outerHTML = positioningTrainerHtml();
+});
+
 function renderComps(root) {
   const view = root || $("#view");
   const list = compsForEnv();
@@ -1946,6 +2211,7 @@ function renderCompDetail(id) {
         ${collapsibleHtml("Units & items", (c.hex || []).length + " units", (c.hex || []).map(unitRowHtml).join(""))}
       </div>
       <div>
+        ${gamePlanHtml(c, progression)}
         ${collapsibleHtml("Levelling guide — keep / add / remove each level", progression.length + " levels", stageHtml || `<p class="muted">No level guide for this comp yet.</p>`)}
         <h2>Opener — temporary units</h2>
         <p class="muted small" style="margin-bottom:6px">Early holders only — these are swapped out for the final board above, they are not part of the finished army.</p>
@@ -1958,9 +2224,11 @@ function renderCompDetail(id) {
         ${compVariantsHtml(c)}
         <div class="card share-card">
           <h3 style="margin-bottom:6px">Share this comp</h3>
-          <p class="meta" style="margin-bottom:10px">Copy the Team Planner code to paste in TFT, or copy the link to this comp page.</p>
+          <p class="meta" style="margin-bottom:10px">Copy the Team Planner code to paste in TFT, share the board as an image, or copy a ready-made Discord post with the code and link.</p>
           ${c.teamPlannerCode ? `<button class="btn gold block" data-copycode="${esc(c.id)}" style="margin-bottom:8px">⧉ Copy Team Planner code (${esc(String(c.teamPlannerUnits || (c.hex || []).length))} units${(c.teamPlannerSkipped || []).length ? " · skips " + esc(c.teamPlannerSkipped.join(", ")) : ""})</button>` : ""}
-          <button class="btn teal-o block" data-sharelink="${esc(c.id)}">🔗 Copy share link</button>
+          <button class="btn teal-o block" data-sharelink="${esc(c.id)}" style="margin-bottom:8px">🔗 Copy share link</button>
+          <button class="btn teal-o block" data-shareimage="${esc(c.id)}" style="margin-bottom:8px">🖼️ Share board image</button>
+          <button class="btn ghost block" data-discordcopy="${esc(c.id)}">💬 Copy for Discord</button>
           <p class="muted small" style="margin-top:8px; overflow-wrap:anywhere">https://js-tft.co.uk/#/comp/${esc(c.id)}</p>
         </div>
         <div style="margin-top:14px">${favStarBtn("comps", c.id, "Save comp")}</div>
@@ -2264,21 +2532,31 @@ function renderTextGuide(root, key, title, sub) {
     <div class="tag-row">${(g.next || []).map(n => `<a class="pill" href="${esc(n)}">${esc(n.replace("#/", ""))}</a>`).join("")}</div>
   </section>`;
 }
-function renderBeginner(root) { renderTextGuide(root, "beginner", "Beginner guide — Set 19: Prismatic Tour", "Set 19 · New to TFT? Start here."); }
-function renderPositioning(root) { renderTextGuide(root, "positioning", "Positioning guide", "Set 19 · Where to stand your units — and why."); }
+function renderBeginner(root) {
+  renderTextGuide(root, "beginner", "Beginner guide — Set 19: Prismatic Tour", "Set 19 · New to TFT? Start here.");
+  const view = root || $("#view");
+  const sec = view.querySelector("section");
+  if (sec) sec.insertAdjacentHTML("beforeend", first10Html());
+}
+function renderPositioning(root) {
+  renderTextGuide(root, "positioning", "Positioning guide", "Set 19 · Where to stand your units — and why.");
+  const view = root || $("#view");
+  const sec = view.querySelector("section");
+  if (sec) sec.insertAdjacentHTML("beforeend", positioningTrainerHtml());
+}
 /* The Guides hub. "pane" cards open inside the Browse right pane; the two
    "href" cards (patches, player) are normal pages — player lookup is owned
    by a separate builder and is linked, never re-rendered, from here. */
 const GUIDE_HUB_CARDS = [
-  { id: "beginner", icon: "🔰", title: "Beginner guide", desc: "New to TFT? How a game works, champions, traits, items and augments — Set 19 only.", pane: true, route: "#/beginner" },
+  { id: "beginner", icon: "🔰", title: "Beginner guide", desc: "New to TFT? How a game works, plus your first-10-games path with a local tick-off list.", pane: true, route: "#/beginner" },
   { id: "econ", icon: "💰", title: "Econ & streaks", desc: "Interest breakpoints, streak gold, base income, and carousel priority — the economy rules in one place.", pane: true, route: "#/econ" },
   { id: "leveling", icon: "📈", title: "Levelling guide", desc: "Fast 8, Fast 9, Standard and reroll — when to level, what each level costs, and the shop odds at every level.", pane: true, route: "#/leveling" },
-  { id: "positioning", icon: "🧭", title: "Positioning guide", desc: "Frontline and backline, protecting the carry, corners, and when to spread or clump.", pane: true, route: "#/positioning" },
+  { id: "positioning", icon: "🧭", title: "Positioning guide", desc: "Frontline and backline, protecting the carry, plus a tap-the-better-spot trainer and scouting checklist.", pane: true, route: "#/positioning" },
   { id: "unlocks", icon: "🔓", title: "Unlocks guide", desc: "Every unlockable champion — the exact unlock condition and level requirement for each.", pane: true, route: "#/unlocks" },
   { id: "quests", icon: "✦", title: "Prismatic Quests", desc: "The five traits whose Prismatic breakpoint only opens through a Prismatic quest augment.", pane: true, route: "#/quests" },
   { id: "collab", icon: "🎵", title: "Collab explainer", desc: "The trait that lands on a different set of champions every game — what it does and how it ties to Sona.", pane: true, route: "#/collab" },
   { id: "builder", icon: "🧩", title: "Team builder", desc: "Place champions on the hex board, set stars and items, watch trait breakpoints update live, then save, share or copy a Team Planner code.", pane: false, href: "#/builder" },
-  { id: "finder", icon: "🎯", title: "Comp finder", desc: "Tick the units, items, augments and traits you already have — meta comps ranked by plain overlap, with the match reasons shown.", pane: false, href: "#/finder" },
+  { id: "finder", icon: "🎯", title: "Comp finder", desc: "What do I play? Tick your units, components, items and augments — lines ranked by plain overlap, with contested warnings.", pane: false, href: "#/finder" },
   { id: "tools", icon: "🎲", title: "Calculators & item builder", desc: "Roll odds for the gold you have, DPS and tankiness from your own numbers, augment odds, what two components build, and what to build with what you have.", pane: true, route: "#/tools" },
   { id: "patches", icon: "🩹", title: "Patch diffs & movers", desc: "What changed in the latest patch with before → after numbers, which comps rose and fell, and LIVE vs PBE.", pane: false, href: "#/patches" },
   { id: "early", icon: "🌱", title: "Early-game boards", desc: "What to play at Stage 2, 3 and 4, taken from each comp's own early board and level guide.", pane: false, href: "#/early" },
@@ -2651,7 +2929,7 @@ function renderTools(root) {
     </div>
     <div class="card">
       <h3>🧰 Component slam helper — what do I build with what I have?</h3>
-      <p class="meta">Set how many of each component you hold. Items you can slam now come first, ranked by how many of your favourite comps play them, then by how many listed comps play them. Counts are boards, not performance stats.</p>
+      <p class="meta">Set how many of each component you hold. Items you can slam now come first, ranked by how many of your favourite comps play them, then by how many listed comps play them. “Flexible slam” = played in 5+ listed comps, safe to build early; “comp-specific” = played in one listed comp, hold the components unless you are on that line. Counts are boards, not performance stats.</p>
       <div class="tag-row" id="haveChips">${comps.map(n => { const count = toolsUI.have.filter(x => x === n).length; return `<span class="item-chip${count ? " have-on" : ""}">${thumbHtml(itemIcon19(n), n)}${esc(n)} <button type="button" class="slam-step" data-have-minus="${esc(n)}" aria-label="One fewer ${esc(n)}">−</button><b>${count}</b><button type="button" class="slam-step" data-have-plus="${esc(n)}" aria-label="One more ${esc(n)}">+</button></span>`; }).join("")}</div>
       <div id="haveResult" style="margin-top:12px"></div>
     </div>
@@ -2779,7 +3057,11 @@ function renderTools(root) {
       ${unlock ? `<p class="muted small" style="margin-top:6px">⚠️ ${esc(name)} is unlockable — ${esc(unlock.condition)} Standard shop odds only apply once it is unlocked.</p>` : ""}
       ${need === 0 ? `<p class="kv" style="margin-top:8px">You already own enough copies for ${star}★.</p>` : `
       ${statStrip([["PER ROLL", (pOneRoll * 100).toFixed(1) + "%", ""], ["WITH " + gold + "G", (pHit * 100).toFixed(1) + "%", "gold"], ["EXPECTED", expected.toFixed(1) + " copies", ""], ["NEED", String(need), ""]])}
-      <p class="muted small">Chance of at least one copy in a single 5-slot roll: ${(pOneRoll * 100).toFixed(1)}%. Chance of ${need} more ${need === 1 ? "copy" : "copies"} in ${rolls} rolls (${slots} slots): ${(pHit * 100).toFixed(1)}%. Rerolls cost 2 gold each.</p>`}`;
+      <p class="muted small">Chance of at least one copy in a single 5-slot roll: ${(pOneRoll * 100).toFixed(1)}%. Chance of ${need} more ${need === 1 ? "copy" : "copies"} in ${rolls} rolls (${slots} slots): ${(pHit * 100).toFixed(1)}%. Rerolls cost 2 gold each.${(() => {
+        if (pSlot <= 0) return " No copies are left in the pool at these odds, so rolling cannot hit — pivot or level instead.";
+        const goldFor = target => { let lo = 0, hi = 400; while (lo < hi) { const mid = (lo + hi) >> 1; if (binomAtLeast(mid * 5, pSlot, need) >= target) hi = mid; else lo = mid + 1; } return lo * 2; };
+        return " About " + goldFor(0.5) + " gold of rolls for a 50% chance and " + goldFor(0.8) + " gold for 80% (contested copies out of the pool are already counted above).";
+      })()}</p>`}`;
   };
   $("#rollCalcBtn").addEventListener("click", calc);
   ["rollLevel", "rollChamp", "rollStar", "rollOwned", "rollOut", "rollGold"].forEach(id => $("#" + id).addEventListener("change", calc));
@@ -2824,7 +3106,8 @@ function renderTools(root) {
     can.sort(byRank); oneAway.sort(byRank);
     const note = it => {
       const fav = played.itemFavCount[it.name] || 0, total = played.itemCompCount[it.name] || 0;
-      return fav ? ` · ★ ${fav} favourite comp${fav === 1 ? "" : "s"}` : total ? ` · ${total} listed comp${total === 1 ? "" : "s"}` : "";
+      const flex = total >= 5 ? " · flexible slam" : total === 1 ? " · comp-specific — hold unless you are on that line" : "";
+      return (fav ? ` · ★ ${fav} favourite comp${fav === 1 ? "" : "s"}` : total ? ` · ${total} listed comp${total === 1 ? "" : "s"}` : "") + flex;
     };
     $("#haveResult").innerHTML = `
       ${can.length ? `<p class="kv" style="margin-bottom:6px"><b>Slam now:</b></p><div class="tag-row">${can.map(it => `<button type="button" class="item-chip" data-pop="item:${esc(it.name)}">${thumbHtml(itemIcon19(it.name), it.name)}${esc(it.name)}${esc(note(it))}</button>`).join("")}</div>` : `<p class="muted small">Nothing completable yet — add two components that pair up.</p>`}
@@ -3338,6 +3621,10 @@ function renderBuilder(parts) {
             <button type="button" class="btn teal-o" id="builderShareBtn">🔗 Copy share link</button>
           </div>
           <div class="btn-row">
+            <button type="button" class="btn teal-o" data-shareimage="builder">🖼️ Share board image</button>
+            <button type="button" class="btn ghost" data-discordcopy="builder">💬 Copy for Discord</button>
+          </div>
+          <div class="btn-row">
             <button type="button" class="btn teal-o" id="builderCopyCodeBtn">⧉ Copy code</button>
             <button type="button" class="btn ghost" id="builderClearBtn">${builderUI.clearArm ? "Tap again to clear" : "Clear board"}</button>
           </div>
@@ -3514,14 +3801,14 @@ document.addEventListener("input", e => {
 });
 
 /* ---------- COMP FINDER ---------- */
-let finderUI = { units: [], items: [], augs: [], traits: [], q: { units: "", items: "", augs: "", traits: "" } };
+let finderUI = { units: [], items: [], augs: [], traits: [], comps: [], contested: false, q: { units: "", items: "", augs: "", traits: "", comps: "" } };
 try {
   const f = JSON.parse(localStorage.getItem(FINDER_KEY) || "null");
-  if (f) ["units", "items", "augs", "traits"].forEach(k => { if (Array.isArray(f[k])) finderUI[k] = f[k]; });
+  if (f) { ["units", "items", "augs", "traits", "comps"].forEach(k => { if (Array.isArray(f[k])) finderUI[k] = f[k]; }); finderUI.contested = !!f.contested; }
 } catch (e) {}
 function finderSave() {
   try {
-    localStorage.setItem(FINDER_KEY, JSON.stringify({ units: finderUI.units, items: finderUI.items, augs: finderUI.augs, traits: finderUI.traits }));
+    localStorage.setItem(FINDER_KEY, JSON.stringify({ units: finderUI.units, items: finderUI.items, augs: finderUI.augs, traits: finderUI.traits, comps: finderUI.comps, contested: finderUI.contested }));
   } catch (e) {}
 }
 function finderOptions(kind) {
@@ -3531,6 +3818,7 @@ function finderOptions(kind) {
     .map(it => ({ name: it.name, sub: ITEM_CAT_LABEL[itemCategory19(it)] || "", icon: itemIcon19(it.name) }));
   if (kind === "augs") return (D19.augments || []).slice().sort((a, b) => a.name.localeCompare(b.name))
     .map(a => ({ name: a.name, sub: a.tier || "", icon: augIcon19(a.name), aug: true }));
+  if (kind === "comps") return components19().slice().sort().map(n => ({ name: n, sub: "component", icon: itemIcon19(n) }));
   return d19Traits().map(t => ({ name: t, label: traitDisplayName(t), sub: traitBreakpointSummary(t), icon: traitIcon19(t) }));
 }
 function finderListHtml(kind) {
@@ -3556,10 +3844,11 @@ function finderSelectorHtml(kind, title, desc, placeholder) {
 function finderResultsHtml() {
   const owned = {
     units: new Set(finderUI.units), items: new Set(finderUI.items),
-    augs: new Set(finderUI.augs), traits: new Set(finderUI.traits)
+    augs: new Set(finderUI.augs), traits: new Set(finderUI.traits),
+    comps: new Set(finderUI.comps || [])
   };
-  const total = owned.units.size + owned.items.size + owned.augs.size + owned.traits.size;
-  if (!total) return `<div class="empty">Tick anything you already have — units, items, augments or traits — and the ${env === "pbe" ? "PBE" : "LIVE"} comps will be ranked by overlap.</div>`;
+  const total = owned.units.size + owned.items.size + owned.augs.size + owned.traits.size + owned.comps.size;
+  if (!total) return `<div class="empty">What do I play? Tick what your spot already has — early units, components, items or augments — and several lines will be ranked by overlap, never one dictated answer.</div>`;
   const scored = compsForEnv().map(c => {
     const boardUnits = (c.hex || []).map(h => h.unit);
     const boardItems = Array.from(new Set((c.hex || []).flatMap(h => h.items || [])));
@@ -3569,11 +3858,18 @@ function finderResultsHtml() {
     const mCarousel = (c.carousel || []).filter(i => owned.items.has(i));
     const mAugs = (c.augments || []).filter(a => owned.augs.has(a));
     const mTraits = compTraits.filter(t => owned.traits.has(t));
+    const compRecipes = boardItems.concat(c.carousel || []).flatMap(n => {
+      const it = (D19.items || []).find(x => x.name === n);
+      return it ? (it.combine || []) : [];
+    });
+    const mComps = Array.from(new Set(compRecipes.filter(n => owned.comps.has(n))));
     const need = (c.coreUnits || boardUnits).filter(u => !owned.units.has(u) && !owned.units.has((champDetails19(u) || {}).name));
-    return { c, boardUnits, boardItems, mUnits, mItems, mCarousel, mAugs, mTraits, need };
-  }).filter(x => x.mUnits.length + x.mItems.length + x.mAugs.length + x.mTraits.length > 0)
+    return { c, boardUnits, boardItems, mUnits, mItems, mCarousel, mAugs, mTraits, mComps, need };
+  }).filter(x => x.mUnits.length + x.mItems.length + x.mAugs.length + x.mTraits.length + x.mComps.length > 0)
     .sort((a, b) =>
+      (finderUI.contested ? ((contestedBand(a.c) === "Very contested") - (contestedBand(b.c) === "Very contested")) : 0) ||
       (b.mUnits.length - a.mUnits.length) ||
+      (b.mComps.length - a.mComps.length) ||
       (b.mItems.length - a.mItems.length) ||
       (b.mAugs.length - a.mAugs.length) ||
       (b.mTraits.length - a.mTraits.length) ||
@@ -3582,13 +3878,14 @@ function finderResultsHtml() {
   if (!scored.length) return `<div class="empty">No ${env === "pbe" ? "PBE" : "LIVE"} comp overlaps with that selection yet.</div>`;
   const shown = scored.slice(0, 20);
   const augDataMissing = !compsForEnv().some(c => (c.augments || []).length);
-  return `<p class="muted small" style="margin-bottom:10px">Ranked by units matched, then board items, augments and listed traits — plain overlap counts, no hidden score. Showing ${shown.length} of ${scored.length} comps with at least one match (${env === "pbe" ? "PBE" : "LIVE"}).${augDataMissing ? " Augment lists are not in this environment's comp data, so augment matches cannot show here." : ""}</p>
-  <div class="comp-grid">${shown.map(({ c, boardUnits, boardItems, mUnits, mItems, mCarousel, mAugs, mTraits, need }) => `
+  return `<p class="muted small" style="margin-bottom:10px">Several lines to consider, ranked by units matched, then components that build into the board, board items, augments and listed traits — plain overlap counts, no hidden score.${finderUI.contested ? " Very contested lines are pushed down because you said your line is taken." : ""} Showing ${shown.length} of ${scored.length} comps with at least one match (${env === "pbe" ? "PBE" : "LIVE"}).${augDataMissing ? " Augment lists are not in this environment's comp data, so augment matches cannot show here." : ""}</p>
+  <div class="comp-grid">${shown.map(({ c, boardUnits, boardItems, mUnits, mItems, mCarousel, mAugs, mTraits, mComps, need }) => `
     <div class="comp-card">
       <div class="comp-top"><b><a href="#/comp/${encodeURIComponent(c.id)}" style="color:var(--text)">${esc(c.title)}</a></b>${tierPill(c.tier)}</div>
       <div class="comp-meta">${esc(c.playstyle || "")} · ${hasRealStats(c) ? `avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}% · win ${esc(String(c.winRate))}% · pick ${esc(String(c.pickRate))}%` : "stats forming"}</div>
       <div class="comp-meta trust-line">${esc(compTrustText(c))}</div>
-      <div class="comp-meta"><b style="color:var(--gold)">${mUnits.length} of ${boardUnits.length} units</b> · ${mItems.length} of ${boardItems.length} board items · ${mAugs.length} augment${mAugs.length === 1 ? "" : "s"} · ${mTraits.length} listed trait${mTraits.length === 1 ? "" : "s"}</div>
+      <div class="comp-meta"><b style="color:var(--gold)">${mUnits.length} of ${boardUnits.length} units</b> · ${mComps.length} component${mComps.length === 1 ? "" : "s"} that build in · ${mItems.length} of ${boardItems.length} board items · ${mAugs.length} augment${mAugs.length === 1 ? "" : "s"} · ${mTraits.length} listed trait${mTraits.length === 1 ? "" : "s"} · Contested: ${esc(contestedBand(c))}</div>
+      ${mComps.length ? `<div class="comp-meta">Your components build into this board: ${esc(mComps.join(", "))}</div>` : ""}
       ${mUnits.length ? `<div class="comp-meta">Units you have: ${esc(mUnits.join(", "))}</div>` : ""}
       ${mItems.length ? `<div class="comp-meta">Board items you have: ${esc(mItems.join(", "))}</div>` : ""}
       ${mCarousel.length ? `<div class="comp-meta">Carousel priority you have: ${esc(mCarousel.join(", "))}</div>` : ""}
@@ -3603,7 +3900,7 @@ function finderResultsHtml() {
     </div>`).join("")}</div>`;
 }
 function finderPaint() {
-  ["units", "items", "augs", "traits"].forEach(kind => {
+  ["units", "items", "augs", "traits", "comps"].forEach(kind => {
     const list = $("#finderList-" + kind);
     if (list) list.innerHTML = finderListHtml(kind);
     const count = $("#finderCount-" + kind);
@@ -3617,17 +3914,19 @@ function renderFinder() {
   $("#view").innerHTML = `
   <section class="finder-view">
     <p><a href="#/">← Home</a> · <a href="#/comps">Comps</a> · <a href="#/builder">Team builder</a></p>
-    <h1>Comp finder — Set ${LIVE_SET_NUM}</h1>
-    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · Tick what you already have and the meta comps are ranked by plain overlap — units first, then items, augments and traits.${compsUpdatedLine() ? " " + esc(compsUpdatedLine()) + "." : ""}</p>
+    <h1>What do I play? — Comp finder, Set ${LIVE_SET_NUM}</h1>
+    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · Tick your early units, components, items and augments and several lines are ranked by plain overlap — units first, then components that build into the board. You choose; nothing here reads your live game.${compsUpdatedLine() ? " " + esc(compsUpdatedLine()) + "." : ""}</p>
     ${envToggleHtml()}
-    <p><button type="button" class="fav-toggle" id="finderClear">✕ Clear selection</button></p>
+    <p><button type="button" class="fav-toggle" id="finderClear">✕ Clear selection</button>
+    <button type="button" class="fav-toggle${finderUI.contested ? " on" : ""}" id="finderContested" aria-pressed="${!!finderUI.contested}">${finderUI.contested ? "✓ " : ""}Someone else is playing my line</button></p>
     <div class="builder-layout">
       <div>
         ${finderSelectorHtml("units", "Units you own", "Champions on your board or bench.", "Search champions…")}
         ${finderSelectorHtml("traits", "Traits you are aiming for", "Matched against the traits each comp lists.", "Search traits…")}
       </div>
       <div>
-        ${finderSelectorHtml("items", "Items you own", "Completed items and components both count; board items and carousel priority are reported separately.", "Search items…")}
+        ${finderSelectorHtml("comps", "Components you hold", "Matched against the recipes of each comp's board and carousel items — your components are the direction signal.", "Search components…")}
+        ${finderSelectorHtml("items", "Items you own", "Completed items count; board items and carousel priority are reported separately.", "Search items…")}
         ${finderSelectorHtml("augs", "Augments you have", "Matched against each comp's listed augments.", "Search augments…")}
       </div>
     </div>
@@ -3641,8 +3940,12 @@ function renderFinder() {
     if (list) list.innerHTML = finderListHtml(kind);
   }));
   $("#finderClear").addEventListener("click", () => {
-    finderUI.units = []; finderUI.items = []; finderUI.augs = []; finderUI.traits = [];
-    finderPaint();
+    finderUI.units = []; finderUI.items = []; finderUI.augs = []; finderUI.traits = []; finderUI.comps = []; finderUI.contested = false;
+    renderFinder();
+  });
+  $("#finderContested").addEventListener("click", () => {
+    finderUI.contested = !finderUI.contested;
+    renderFinder();
   });
 }
 document.addEventListener("click", e => {

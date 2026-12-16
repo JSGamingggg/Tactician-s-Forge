@@ -1137,7 +1137,7 @@ private fun AppCopyCodeButton(
 }
 
 /** Website contestedBand(), derived from pick rate and labelled as such. */
-private fun contestedBand(comp: MetaComp): String {
+internal fun contestedBand(comp: MetaComp): String {
     if (!comp.hasRealStats) return "Not known yet"
     return when {
         comp.pickRate >= 5.0 -> "Very contested"
@@ -1379,6 +1379,29 @@ fun CompDetailSheetContent(
                     },
                     fontWeight = FontWeight.Bold
                 )
+            }
+        }
+
+        GamePlanSection(comp, allComps)
+
+        run {
+            val shareContext = androidx.compose.ui.platform.LocalContext.current
+            val shareClipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = { shareBoardImage(shareContext, compShareCard(comp)) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) { Text("🖼️ Share board image", fontWeight = FontWeight.Bold) }
+                OutlinedButton(
+                    onClick = {
+                        shareClipboard.setText(
+                            androidx.compose.ui.text.AnnotatedString(
+                                discordShareText(compShareCard(comp))))
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) { Text("💬 Copy for Discord", fontWeight = FontWeight.Bold) }
             }
         }
 

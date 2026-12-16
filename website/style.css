@@ -1113,3 +1113,9 @@ body.overlay-page main{max-width:none; margin:0; padding:0}
 /* Data-trust label: patch · sample · freshness on comp/tier surfaces */
 .trust-line{opacity:.92}
 .comp-card .trust-line{font-size:11.5px}
+
+/* Clickable comp rows (pivot options, favourites, search): whole card is
+   the link, army roster icons under the meta line. */
+.row.comp-row{align-items:flex-start}
+.row .body .roster{display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; white-space:normal; overflow:visible}
+.row.comp-row .chev{color:var(--gold)}

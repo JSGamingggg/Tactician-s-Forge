@@ -785,7 +785,8 @@ fun MetaSnapshotsScreen(
                                     },
                                     onChampionClick = { unitName, cost ->
                                         inspectedChampion = unitName to cost
-                                    }
+                                    },
+                                    onOpenComp = { inspectedComp = it }
                                 )
                             }
                         }
@@ -820,7 +821,8 @@ fun MetaSnapshotsScreen(
                         },
                         onChampionClick = { unitName, cost ->
                             inspectedChampion = unitName to cost
-                        }
+                        },
+                        onOpenComp = { inspectedComp = it }
                     )
                 }
             }
@@ -1160,12 +1162,13 @@ fun CompDetailSheetContent(
     onCopyCode: (() -> Unit)? = null,
     onToggleFavorite: () -> Unit,
     onTogglePin: () -> Unit,
-    onChampionClick: ((String, Int) -> Unit)? = null
+    onChampionClick: ((String, Int) -> Unit)? = null,
+    onOpenComp: (MetaComp) -> Unit = {}
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(androidx.compose.runtime.remember(comp.id) { androidx.compose.foundation.ScrollState(0) })
             .padding(horizontal = 20.dp)
             .padding(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1382,7 +1385,7 @@ fun CompDetailSheetContent(
             }
         }
 
-        GamePlanSection(comp, allComps)
+        GamePlanSection(comp, allComps, onOpenComp)
 
         run {
             val shareContext = androidx.compose.ui.platform.LocalContext.current

@@ -144,7 +144,8 @@ internal fun pivotComps(comp: MetaComp, allComps: List<MetaComp>): List<MetaComp
 }
 
 @Composable
-internal fun GamePlanSection(comp: MetaComp, allComps: List<MetaComp>) {
+internal fun GamePlanSection(comp: MetaComp, allComps: List<MetaComp>,
+                             onOpenComp: (MetaComp) -> Unit = {}) {
     val carry = comp.hexPlacements.firstOrNull { it.unitName == comp.carryName }
         ?: comp.hexPlacements.firstOrNull { it.isCarry }
     val tank = comp.hexPlacements.filter { it != carry && it.items.isNotEmpty() }
@@ -186,14 +187,33 @@ internal fun GamePlanSection(comp: MetaComp, allComps: List<MetaComp>) {
             Modifier.padding(bottom = 8.dp))
         pivots.forEach { other ->
             val shared = other.coreUnits.count { it in comp.coreUnits.toSet() }
-            WebCard {
-                WebCardTitle(other.title)
+            // Whole card taps through to that comp; roster icons show the army.
+            WebCard(onClick = { onOpenComp(other) }) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    WebCardTitle(other.title)
+                    Text("›", color = WebGold, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                }
                 WebCardMeta("${other.tier.name}-tier · " +
                     (if (other.hasRealStats)
                         "avg ${String.format(Locale.US, "%.2f", other.avgPlacement)} · ${other.games} games (${sampleBand(other)})"
                     else "stats forming") +
                     " · " + if (other.carryName.isNotBlank() && other.carryName == comp.carryName)
                         "same carry (${other.carryName})" else "$shared shared units")
+                Spacer(Modifier.height(8.dp))
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val roster = if (other.hexPlacements.isNotEmpty())
+                        other.hexPlacements.take(9).map { Triple(it.unitName, it.cost,
+                            it.isCarry || it.unitName.equals(other.carryName, ignoreCase = true)) }
+                    else other.coreUnits.take(9).map { Triple(it, 1,
+                        it.equals(other.carryName, ignoreCase = true)) }
+                    roster.forEach { (unit, cost, isCarry) ->
+                        ChampionFace(name = unit, cost = cost,
+                            environment = other.environment, size = 34.dp, carry = isCarry)
+                    }
+                }
             }
         }
     }

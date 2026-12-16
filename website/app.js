@@ -1500,6 +1500,14 @@ function trendText(c) {
   if (Math.abs(d) < 0.005) return "— steady";
   return Math.abs(d).toFixed(2) + (d < 0 ? " better" : " worse");
 }
+/* Full army roster icons for a comp card/row (hex board, else core units). */
+function compRosterHtml(c) {
+  const hex = (c.hex || []).slice(0, 9);
+  const faces = hex.length
+    ? hex.map(h => faceHtml(champIcon19(h.unit), h.unit, COST[(D19.championCosts && D19.championCosts[h.unit]) || h.cost] || "c1", h.items, h.carry || h.unit === c.carryName))
+    : (c.coreUnits || []).slice(0, 9).map(u => faceHtml(champIcon19(u), u, COST[(D19.championCosts || {})[u]] || "c1", undefined, u === c.carryName));
+  return faces.length ? `<span class="roster comp-roster" aria-label="Units: ${esc(hex.length ? hex.map(h=>h.unit).join(", ") : (c.coreUnits||[]).join(", "))}">${faces.join("")}</span>` : "";
+}
 /* Pivot options, derived from the data — never invented: other comps in
    the same environment that share this comp's carry, or share 4+ core
    units, so switching to them keeps most of the board. Sorted by shared
@@ -1516,7 +1524,7 @@ function pivotOptions(c) {
   if (!scored.length) return "";
   return `<h2>Pivot options — if this comp is taken</h2>
     <p class="muted small" style="margin-bottom:8px">Comps that share this carry or most of this board, so the switch costs the fewest units:</p>
-    ${scored.map(({ o, shared, sameCarry }) => `<a class="row" href="#/comp/${encodeURIComponent(o.id)}">${faceHtml(champIcon19(o.carryName || (o.coreUnits || [])[0]), o.title)}<span class="body"><b>${esc(o.title)}</b><span>${esc(o.tier)}-tier · ${hasRealStats(o) ? "avg " + esc(String(o.avgPlacement)) + " · " + esc(fmtNum(o.games)) + " games (" + esc(sampleBand(o)) + ")" : "stats forming"} · ${sameCarry ? "same carry (" + esc(o.carryName) + ")" : shared + " shared units"}</span></span><span class="chev">›</span></a>`).join("")}`;
+    ${scored.map(({ o, shared, sameCarry }) => `<a class="row comp-row" href="#/comp/${encodeURIComponent(o.id)}" aria-label="Open ${esc(o.title)}"><span class="body"><b>${esc(o.title)} <span class="chev">›</span></b><span>${esc(o.tier)}-tier · ${hasRealStats(o) ? "avg " + esc(String(o.avgPlacement)) + " · " + esc(fmtNum(o.games)) + " games (" + esc(sampleBand(o)) + ")" : "stats forming"} · ${sameCarry ? "same carry (" + esc(o.carryName) + ")" : shared + " shared units"}</span>${compRosterHtml(o)}</span></a>`).join("")}`;
 }
 /* root: optional container (Browse right pane does not use comps, but the
    same pattern keeps the full-page and pane renders identical). */
@@ -1663,8 +1671,7 @@ function gamePlanHtml(c, progression) {
     ${row("Augments listed", (c.augments || []).join(", "))}
     ${row("Carousel first", (c.carousel || []).slice(0, 3).join(", "))}
     ${row("Stages", stages)}
-    ${row("If contested", contestedBand(c) + (hasRealStats(c) ? " (pick rate " + c.pickRate + "%)" : "") +
-      (pivots.length ? " — pivot to " + pivots.map(x => x.o.title).join(", ") + " (same carry or most of this board)" : " — no close pivot listed; play for top four rather than rolling to zero"))}
+    <p class="kv" style="margin:4px 0"><b>If contested:</b> ${esc(contestedBand(c) + (hasRealStats(c) ? " (pick rate " + c.pickRate + "%)" : ""))}${pivots.length ? " — pivot to " + pivots.map(x => `<a href="#/comp/${encodeURIComponent(x.o.id)}">${esc(x.o.title)}</a>`).join(", ") + " (same carry or most of this board)" : " — no close pivot listed; play for top four rather than rolling to zero"}</p>
     <p class="muted small" style="margin-top:6px">Full stage-by-stage keep / add / remove is in the levelling guide below. Nothing here is a live read of your game — it is this comp's listed plan.</p>
   </div>`;
 }
@@ -1884,7 +1891,7 @@ function renderCompList(scope) {
         <div class="comp-meta">${esc(gamesHtml(c))} · ${trendHtml(c)}</div>
         <div class="comp-meta trust-line">${esc(compTrustText(c))}</div>
         <div class="comp-traits">${(c.traits || []).slice(0, 4).map(t => { const name = t.replace(/^\d+\s+/, ""); const count = (t.match(/^\d+\s+/) || [""])[0]; return `<span class="pill">${esc(count + traitDisplayName(name))}</span>`; }).join("")}</div>
-        <div class="roster">${(c.hex || []).slice(0, 9).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[D19.championCosts && D19.championCosts[h.unit] || h.cost] || "c1", h.items, h.carry)).join("")}</div>
+        ${compRosterHtml(c)}
         <div class="comp-src">${isFav("comps", c.id) ? "★ Saved" : ""}</div>
       </a><button type="button" class="comp-overlay-btn" data-comp-overlay="${esc(c.id)}" aria-label="Open ${esc(c.title)} in overlay window">⧉ Overlay</button></div>`;
   if (compUI.sort !== "tier") {
@@ -2434,7 +2441,7 @@ function renderFavs() {
     <h1>My favourites</h1>
     <p class="sub">Favourites — comps, champions, items and augments — are saved on this device only. There are no user accounts, so they do not follow you to another device or browser.</p>
     ${empty ? `<div class="empty">Nothing saved yet.<br><span class="small">Tap ☆ on any champion, item, augment or comp to save it here.</span></div>` : `
-    ${compFavs.length ? `<h2>Comps</h2>${compFavs.map(c => `<a class="row" href="#/comp/${encodeURIComponent(c.id)}">${faceHtml(champIcon19(c.carryName || (c.coreUnits || [])[0]), c.title)}<span class="body"><b>${esc(c.title)}</b><span>${esc(c.tier)}-tier · ${esc(c.playstyle || "")} · ${esc(compTrustText(c))}${hasRealStats(c) ? " · avg " + esc(String(c.avgPlacement)) : ""}</span></span><span class="chev">›</span></a>`).join("")}` : ""}
+    ${compFavs.length ? `<h2>Comps</h2>${compFavs.map(c => `<a class="row comp-row" href="#/comp/${encodeURIComponent(c.id)}" aria-label="Open ${esc(c.title)}"><span class="body"><b>${esc(c.title)} <span class="chev">›</span></b><span>${esc(c.tier)}-tier · ${esc(c.playstyle || "")} · ${esc(compTrustText(c))}${hasRealStats(c) ? " · avg " + esc(String(c.avgPlacement)) : ""}</span>${compRosterHtml(c)}</span></a>`).join("")}` : ""}
     ${champ19Favs.length ? `<h2>Set ${LIVE_SET_NUM} champions</h2><div class="grid">${champ19Favs.map(c => `<button type="button" class="unit ${COST[c.cost] || "c1"}" data-pop="champ:${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name)}<span class="nm">${esc(c.name)}</span></button>`).join("")}</div>` : ""}
     ${item19Favs.length ? `<h2>Set ${LIVE_SET_NUM} items</h2>${item19Favs.map(i => `<button type="button" class="row" data-pop="item:${esc(i.name)}">${thumbHtml((D19.itemIcons || {})[i.name], i.name)}<span class="body"><b>${esc(i.name)}</b><span>Set ${LIVE_SET_NUM}</span></span></button>`).join("")}` : ""}
     ${aug19Favs.length ? `<h2>Set ${LIVE_SET_NUM} augments</h2>${aug19Favs.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>Set ${LIVE_SET_NUM}</span></span></button>`).join("")}` : ""}`}
@@ -3202,7 +3209,7 @@ function globalSearchResultsHtml() {
   if (champs.length) html += `<h2>Champions</h2>${champs.map(c => `<button type="button" class="row" data-pop="champ:${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name, COST[c.cost] || "c1")}<span class="body"><b>${esc(c.name)}</b><span>${c.cost} cost · ${esc((c.traits || []).map(traitDisplayName).join(" · "))}</span></span><span class="chev">›</span></button>`).join("")}`;
   if (items.length) html += `<h2>Items</h2>${items.map(i => `<button type="button" class="row" data-pop="item:${esc(i.name)}">${thumbHtml(itemIcon19(i.name), i.name)}<span class="body"><b>${esc(i.name)}</b><span>${esc((i.bonus || [])[0] || "")}</span></span><span class="chev">›</span></button>`).join("")}`;
   if (augs.length) html += `<h2>Augments</h2>${augs.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>${esc(a.tier || "")} · ${esc(String(a.bonus || "").slice(0, 70))}</span></span><span class="chev">›</span></button>`).join("")}`;
-  if (comps.length) html += `<h2>Comps</h2>${comps.map(c => `<a class="row" href="#/comp/${encodeURIComponent(c.id)}">${faceHtml(champIcon19(c.carryName || (c.coreUnits || [])[0]), c.title)}<span class="body"><b>${esc(c.title)}</b><span>${esc(c.tier)}-tier · ${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) + " · top 4 " + esc(String(c.top4Rate)) + "%" : "stats forming"} · ${esc(compTrustText(c))}</span></span><span class="chev">›</span></a>`).join("")}`;
+  if (comps.length) html += `<h2>Comps</h2>${comps.map(c => `<a class="row comp-row" href="#/comp/${encodeURIComponent(c.id)}" aria-label="Open ${esc(c.title)}"><span class="body"><b>${esc(c.title)} <span class="chev">›</span></b><span>${esc(c.tier)}-tier · ${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) + " · top 4 " + esc(String(c.top4Rate)) + "%" : "stats forming"} · ${esc(compTrustText(c))}</span>${compRosterHtml(c)}</span></a>`).join("")}`;
   return html;
 }
 function renderSearch() {
@@ -3892,7 +3899,7 @@ function finderResultsHtml() {
       ${mAugs.length ? `<div class="comp-meta">Augments you have: ${esc(mAugs.join(", "))}</div>` : ""}
       ${mTraits.length ? `<div class="comp-meta">Listed traits you picked: ${esc(mTraits.map(traitDisplayName).join(", "))}</div>` : ""}
       ${need.length ? `<div class="comp-meta">Still need: ${esc(need.join(", "))}</div>` : `<div class="comp-meta">You have every core unit.</div>`}
-      <div class="roster">${(c.hex || []).slice(0, 9).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[(D19.championCosts && D19.championCosts[h.unit]) || h.cost] || "c1", h.items)).join("")}</div>
+      ${compRosterHtml(c)}
       <div class="btn-row" style="margin-bottom:0">
         <a class="btn teal-o" href="#/comp/${encodeURIComponent(c.id)}">Open comp</a>
         <a class="btn ghost" href="#/builder/comp/${encodeURIComponent(c.id)}">🧩 Builder</a>

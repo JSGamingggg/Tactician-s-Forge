@@ -1213,7 +1213,8 @@ fun ChampionTierListScreen(
                     onChampionClick = { unitName, cost ->
                         inspectedSynergyComp = null
                         inspectedChampion = unitName to cost
-                    }
+                    },
+                    onOpenComp = { inspectedSynergyComp = it }
                 )
             }
         }

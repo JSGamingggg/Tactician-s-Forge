@@ -788,7 +788,7 @@ fun ChampionDetailSheetContent(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Text(
-                        text = "No $activeSourceLabel compositions synced for ${profile.name} in ${profile.environment.label} yet.",
+                        text = "No compositions synced for ${profile.name} in ${profile.environment.label} yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier

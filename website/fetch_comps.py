@@ -102,8 +102,10 @@ FIGHTER_ITEMS = {"Sterak's Gage", "Titan's Resolve", "Bloodthirster",
                  "Hand of Justice", "Edge of Night", "Quicksilver"}
 BACKLINE_TOKENS = ("arcanist", "trickshot", "sniper", "gunslinger",
                    "invoker", "sorcerer", "mystic", "deadeye")
-MELEE_TOKENS = ("slayer", "swiftstriker", "swiftstrike", "renegade",
-                "assassin", "duelist", "challenger", "reaper")
+# Swiftstriker/Renegade are NOT melee signals (17 Dec 2026, JAXDD follow-up):
+# Ashe/Bard/Kayle/Yunara/Zeri (Swiftstriker) and Aurora (Renegade) are ranged
+# carries; Jax/Graves/Pyke etc. are caught by fighter-item builds instead.
+MELEE_TOKENS = ("slayer", "assassin", "duelist", "challenger", "reaper")
 
 
 def unit_role(cat, unit, build_items):
@@ -132,8 +134,11 @@ def unit_role(cat, unit, build_items):
 
 def place_hexes(cat, hexes):
     """Assign row/col to hex dicts (unit/items/cost/carry) in place:
-    tanks front row centre-out, melee second row, ranged back row
-    corners (carry corner first), support third/back row."""
+    tanks front row centre-out, melee front-row corners (overflow second
+    row), ranged back row corners (carry corner first), support
+    third/back row. Applies to EVERY comp source — guide boardIndex
+    positions are never trusted (17 Dec 2026 JAXDD: Leona row 2, Jax
+    row 1 from source data)."""
     groups = {"tank": [], "melee": [], "ranged": [], "support": []}
     for h in hexes:
         groups[unit_role(cat, h["unit"], h.get("items"))].append(h)
@@ -156,7 +161,7 @@ def place_hexes(cat, hexes):
     for h in groups["tank"]:
         put(h, [0, 1, 2], centre)
     for h in groups["melee"]:
-        put(h, [1, 0, 2], centre)
+        put(h, [0, 1, 2], corners)
     for h in groups["ranged"]:
         put(h, [3, 2], corners)
     for h in groups["support"]:
@@ -813,6 +818,7 @@ def guide_level_guide(cat, guide, final_units, early_units):
                     key=lambda u: (len(u["items"]), cat.champ_cost(u["unit"])))["unit"]
     for h in hexes:
         h["carry"] = h["unit"] == carry
+    place_hexes(cat, hexes)  # same sane placement as the comp board
     return build_level_guide(
         guide.get("style") or "Fast 8", carry, hexes,
         [{"unit": u["unit"], "items": u["items"]} for u in early_units],
@@ -848,20 +854,11 @@ def build_guide_comp(cat, guide):
                       "cost": cat.champ_cost(u["unit"]), "items": u["items"],
                       "stars": max(2, u["stars"]) if is_carry else u["stars"],
                       "carry": is_carry})
-    # units without a board cell get role-based placement (tanks front,
-    # carries back); source boardIndex cells keep their given position
-    missing = [h for h in hexes if h["row"] is None]
-    if missing:
-        place_hexes(cat, missing)
-        used = {(h["row"], h["col"]) for h in hexes if h not in missing}
-        for h in missing:
-            if (h["row"], h["col"]) in used:
-                for row in (0, 1, 2, 3):
-                    free = [c for c in range(7) if (row, c) not in used]
-                    if free:
-                        h["row"], h["col"] = row, free[0]
-                        break
-            used.add((h["row"], h["col"]))
+    # ALL units get role-based placement, guide comps included — source
+    # boardIndex positions are not trusted (JAXDD 17 Dec 2026: guide data
+    # put tank Leona row 2 and melee carry Jax row 1; previous fix exempted
+    # guide/merged comps and Jordon caught it on his phone).
+    place_hexes(cat, hexes)
     slug = str(guide.get("compSlug") or guide.get("title") or "").strip()
     return {
         "id": "guide_live_" + re.sub(r"[^a-z0-9]+", "_", slug.lower()).strip("_"),

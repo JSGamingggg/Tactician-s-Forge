@@ -208,7 +208,7 @@ fun PatchesScreen(
                 WebH1("Patches — ${if (isPbe) "PBE" else "LIVE"}")
                 WebSub(
                     "Live and upcoming patch status for $setLabel — " +
-                        "official notes shown in the app, updated automatically"
+                        "full notes shown in the app, updated automatically"
                 )
                 EnvironmentToggleBar(
                     selected = environment,
@@ -270,7 +270,7 @@ fun PatchesScreen(
                                 PatchMeta(
                                     "Next scheduled live balance patch for $setLabel. " +
                                         "Full notes appear here automatically once " +
-                                        "Riot publishes them."
+                                        "they are published."
                                 )
                                 PatchNotesLine(
                                     record = nextRecord,
@@ -427,8 +427,8 @@ fun PatchesScreen(
 
             item {
                 Text(
-                    text = "New patches and sets appear here automatically once Riot " +
-                        "publishes them — old sets and retired comps are removed " +
+                    text = "New patches and sets appear here automatically once they are " +
+                        "published — old sets and retired comps are removed " +
                         "automatically.",
                     color = WebMuted,
                     fontSize = 12.5.sp,

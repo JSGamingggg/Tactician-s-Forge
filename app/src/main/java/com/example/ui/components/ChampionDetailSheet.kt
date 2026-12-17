@@ -611,12 +611,7 @@ fun ChampionDetailSheetContent(
             }
         }
 
-        // Optimal Items Section (LIVE: MetaTFT + TFTAcademy • PBE: MetaTFT + Mobalytics)
-        val activeSourceLabel = if (profile.environment == TftEnvironment.LIVE) {
-            "MetaTFT + TFTAcademy"
-        } else {
-            "MetaTFT + Mobalytics"
-        }
+        // Optimal Items Section — no source/feed names in visible UI.
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -629,7 +624,7 @@ fun ChampionDetailSheetContent(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Recommended Items ($activeSourceLabel)",
+                    text = "Recommended Items",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold
@@ -643,7 +638,7 @@ fun ChampionDetailSheetContent(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Text(
-                        text = "No dedicated item build listed for ${profile.name} yet — waiting for ${profile.environment.label} sync from $activeSourceLabel.",
+                        text = "No dedicated item build listed for ${profile.name} yet — waiting for the next ${profile.environment.label} update.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier

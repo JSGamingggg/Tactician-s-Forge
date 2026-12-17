@@ -419,10 +419,10 @@ fun sortCompUnitsByCostAscending(comp: MetaComp): List<String> {
 }
 
 private val EXTERNAL_SOURCE_SENTENCE_REGEX = Regex(
-    """(?i)(?:\s*•\s*)?(?:sourced|synced|tracked(?:\s+live)?)\s+(?:live\s+)?(?:from|on|via)\s+(?:https?://)?(?:tftacademy\.com|tftactics\.gg)[^\n•.]*\.?"""
+    """(?i)(?:\s*•\s*)?(?:sourced|synced|tracked(?:\s+live)?)\s+(?:live\s+)?(?:from|on|via)\s+(?:https?://)?(?:tftacademy\.com|tftactics\.gg|metatft\.com|mobalytics\.gg|blitz\.gg|lolchess\.gg|tactics\.tools|op\.gg|tft\.ninja)[^\n•.]*\.?"""
 )
 private val EXTERNAL_SOURCE_BRAND_REGEX = Regex(
-    """(?i)\b(?:TFTAcademy|TFTactics|tftacademy\.com(?:/tierlist/comps(?:/set\d+)?)?|tftactics\.gg(?:/tierlist/team-comps/?)?|Data\s*Dragon)\b\s*"""
+    """(?i)\b(?:MetaTFT|TFTAcademy|TFT\s*Academy|Mobalytics|TFTactics|tftacademy\.com(?:/tierlist/comps(?:/set\d+)?)?|tftactics\.gg(?:/tierlist/team-comps/?)?|metatft\.com|mobalytics\.gg|blitz\.gg|lolchess(?:\.gg)?|tactics\.tools|op\.gg|tft\.ninja|CommunityDragon|Data\s*Dragon)\b\s*"""
 )
 
 fun sanitizeExternalSourceMentions(raw: String): String {
@@ -432,6 +432,8 @@ fun sanitizeExternalSourceMentions(raw: String): String {
         .replace(EXTERNAL_SOURCE_BRAND_REGEX, "")
         .replace(Regex("""\(\s*\)"""), "")
         .replace(Regex("""\s*•\s*•\s*"""), " • ")
+        .replace(Regex("""(?i)\b(?:from|via|on)\s+(?=[•.])"""), "")
+        .replace(Regex("""\s{2,}"""), " ")
         .trim()
         .trim('•', ' ', '-')
         .trim()

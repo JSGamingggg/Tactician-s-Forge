@@ -2355,12 +2355,12 @@ function patchNotesHtml(key, label, fallbackUrl) {
   const p = PATCH_NOTES && PATCH_NOTES.patches && PATCH_NOTES.patches[key];
   const url = fallbackUrl || riotPatchUrlFor(key);
   if (!p || p.status !== "published") {
-    return `<p class="muted small">Full notes for ${esc(label)} aren't published yet — read them on Riot's site when they land: <a href="${esc(url)}" target="_blank" rel="noopener">Riot — TFT patch ${esc(label)}</a>.</p>`;
+    return `<p class="muted small">Full notes for ${esc(label)} aren't published yet — <a href="${esc(url)}" target="_blank" rel="noopener">read them when they land</a>.</p>`;
   }
   /* Link out instead of reproducing the full official notes text:
      the notes are Riot's copyrighted writing, so this site shows the
      title/date and sends readers to the original. */
-  return `<p class="muted small">${esc(p.title || ("TFT patch " + label))}${p.published ? " · published " + esc(p.published) : ""} — <a href="${esc(url)}" target="_blank" rel="noopener">read the full notes on Riot's site</a>.</p>`;
+  return `<p class="muted small">${esc(p.title || ("TFT patch " + label))}${p.published ? " · published " + esc(p.published) : ""} — <a href="${esc(url)}" target="_blank" rel="noopener">read the full notes</a>.</p>`;
 }
 function renderPatches() {
   const isPbe = env === "pbe";
@@ -2381,7 +2381,7 @@ function renderPatches() {
       </div>
       <div class="card teal-border">
         <div class="tag-row"><span class="pill teal">NEXT · ${esc(NEXT_PATCH_KEY || "to be confirmed")}</span><span class="pill">Upcoming ${esc(NEXT_PATCH_LABEL)}</span></div>
-        <p class="meta" style="margin-top:8px">Next scheduled live balance patch for ${esc(LIVE_SET_LABEL)}. Full notes appear here automatically once Riot publishes them.</p>
+        <p class="meta" style="margin-top:8px">Next scheduled live balance patch for ${esc(LIVE_SET_LABEL)}. Full notes appear here automatically once they are published.</p>
         ${patchNotesHtml(NEXT_PATCH_KEY, NEXT_PATCH_KEY, riotPatchUrlFor(NEXT_PATCH_KEY))}
       </div>`;
   const pbeCards = !isPbe ? "" : `
@@ -2395,7 +2395,7 @@ function renderPatches() {
   <section>
     <p><a href="#/">← Home</a></p>
     <h1>Patches — ${isPbe ? "PBE" : "LIVE"}</h1>
-    <p class="sub">Live and upcoming patch status for ${esc(LIVE_SET_LABEL)} — official notes linked, updated automatically</p>
+    <p class="sub">Live and upcoming patch status for ${esc(LIVE_SET_LABEL)} — full notes linked, updated automatically</p>
     ${envToggleHtml()}
     <div class="meta-grid">${liveCards}${pbeCards}
       ${extraPublished.map(k => `<div class="card">
@@ -2411,7 +2411,7 @@ function renderPatches() {
     ${moversHtml()}
     <h2 class="teal">PBE vs LIVE — same comp, both environments</h2>
     ${pbeLiveDiffHtml()}
-    <p class="muted small">New patches and sets appear here automatically once Riot publishes them — old sets and retired comps are removed automatically.</p>
+    <p class="muted small">New patches and sets appear here automatically once they are published — old sets and retired comps are removed automatically.</p>
   </section>`;
   markPatchNotesSeen();
 }
@@ -2492,7 +2492,7 @@ function renderAbout() {
       ${feature("Team builder", "Build a board from the full roster, star units, equip items and watch traits and breakpoints update live. Save, share and use Team Planner codes.")}
       ${feature("Comp finder", "Enter the units, items, augments and traits you have and get ranked comps that fit, with the reasons shown.")}
       ${feature("Full reference", "Searchable champions, items, augments and traits with detail sheets, filters and trait tiers — plus guides, calculators and augment odds.")}
-      ${feature("Patch notes", "Current and upcoming patch cards linking to the official notes, updated as new patches and sets arrive.")}
+      ${feature("Patch notes", "Current and upcoming patch cards linking to the full notes, updated as new patches and sets arrive.")}
       ${feature("Favourites, on your device", "Star comps, champions, items and augments. Everything you save stays in your browser or on your device — there are no accounts.")}
     </div>
 

@@ -422,10 +422,10 @@ fun PatchTierDetailsDialog(
                     )
                 }
 
-                // Content above is native; Riot's page is attribution only.
+                // Content above is native; the link opens the full notes.
                 if (officialSourceUrl != null) {
                     Text(
-                        text = "Source: Riot official patch notes ↗",
+                        text = "Read the full patch notes ↗",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier

@@ -240,10 +240,10 @@ class MobalyticsPbeCompsScraper(
             .ifBlank { obj.optString("summary") }
             .trim()
             .take(280)
-            .ifBlank { "Curated Mobalytics PBE guide for $title." }
+            .ifBlank { "Curated PBE guide for $title." }
         val levelingGuide = obj.optString("leveling")
             .ifBlank { obj.optString("tempo") }
-            .ifBlank { "$playstyle • Follow Mobalytics PBE transition stages." }
+            .ifBlank { "$playstyle • Follow the PBE transition stages." }
         val stages = extractLevelStages(obj, distinctUnits, playstyle)
 
         val defaultAvg = when (tier) {
@@ -271,7 +271,7 @@ class MobalyticsPbeCompsScraper(
             top4Rate = obj.optDouble("top4Rate", defaultTop4).takeIf { it in 10.0..95.0 } ?: defaultTop4,
             winRate = obj.optDouble("winRate", if (tier == TierRank.S) 16.5 else 12.5).takeIf { it in 1.0..60.0 } ?: 13.0,
             pickRate = obj.optDouble("pickRate", 1.0).takeIf { it in 0.05..40.0 } ?: 1.0,
-            trendDelta = "Mobalytics PBE",
+            trendDelta = "PBE guide",
             isTrending = tier == TierRank.S,
             patchTag = pbePatchVersion,
             carryName = carryName,
@@ -342,7 +342,7 @@ class MobalyticsPbeCompsScraper(
                     top4Rate = if (tier == TierRank.S) 56.5 else 52.0,
                     winRate = if (tier == TierRank.S) 16.5 else 12.5,
                     pickRate = 1.0,
-                    trendDelta = "Mobalytics PBE",
+                    trendDelta = "PBE guide",
                     isTrending = tier == TierRank.S,
                     patchTag = pbePatchVersion,
                     carryName = units.first(),
@@ -350,8 +350,8 @@ class MobalyticsPbeCompsScraper(
                     coreUnits = units,
                     hexPlacements = placements,
                     augmentPriorities = emptyList(),
-                    levelingGuide = "Mobalytics PBE curated guide.",
-                    notes = "Curated PBE composition guide from Mobalytics.",
+                    levelingGuide = "Curated PBE guide.",
+                    notes = "Curated PBE composition guide.",
                     setName = setLabel,
                     sourceUrl = fullUrl
                 )

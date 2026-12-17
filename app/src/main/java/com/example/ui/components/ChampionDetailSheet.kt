@@ -611,7 +611,7 @@ fun ChampionDetailSheetContent(
             }
         }
 
-        // Optimal Items Section — no source/feed names in visible UI.
+        // Optimal Items Section — visible UI carries no source/feed names.
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

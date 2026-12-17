@@ -83,7 +83,85 @@ SPECIAL_ITEMS = {
 NON_CHAMPIONS = {"ukelele", "maracas", "demonvisioninfernalidol", "demonvision",
                   "tftflexlv9", "flexlv9"}
 FRONTLINE_TOKENS = ("vanguard", "bruiser", "bastion", "juggernaut", "sentinel",
-                    "tank", "brawler", "defender", "warden", "bodyguard", "frontman")
+                    "tank", "brawler", "defender", "warden", "bodyguard", "frontman",
+                    "beat master", "boy band", "rock")
+# Hex-board role classification (17 Dec 2026, Jordon: Karthus frontline /
+# itemised tanks backline). Trait names alone cannot place Set 19 boards:
+# only Juggernaut/Bodyguard/Frontman of the old token list exist in the
+# set, so Garen (Synthwave/Choreographer), Mordekaiser (Pentakill) and
+# Rell (R&B/Beat Master) read as "not frontline" and their items pushed
+# them to the back row, while itemless casters (Karthus, Mel) defaulted
+# to the front. The catalog's recommended items are the reliable role
+# signal: tank-item builds frontline, damage-item builds backline,
+# fighter-item builds second row.
+TANK_ITEMS = {"Warmog's Armor", "Gargoyle Stoneplate", "Spirit Visage",
+              "Bramble Vest", "Dragon's Claw", "Sunfire Cape",
+              "Steadfast Heart", "Protector's Vow", "Redemption",
+              "Ionic Spark", "Crownguard", "Evenshroud", "Adaptive Helm"}
+FIGHTER_ITEMS = {"Sterak's Gage", "Titan's Resolve", "Bloodthirster",
+                 "Hand of Justice", "Edge of Night", "Quicksilver"}
+BACKLINE_TOKENS = ("arcanist", "trickshot", "sniper", "gunslinger",
+                   "invoker", "sorcerer", "mystic", "deadeye")
+MELEE_TOKENS = ("slayer", "swiftstriker", "swiftstrike", "renegade",
+                "assassin", "duelist", "challenger", "reaper")
+
+
+def unit_role(cat, unit, build_items):
+    """'tank' | 'melee' | 'ranged' | 'support' for hex placement."""
+    traits = " ".join(cat.champ_traits(unit)).lower()
+    detail = cat.champ_details_by_norm.get(norm(unit), {})
+    rec = detail.get("items") or []
+    items = list(build_items or []) + [i for i in rec if i not in (build_items or [])]
+    tank_n = sum(1 for i in items if i in TANK_ITEMS)
+    fighter_n = sum(1 for i in items if i in FIGHTER_ITEMS)
+    front_trait = any(tok in traits for tok in FRONTLINE_TOKENS)
+    back_trait = any(tok in traits for tok in BACKLINE_TOKENS)
+    melee_trait = any(tok in traits for tok in MELEE_TOKENS)
+    if back_trait and tank_n < 2:
+        return "ranged"
+    if tank_n >= 2 or (front_trait and tank_n >= 1) or (front_trait and not items):
+        return "tank"
+    if melee_trait or fighter_n >= 2:
+        return "melee"
+    if items and tank_n == 0:
+        return "ranged"
+    if front_trait:
+        return "tank"
+    return "support"
+
+
+def place_hexes(cat, hexes):
+    """Assign row/col to hex dicts (unit/items/cost/carry) in place:
+    tanks front row centre-out, melee second row, ranged back row
+    corners (carry corner first), support third/back row."""
+    groups = {"tank": [], "melee": [], "ranged": [], "support": []}
+    for h in hexes:
+        groups[unit_role(cat, h["unit"], h.get("items"))].append(h)
+    for g in groups.values():
+        g.sort(key=lambda h: (not h.get("carry"), -len(h.get("items") or []),
+                              -(h.get("cost") or 3), h["unit"]))
+    used = set()
+
+    def put(h, rows, cols):
+        for row in rows:
+            for c in cols:
+                if (row, c) not in used:
+                    used.add((row, c))
+                    h["row"], h["col"] = row, c
+                    return
+        h["row"], h["col"] = rows[0], cols[0]
+
+    centre = [3, 2, 4, 1, 5, 0, 6]
+    corners = [0, 6, 1, 5, 2, 4, 3]
+    for h in groups["tank"]:
+        put(h, [0, 1, 2], centre)
+    for h in groups["melee"]:
+        put(h, [1, 0, 2], centre)
+    for h in groups["ranged"]:
+        put(h, [3, 2], corners)
+    for h in groups["support"]:
+        put(h, [2, 3, 1], centre)
+    return hexes
 
 
 def norm(s):
@@ -770,31 +848,20 @@ def build_guide_comp(cat, guide):
                       "cost": cat.champ_cost(u["unit"]), "items": u["items"],
                       "stars": max(2, u["stars"]) if is_carry else u["stars"],
                       "carry": is_carry})
-    # units without a board cell get the app's default front/back rows
-    used = {(h["row"], h["col"]) for h in hexes if h["row"] is not None}
-    for h in hexes:
-        if h["row"] is not None:
-            continue
-        traits = " ".join(cat.champ_traits(h["unit"])).lower()
-        front = any(tok in traits for tok in FRONTLINE_TOKENS)
-        back = (not front) and (h["items"] or len(hexes) >= 4)
-        row = 3 if back else 0
-        cols = [0, 6, 1, 5, 2, 4, 3] if back else [3, 2, 4, 1, 5, 0, 6]
-        placed = None
-        for c in cols:
-            if (row, c) not in used:
-                placed = (row, c)
-                break
-        if placed is None:
-            row = 2 if back else 1
-            for c in cols:
-                if (row, c) not in used:
-                    placed = (row, c)
-                    break
-        if placed is None:
-            placed = (row, 0)
-        used.add(placed)
-        h["row"], h["col"] = placed
+    # units without a board cell get role-based placement (tanks front,
+    # carries back); source boardIndex cells keep their given position
+    missing = [h for h in hexes if h["row"] is None]
+    if missing:
+        place_hexes(cat, missing)
+        used = {(h["row"], h["col"]) for h in hexes if h not in missing}
+        for h in missing:
+            if (h["row"], h["col"]) in used:
+                for row in (0, 1, 2, 3):
+                    free = [c for c in range(7) if (row, c) not in used]
+                    if free:
+                        h["row"], h["col"] = row, free[0]
+                        break
+            used.add((h["row"], h["col"]))
     slug = str(guide.get("compSlug") or guide.get("title") or "").strip()
     return {
         "id": "guide_live_" + re.sub(r"[^a-z0-9]+", "_", slug.lower()).strip("_"),
@@ -924,33 +991,14 @@ def cluster_comp(cat, cid, obj, stats, env):
         n = cat.champ(s)
         if n:
             stars3.add(n)
-    used = set()
     hexes = []
     for idx, u in enumerate(units[:9]):
         items = builds.get(u, [])
-        traits = " ".join(cat.champ_traits(u)).lower()
-        front = any(tok in traits for tok in FRONTLINE_TOKENS)
-        back = (not front) and (items or idx >= 4)
-        row = 3 if back else 0
-        cols = [0, 6, 1, 5, 2, 4, 3] if back else [3, 2, 4, 1, 5, 0, 6]
-        placed = None
-        for c in cols:
-            if (row, c) not in used:
-                placed = (row, c)
-                break
-        if placed is None:
-            row = 2 if back else 1
-            for c in cols:
-                if (row, c) not in used:
-                    placed = (row, c)
-                    break
-        if placed is None:
-            placed = (row, 0)
-        used.add(placed)
-        hexes.append({"unit": u, "row": placed[0], "col": placed[1],
+        hexes.append({"unit": u, "row": 0, "col": 0,
                       "cost": cat.champ_cost(u), "items": items,
                       "stars": 3 if u in stars3 else 2,
                       "carry": bool(items) or idx == 0})
+    place_hexes(cat, hexes)
     carry = next((h["unit"] for h in hexes if h["items"]), None)
     if not carry:
         carry = max(hexes, key=lambda h: h["cost"])["unit"]

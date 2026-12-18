@@ -85,46 +85,98 @@ NON_CHAMPIONS = {"ukelele", "maracas", "demonvisioninfernalidol", "demonvision",
 FRONTLINE_TOKENS = ("vanguard", "bruiser", "bastion", "juggernaut", "sentinel",
                     "tank", "brawler", "defender", "warden", "bodyguard", "frontman",
                     "beat master", "boy band", "rock")
-# Hex-board role classification (17 Dec 2026, Jordon: Karthus frontline /
-# itemised tanks backline). Trait names alone cannot place Set 19 boards:
-# only Juggernaut/Bodyguard/Frontman of the old token list exist in the
-# set, so Garen (Synthwave/Choreographer), Mordekaiser (Pentakill) and
-# Rell (R&B/Beat Master) read as "not frontline" and their items pushed
-# them to the back row, while itemless casters (Karthus, Mel) defaulted
-# to the front. The catalog's recommended items are the reliable role
-# signal: tank-item builds frontline, damage-item builds backline,
-# fighter-item builds second row.
+# Hex-board role classification + smart positioning (18 Dec 2026, Jordon:
+# "smart and built around traits and the units in the comps not just a
+# random thrown together hex board"). Trait names alone cannot place
+# Set 19 boards, so role comes from traits + the catalog's recommended
+# items + ability text (dash/teleport = diver), and placement is a
+# deterministic scored assignment over the whole board, not buckets:
+#   tank    front row, centre-weighted, spread vs AoE, covers carry side
+#   bruiser front row edge / second row, next to tanks
+#   melee   second row behind the frontline (walks in after tanks engage)
+#   diver   second-row flank (paths around the frontline to the backline)
+#   ranged  back row; main carry safest corner, others spaced vs AoE
+#   support back/second row next to the main carry it buffs/heals
+# Trait semantics encoded ONLY where the set's own trait text states a
+# positioning effect (data/set19_trait_details.json):
+#   Beach Pop   instruments empower ADJACENT allies -> Beach Pop units
+#               cluster adjacent so instruments cover the carry cluster
+#   Choreographer front-2-rows shield / back rows damage amp -> role rows
+#               already satisfy this; Choreographer tanks/melee stay in
+#               the front 2 rows, Choreographer carries in the back 2
+#   Emo (Amumu) bonus with NO adjacent allies -> isolation enforced
+#   Manager     spotlight hex -> main carry gets an ally beside them
+#   Melodic Heart allies in Gwen's Mist -> allies placed near Gwen
+# Vertical traits (5+ of one trait on the board) cluster near each other
+# within their role rows. Item holders and 3-stars get protected hexes;
+# the main carry gets the safest corner with a support/bodyguard beside.
 TANK_ITEMS = {"Warmog's Armor", "Gargoyle Stoneplate", "Spirit Visage",
               "Bramble Vest", "Dragon's Claw", "Sunfire Cape",
               "Steadfast Heart", "Protector's Vow", "Redemption",
               "Ionic Spark", "Crownguard", "Evenshroud", "Adaptive Helm"}
 FIGHTER_ITEMS = {"Sterak's Gage", "Titan's Resolve", "Bloodthirster",
                  "Hand of Justice", "Edge of Night", "Quicksilver"}
+SUPPORT_ITEMS = {"Redemption", "Protector's Vow", "Evenshroud",
+                 "Adaptive Helm", "Ionic Spark"}
+MANA_ITEMS = {"Blue Buff", "Spear of Shojin", "Archangel's Staff",
+              "Adaptive Helm"}  # mana, not damage: enchanter builds
 BACKLINE_TOKENS = ("arcanist", "trickshot", "sniper", "gunslinger",
-                   "invoker", "sorcerer", "mystic", "deadeye")
-# Swiftstriker/Renegade are NOT melee signals (17 Dec 2026, JAXDD follow-up):
-# Ashe/Bard/Kayle/Yunara/Zeri (Swiftstriker) and Aurora (Renegade) are ranged
-# carries; Jax/Graves/Pyke etc. are caught by fighter-item builds instead.
+                   "invoker", "sorcerer", "mystic", "deadeye", "hitmaker",
+                   "hyperpop", "swiftstriker")
+# Swiftstriker/Renegade are NOT melee signals on their own (17 Dec 2026):
+# Ashe/Bard/Kayle/Yunara/Zeri (Swiftstriker) are ranged carries, while
+# Renegade divers (Evelynn/Pyke/Qiyana/Graves) are caught by ability text.
 MELEE_TOKENS = ("slayer", "assassin", "duelist", "challenger", "reaper")
+DIVER_ABILITY = ("teleport behind", "dash to", "dashes to", "dash through",
+                 "dash and", "dashes toward", "leap and crash",
+                 "dash to new targets", "dash to a nearby")
+SUPPORT_TRAITS = ("hyperpop", "choreographer", "manager", "producer",
+                  "collab", "melodic heart", "hype man", "indie")
+
+
+def _unit_traits(cat, unit):
+    return [str(t) for t in cat.champ_traits(unit)]
 
 
 def unit_role(cat, unit, build_items):
-    """'tank' | 'melee' | 'ranged' | 'support' for hex placement."""
-    traits = " ".join(cat.champ_traits(unit)).lower()
+    """'tank'|'bruiser'|'melee'|'diver'|'ranged'|'support' for placement."""
+    traits = _unit_traits(cat, unit)
+    tl = " ".join(traits).lower()
     detail = cat.champ_details_by_norm.get(norm(unit), {})
     rec = detail.get("items") or []
     items = list(build_items or []) + [i for i in rec if i not in (build_items or [])]
     tank_n = sum(1 for i in items if i in TANK_ITEMS)
     fighter_n = sum(1 for i in items if i in FIGHTER_ITEMS)
-    front_trait = any(tok in traits for tok in FRONTLINE_TOKENS)
-    back_trait = any(tok in traits for tok in BACKLINE_TOKENS)
-    melee_trait = any(tok in traits for tok in MELEE_TOKENS)
-    if back_trait and tank_n < 2:
-        return "ranged"
+    front_trait = any(tok in tl for tok in FRONTLINE_TOKENS)
+    back_trait = any(tok in tl for tok in BACKLINE_TOKENS)
+    melee_trait = any(tok in tl for tok in MELEE_TOKENS)
+    ability = str(detail.get("abilityDescription") or "").lower()
+    diver_ability = any(p in ability for p in DIVER_ABILITY)
+    # Pure tanks first: tank-item builds, or frontline trait with no
+    # damage build. Annie/Swain (Arcanist + tank items) stay frontline.
     if tank_n >= 2 or (front_trait and tank_n >= 1) or (front_trait and not items):
         return "tank"
+    # Divers: melee trait or dash/teleport ability on a fighter build.
+    if (melee_trait or "renegade" in tl) and (diver_ability or fighter_n >= 1):
+        return "diver"
+    if diver_ability and fighter_n >= 2 and not back_trait:
+        return "diver"
+    # Bruisers: frontline trait / fighter build that still wants contact
+    # but is not the main wall (Mordekaiser, Garen-style fighter builds).
+    if front_trait or (fighter_n >= 2 and tank_n >= 1):
+        return "bruiser"
     if melee_trait or fighter_n >= 2:
         return "melee"
+    if back_trait:
+        # Support casters: buff/heal traits and no full damage build on
+        # this board (itemless or support-item holders sit by the carry).
+        support_trait = any(tok in tl for tok in SUPPORT_TRAITS)
+        damage_items = [i for i in build_items or []
+                        if i not in TANK_ITEMS and i not in SUPPORT_ITEMS
+                        and i not in MANA_ITEMS]
+        if support_trait and len(damage_items) < 2:
+            return "support"
+        return "ranged"
     if items and tank_n == 0:
         return "ranged"
     if front_trait:
@@ -132,42 +184,212 @@ def unit_role(cat, unit, build_items):
     return "support"
 
 
-def place_hexes(cat, hexes):
-    """Assign row/col to hex dicts (unit/items/cost/carry) in place:
-    tanks front row centre-out, melee front-row corners (overflow second
-    row), ranged back row corners (carry corner first), support
-    third/back row. Applies to EVERY comp source — guide boardIndex
-    positions are never trusted (17 Dec 2026 JAXDD: Leona row 2, Jax
-    row 1 from source data)."""
-    groups = {"tank": [], "melee": [], "ranged": [], "support": []}
-    for h in hexes:
-        groups[unit_role(cat, h["unit"], h.get("items"))].append(h)
-    for g in groups.values():
-        g.sort(key=lambda h: (not h.get("carry"), -len(h.get("items") or []),
-                              -(h.get("cost") or 3), h["unit"]))
-    used = set()
+def _hex_dist(a, b):
+    return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
 
-    def put(h, rows, cols):
-        for row in rows:
-            for c in cols:
-                if (row, c) not in used:
-                    used.add((row, c))
-                    h["row"], h["col"] = row, c
-                    return
-        h["row"], h["col"] = rows[0], cols[0]
 
-    centre = [3, 2, 4, 1, 5, 0, 6]
-    corners = [0, 6, 1, 5, 2, 4, 3]
-    for h in groups["tank"]:
-        put(h, [0, 1, 2], centre)
-    for h in groups["melee"]:
-        put(h, [0, 1, 2], corners)
-    for h in groups["ranged"]:
-        put(h, [3, 2], corners)
-    for h in groups["support"]:
-        put(h, [2, 3, 1], centre)
+def place_hexes(cat, hexes, carry_name=None):
+    """Assign row/col to hex dicts (unit/items/cost/carry) in place with
+    deterministic trait/unit-aware positioning (see block comment above).
+    Applies to EVERY comp source — guide boardIndex positions are never
+    trusted. Same input always yields the same board, so website and app
+    (which sync the same comp data) show identical boards."""
+    units = [h for h in hexes if h.get("unit")]
+    if not units:
+        return hexes
+    for h in units:
+        h["_role"] = unit_role(cat, h["unit"], h.get("items"))
+        h["_traits"] = _unit_traits(cat, h["unit"])
+        ability = str(cat.champ_details_by_norm.get(norm(h["unit"]), {})
+                      .get("abilityDescription") or "").lower()
+        h["_enchanter"] = any(p in ability for p in
+                              ("heal", "shield", "grants an ally",
+                               "buff", "allies gain"))
+        # Emblem items grant the trait on this board.
+        for i in h.get("items") or []:
+            if i.endswith(" Emblem"):
+                t = i[:-7]
+                if t not in h["_traits"]:
+                    h["_traits"].append(t)
+    trait_count = Counter(t for h in units for t in h["_traits"])
+    vertical = {t for t, n in trait_count.items() if n >= 5}
+    beach_pop = trait_count.get("Beach Pop", 0) >= 3
+    choreo = trait_count.get("Choreographer", 0) >= 2
+    manager = trait_count.get("Manager", 0) >= 1
+    # Main carry: flagged carry with most items/stars, else most-itemised
+    # backline unit. It anchors the safe corner + support placement.
+    def carry_rank(h):
+        return (bool(h.get("carry")), len(h.get("items") or []),
+                h.get("stars") or 2, h.get("cost") or 3)
+    backline = [h for h in units if h["_role"] in ("ranged", "support")]
+    named = next((h for h in units if carry_name
+                  and norm(h["unit"]) == norm(carry_name)), None)
+    main_carry = named or max(backline or units, key=carry_rank)
+    # Supports/enchanters cluster by the backline carry they protect,
+    # which may differ from a melee main carry (Jax/Yone boards).
+    backline_carry = main_carry if main_carry in backline else (
+        max(backline, key=carry_rank) if backline else main_carry)
+    # Carry corner: left (col 0) deterministically; supports fill beside.
+    carry_hex = (3, 0) if main_carry["_role"] in ("ranged", "support") else None
+
+    def priority(h):
+        # Placement order: main carry, itemised tanks, 3-stars, item
+        # holders, divers, then the rest by role weight.
+        role_w = {"tank": 5, "bruiser": 4, "diver": 3, "melee": 2,
+                  "support": 1, "ranged": 0}[h["_role"]]
+        return (h is main_carry, h["_role"] == "tank" and bool(h.get("items")),
+                (h.get("stars") or 2) >= 3, len(h.get("items") or []),
+                role_w, h.get("cost") or 3)
+    order = sorted(units, key=lambda h: (priority(h), h["unit"]), reverse=True)
+
+    placed = {}  # (row,col) -> hex dict
+
+    def score(h, row, col):
+        role = h["_role"]
+        s = 0.0
+        centre_dist = abs(col - 3)
+        # --- role row bands (row 0 front .. row 3 back) ---
+        bands = {"tank": {0: 100, 1: 55, 2: 5, 3: -80},
+                 "bruiser": {0: 85, 1: 80, 2: 20, 3: -60},
+                 "melee": {0: 45, 1: 90, 2: 40, 3: -40},
+                 "diver": {0: 35, 1: 95, 2: 55, 3: -30},
+                 "ranged": {0: -90, 1: -30, 2: 45, 3: 100},
+                 "support": {0: -70, 1: 10, 2: 85, 3: 80}}[role]
+        s += bands[row]
+        # --- column shape by role ---
+        if role == "tank":
+            s += (3 - centre_dist) * 6          # centre-weighted wall
+            if col in (0, 6):
+                s -= 14                          # corners waste the wall
+        elif role == "bruiser":
+            s += (3 - centre_dist) * 2
+            if col in (0, 6):
+                s += 6                           # edge of the wall
+        elif role in ("melee", "diver"):
+            if col in (0, 1, 5, 6):
+                s += 16                          # flank path around front
+            if col == 3:
+                s -= 10                          # centre walks into tanks
+        elif role == "ranged":
+            if col in (0, 6):
+                s += 18                          # corner safety
+            elif col in (1, 5):
+                s += 8
+            if col == 3 and row == 3:
+                s -= 8                           # centre back eats AoE
+        elif role == "support":
+            s += (3 - centre_dist) * 1
+        # --- main carry: safest hex on the board ---
+        if h is main_carry and carry_hex:
+            if (row, col) == carry_hex:
+                s += 500
+            elif row == 3 and col in (0, 6):
+                s += 200
+        if h is main_carry and role in ("melee", "diver", "bruiser"):
+            if row == 1 and col in (0, 1, 5, 6):
+                s += 70      # melee carry: second-row flank, walks in
+            elif row == 0 and col in (0, 1, 5, 6):
+                s += 35
+            if col == 3:
+                s -= 30      # never centre into the enemy wall
+        # Item holders / 3-stars: protected, not exposed front corners.
+        if (h.get("items") or (h.get("stars") or 2) >= 3) and role in ("ranged", "support"):
+            if row == 3 and col in (0, 1, 5, 6):
+                s += 25
+            if row <= 1:
+                s -= 40
+        # --- relationships with already-placed units ---
+        for (pr, pc), p in placed.items():
+            d = _hex_dist((row, col), (pr, pc))
+            same_traits = set(h["_traits"]) & set(p["_traits"])
+            # Beach Pop instruments empower adjacent allies: cluster.
+            if beach_pop and "Beach Pop" in same_traits and d == 1:
+                s += 34
+            # Vertical trait: stay near your trait-mates.
+            if same_traits & vertical:
+                if d == 1:
+                    s += 16
+                elif d == 2:
+                    s += 7
+            # Support stands by the carry it buffs; Manager spotlight
+            # wants an ally beside the carry too.
+            if role == "support" and p is backline_carry:
+                if d == 1:
+                    s += 46
+                elif d == 2:
+                    s += 18
+            if manager and p is main_carry and d == 1 and role != "tank":
+                s += 10
+            # Enchanters (heal/shield/buff in ability text) stand by
+            # the carry they keep alive, even on a damage build.
+            if h.get("_enchanter") and p is backline_carry and h is not backline_carry:
+                if d == 1:
+                    s += 34
+                elif d == 2:
+                    s += 14
+            # Divers split flanks instead of stacking one side.
+            if role == "diver" and p["_role"] == "diver" and d == 1:
+                s -= 18
+            # Melodic Heart: allies inside Gwen's Mist.
+            if "Melodic Heart" in p["_traits"] and d == 1:
+                s += 20
+            if "Melodic Heart" in h["_traits"] and d == 1:
+                s += 12
+            # Backline spacing vs AoE (unless trait wants adjacency).
+            if role in ("ranged", "support") and p["_role"] in ("ranged", "support") and d == 1:
+                if not (beach_pop and "Beach Pop" in same_traits):
+                    if not (role == "support" and p is backline_carry):
+                        s -= 22
+            # Frontline spread vs AoE, but keep a connected wall.
+            if role in ("tank", "bruiser") and p["_role"] in ("tank", "bruiser"):
+                if d == 1 and row == pr == 0:
+                    s += 4   # connected wall, no walk-through gap
+                if d == 2 and row == pr == 0:
+                    s += 2
+            # Melee/diver behind a tank, not in front of the wall.
+            if role in ("melee", "diver") and p["_role"] in ("tank", "bruiser"):
+                if row == pr + 1 and abs(col - pc) <= 1:
+                    s += 14
+        # Emo: Amumu bonus needs NO adjacent allies — enforced both
+        # when placing Amumu and when placing anyone next to him.
+        if "Emo" in h["_traits"]:
+            for (pr, pc) in placed:
+                if _hex_dist((row, col), (pr, pc)) == 1:
+                    s -= 300
+        for (pr, pc), p in placed.items():
+            if "Emo" in p["_traits"] and _hex_dist((row, col), (pr, pc)) == 1:
+                s -= 300
+        # Choreographer: front-2 shield / back-2 amp already matches
+        # role bands; nudge Choreographer units into their buffed half.
+        if choreo and "Choreographer" in h["_traits"]:
+            if role in ("tank", "bruiser", "melee", "diver") and row <= 1:
+                s += 12
+            if role in ("ranged", "support") and row >= 2:
+                s += 12
+        # Deterministic tie-break: prefer carry side for backline,
+        # centre for frontline, then row/col order.
+        s += (6 - col) * 0.01 if role in ("ranged", "support") else (3 - centre_dist) * 0.01
+        s -= row * 0.001
+        return s
+
+    for h in order:
+        best, best_s = None, None
+        for row in range(4):
+            for col in range(7):
+                if (row, col) in placed:
+                    continue
+                sc = score(h, row, col)
+                if best_s is None or sc > best_s:
+                    best, best_s = (row, col), sc
+        if best is None:  # >28 units: should not happen, keep valid
+            best = (0, 0)
+        h["row"], h["col"] = best
+        placed[best] = h
+    for h in units:
+        h.pop("_role", None)
+        h.pop("_traits", None)
+        h.pop("_enchanter", None)
     return hexes
-
 
 def norm(s):
     return re.sub(r"[^a-z0-9]", "", str(s or "").lower())
@@ -818,7 +1040,7 @@ def guide_level_guide(cat, guide, final_units, early_units):
                     key=lambda u: (len(u["items"]), cat.champ_cost(u["unit"])))["unit"]
     for h in hexes:
         h["carry"] = h["unit"] == carry
-    place_hexes(cat, hexes)  # same sane placement as the comp board
+    place_hexes(cat, hexes, carry)  # same smart placement as comp board
     return build_level_guide(
         guide.get("style") or "Fast 8", carry, hexes,
         [{"unit": u["unit"], "items": u["items"]} for u in early_units],
@@ -858,7 +1080,7 @@ def build_guide_comp(cat, guide):
     # boardIndex positions are not trusted (JAXDD 17 Dec 2026: guide data
     # put tank Leona row 2 and melee carry Jax row 1; previous fix exempted
     # guide/merged comps and Jordon caught it on his phone).
-    place_hexes(cat, hexes)
+    place_hexes(cat, hexes, carry)
     slug = str(guide.get("compSlug") or guide.get("title") or "").strip()
     return {
         "id": "guide_live_" + re.sub(r"[^a-z0-9]+", "_", slug.lower()).strip("_"),
@@ -995,10 +1217,9 @@ def cluster_comp(cat, cid, obj, stats, env):
                       "cost": cat.champ_cost(u), "items": items,
                       "stars": 3 if u in stars3 else 2,
                       "carry": bool(items) or idx == 0})
-    place_hexes(cat, hexes)
-    carry = next((h["unit"] for h in hexes if h["items"]), None)
-    if not carry:
-        carry = max(hexes, key=lambda h: h["cost"])["unit"]
+    carry = next((h["unit"] for h in hexes if h["items"]), None) or \
+        max(hexes, key=lambda h: h["cost"])["unit"]
+    place_hexes(cat, hexes, carry)
     st = stats.get(str(cid)) or {}
     overall = obj.get("overall") or {}
     avg = st.get("avg", overall.get("avg"))

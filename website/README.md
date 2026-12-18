@@ -48,6 +48,17 @@ mobile-app UI. Phones keep the bottom nav plus a back button (see below).
   component. Team-builder share links use the native share sheet where
   available (copy fallback) and the app now copies/imports the same
   full `https://js-tft.co.uk/#/builder/…` link.
+
+- **Smart hex boards (18 Dec 2026)** — comp boards are placed by a
+  deterministic trait/unit-aware algorithm in `fetch_comps.py`
+  (`place_hexes`): tanks front-centre, bruisers front edge/second row,
+  melee and divers second-row flanks, ranged carries back corner,
+  supports/enchanters beside the carry. Trait positioning effects from
+  the set's own trait text are honoured (Beach Pop adjacency cluster,
+  Choreographer front/back halves, Emo isolation, Manager spotlight
+  ally, Melodic Heart proximity, vertical-trait clustering). The app
+  syncs the same comp data, so boards are identical on website and APK.
+  Regression checks: `python3 test_smart_hex.py`.
 - **Comps** — full meta comp lists, LIVE and PBE, with tiers, hex boards,
   level guides, early/final boards, augments, carousel and tips (see Comps)
 - **Data-trust layer (16 Dec 2026)** — every comp/tier surface (comp cards

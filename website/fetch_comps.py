@@ -1350,7 +1350,7 @@ def match_score(guide, cluster):
     return score, matched
 
 
-def merge_live(guides, clusters):
+def merge_live(cat, guides, clusters):
     """LIVE = MetaTFT clusters + TFT Academy guides (app's HybridMetaCompsMerger)."""
     out = []
     used_cluster_ids = set()
@@ -1400,6 +1400,9 @@ def merge_live(guides, clusters):
                 src = by_unit.get(h["unit"])
                 if src and not h["items"] and src["items"]:
                     h["items"] = list(src["items"])
+            # Items changed after guide placement: re-place so the
+            # board is smart for the FINAL items/carry shown.
+            place_hexes(cat, merged["hex"], merged.get("carryName"))
             out.append(merged)
         else:
             out.append(g)
@@ -1763,7 +1766,7 @@ def main():
     clusters_pbe = select_clusters(clusters_pbe, 5)
     log("  %d PBE clusters built (min 5 games, app fallback + dedupe)" % len(clusters_pbe))
 
-    live = merge_live(guides, clusters_live)
+    live = merge_live(cat, guides, clusters_live)
     pbe = sorted(clusters_pbe,
                  key=lambda c: (TIER_ORDER[c["tier"]],
                                 c["avgPlacement"] if c["avgPlacement"] is not None else 99,

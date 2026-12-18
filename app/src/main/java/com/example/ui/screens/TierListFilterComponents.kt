@@ -97,7 +97,7 @@ internal fun SolidTierPill(tier: TierRank, modifier: Modifier = Modifier) {
             .padding(horizontal = 10.dp, vertical = 3.dp)
     ) {
         Text(
-            text = "${tier.label}-TIER",
+            text = tier.pillLabel,
             color = webTierOnColor(tier),
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,

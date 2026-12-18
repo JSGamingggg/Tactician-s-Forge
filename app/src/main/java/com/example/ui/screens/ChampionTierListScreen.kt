@@ -1386,7 +1386,7 @@ private fun ChampionUnitTile(
         Text(
             text = buildString {
                 append("${champ.cost} cost")
-                if (tier != null) append(" \u00b7 ${tier.label}-tier")
+                if (tier != null) append(" \u00b7 ${tier.tierLabel}")
                 val traits = champ.traits.map { normalizeFilterLabel(it) }
                     .filter { it.isNotBlank() }
                 if (traits.isNotEmpty()) append(" \u00b7 ${traits.joinToString(" \u00b7 ")}")

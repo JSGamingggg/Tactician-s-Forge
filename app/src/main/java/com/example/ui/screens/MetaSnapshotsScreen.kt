@@ -162,7 +162,8 @@ internal fun dataTrustNoteText(): String =
         "and no figures. The data does not carry a rank band, so no rank band " +
         "is shown \u2014 do not read these as Challenger-only or any single " +
         "rank. Tiers come from avg place (S \u2264 4.15 \u00b7 A \u2264 4.42 " +
-        "\u00b7 B \u2264 4.68 \u00b7 else C). Trend is avg-place change vs " +
+        "\u00b7 B \u2264 4.68 \u00b7 else C); UNRATED means a guide with " +
+        "no ranked games behind it yet (stats forming). Trend is avg-place change vs " +
         "the last data update. PBE numbers come from far fewer games and move " +
         "minute to minute; LIVE numbers change slowly."
 
@@ -470,10 +471,10 @@ fun MetaSnapshotsScreen(
                                     label = if (effectiveTier == "ALL") {
                                         "All tiers"
                                     } else {
-                                        "$effectiveTier-tier"
+                                        if (effectiveTier == "X") "unrated" else "$effectiveTier-tier"
                                     },
                                     options = listOf("ALL" to "All tiers") +
-                                        presentTiers.map { it.label to "${it.label}-tier" },
+                                        presentTiers.map { it.label to it.tierLabel },
                                     selectedKey = effectiveTier,
                                     onSelect = { selectedTier = it },
                                     modifier = Modifier.weight(1f)
@@ -718,7 +719,8 @@ fun MetaSnapshotsScreen(
                         item {
                             Text(
                                 text = "Tiers: S \u2264 4.15 avg \u00b7 A \u2264 4.42 \u00b7 " +
-                                    "B \u2264 4.68 \u00b7 else C. Tap a comp for the hex " +
+                                    "B \u2264 4.68 \u00b7 else C \u00b7 UNRATED = stats forming, " +
+                                    "no games yet. Tap a comp for the hex " +
                                     "board, level guide and items.",
                                 color = WebMuted,
                                 fontSize = 12.5.sp,

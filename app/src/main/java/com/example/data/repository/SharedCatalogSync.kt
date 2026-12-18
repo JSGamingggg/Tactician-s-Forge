@@ -529,7 +529,7 @@ object SharedCatalogSync {
         val id = obj.optString("id", "").trim()
         if (id.isBlank()) return null
         val title = obj.optString("title", "").trim().ifBlank { return null }
-        val tier = TierRank.fromRaw(obj.optString("tier", "C"))
+        val rawTier = TierRank.fromRaw(obj.optString("tier", "C"))
         val hexArr = obj.optJSONArray("hex") ?: return null
         if (hexArr.length() < 3) return null
         val placements = ArrayList<HexUnitPlacement>(hexArr.length())
@@ -604,6 +604,17 @@ object SharedCatalogSync {
             0L
         }
         val statsForming = obj.optBoolean("statsForming", false) || avgOrNull == null || games <= 0L
+        // X = unrated guide. On a comp WITH real stats it is stale/wrong
+        // data (avg 4.73 shown X-TIER, 18 Dec 2026): use the tier the
+        // avg place earns. Guide-only stats-forming comps stay unrated.
+        val tier = if (rawTier == TierRank.X && !statsForming && avgOrNull != null) {
+            when {
+                avgOrNull <= 4.15 -> TierRank.S
+                avgOrNull <= 4.42 -> TierRank.A
+                avgOrNull <= 4.68 -> TierRank.B
+                else -> TierRank.C
+            }
+        } else rawTier
         val trend = nullableDouble("trend")
         val trendText = when {
             trend == null -> "new"

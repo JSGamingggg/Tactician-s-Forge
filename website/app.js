@@ -326,7 +326,18 @@ const COST = { 1: "c1", 2: "c2", 3: "c3", 4: "c4", 5: "c5", 7: "c7" };
 /* Tier helpers — currently unused (Set 19 meta tiers are still forming);
    kept for when the app's Set 19 data update brings tier lists. */
 const TIER_ORDER = ["S", "A", "B", "C", "X"];
-function tierPill(t) { return `<span class="pill tier-${esc(t || "C")}">${esc(t || "?")}-TIER</span>`; }
+function tierPill(t) { return `<span class="pill tier-${esc(t || "C")}">${t === "X" ? "UNRATED" : esc(t || "?") + "-TIER"}</span>`; }
+function tierText(t) { return t === "X" ? "unrated" : (t || "?") + "-tier"; }
+/* X = unrated guide with no ranked stats yet. It must never sit on a comp
+   that HAS stats (stale data showed avg 4.73 / 1,719 games as X-TIER,
+   18 Dec 2026): derive the tier the avg place earns instead. */
+function normalizeCompTiers(data) {
+  for (const env of ["live", "pbe"]) for (const c of (data && data[env]) || []) {
+    if (c.tier === "X" && hasRealStats(c))
+      c.tier = c.avgPlacement <= 4.15 ? "S" : c.avgPlacement <= 4.42 ? "A" : c.avgPlacement <= 4.68 ? "B" : "C";
+  }
+  return data;
+}
 function costPill(c) { return `<span class="pill cost-${c}">${c} cost</span>`; }
 
 /* ---------- data load (live set only — old sets are dropped on release) ---------- */
@@ -336,7 +347,7 @@ async function loadData() {
     loaded = true;
   } catch (e) { loadError = String(e && e.message || e); }
   try {
-    COMPS = await fetch("data/set19_comps.json").then(r => { if (!r.ok) throw new Error("comps " + r.status); return r.json(); });
+    COMPS = normalizeCompTiers(await fetch("data/set19_comps.json").then(r => { if (!r.ok) throw new Error("comps " + r.status); return r.json(); }));
   } catch (e) { COMPS = { live: [], pbe: [] }; }
   /* Patch notes are fetched at build time (fetch_patch_notes.py) and
      served as a static file — the client never fetches Riot directly. */
@@ -1025,7 +1036,7 @@ function renderChamp19List(scope) {
       <button type="button" class="unit ${COST[c.cost] || "c1"}" data-pop="champ:${esc(c.name)}">
         ${faceHtml(champIcon19(c.name), c.name)}
         <span class="nm">${esc(c.name)}</span>
-        <span class="sub2">${c.cost} cost${tier ? " · " + tier + "-tier" : ""} · ${esc((c.traits || []).map(traitDisplayName).join(" · "))}</span>
+        <span class="sub2">${c.cost} cost${tier ? " · " + tierText(tier) : ""} · ${esc((c.traits || []).map(traitDisplayName).join(" · "))}</span>
       </button>`;
   };
   const gridHtml = group => `<div class="grid">${group.map(unitHtml).join("")}</div>`;
@@ -1466,7 +1477,7 @@ function compTrustText(c) {
   return compPatchLabel(c) + " · " + sample + (stamp ? " · data updated " + stamp : " · update time unknown");
 }
 function dataTrustNoteText() {
-  return "How to read these numbers: Avg Place, Win %, Top 4 % and Pick Rate are ranked-game stats for the patch shown; Games is the sample behind that comp (large sample = 10,000+ games, moderate = 1,000–9,999, small = 100–999, very small = under 100, where a tier can swing on a handful of games). Guide-only comps show \u201cstats forming\u201d and no figures. The data does not carry a rank band, so no rank band is shown — do not read these as Challenger-only or any single rank. Tiers come from avg place (S \u2264 4.15 · A \u2264 4.42 · B \u2264 4.68 · else C). Trend is avg-place change vs the last data update. PBE numbers come from far fewer games and move minute to minute; LIVE numbers change slowly.";
+  return "How to read these numbers: Avg Place, Win %, Top 4 % and Pick Rate are ranked-game stats for the patch shown; Games is the sample behind that comp (large sample = 10,000+ games, moderate = 1,000–9,999, small = 100–999, very small = under 100, where a tier can swing on a handful of games). Guide-only comps show \u201cstats forming\u201d and no figures. The data does not carry a rank band, so no rank band is shown — do not read these as Challenger-only or any single rank. Tiers come from avg place (S \u2264 4.15 \u00b7 A \u2264 4.42 \u00b7 B \u2264 4.68 \u00b7 else C); UNRATED means a guide with no ranked games behind it yet (stats forming). Trend is avg-place change vs the last data update. PBE numbers come from far fewer games and move minute to minute; LIVE numbers change slowly.";
 }
 function trendHtml(c) {
   if (!hasRealStats(c)) return `<span class="muted">trend — stats forming</span>`;
@@ -1524,7 +1535,7 @@ function pivotOptions(c) {
   if (!scored.length) return "";
   return `<h2>Pivot options — if this comp is taken</h2>
     <p class="muted small" style="margin-bottom:8px">Comps that share this carry or most of this board, so the switch costs the fewest units:</p>
-    ${scored.map(({ o, shared, sameCarry }) => `<a class="row comp-row" href="#/comp/${encodeURIComponent(o.id)}" aria-label="Open ${esc(o.title)}"><span class="body"><b>${esc(o.title)} <span class="chev">›</span></b><span>${esc(o.tier)}-tier · ${hasRealStats(o) ? "avg " + esc(String(o.avgPlacement)) + " · " + esc(fmtNum(o.games)) + " games (" + esc(sampleBand(o)) + ")" : "stats forming"} · ${sameCarry ? "same carry (" + esc(o.carryName) + ")" : shared + " shared units"}</span>${compRosterHtml(o)}</span></a>`).join("")}`;
+    ${scored.map(({ o, shared, sameCarry }) => `<a class="row comp-row" href="#/comp/${encodeURIComponent(o.id)}" aria-label="Open ${esc(o.title)}"><span class="body"><b>${esc(o.title)} <span class="chev">›</span></b><span>${esc(tierText(o.tier))} · ${hasRealStats(o) ? "avg " + esc(String(o.avgPlacement)) + " · " + esc(fmtNum(o.games)) + " games (" + esc(sampleBand(o)) + ")" : "stats forming"} · ${sameCarry ? "same carry (" + esc(o.carryName) + ")" : shared + " shared units"}</span>${compRosterHtml(o)}</span></a>`).join("")}`;
 }
 /* root: optional container (Browse right pane does not use comps, but the
    same pattern keeps the full-page and pane renders identical). */
@@ -1542,7 +1553,7 @@ function copyTextWithToast(text, okMsg) {
 function shareCardFromComp(c) {
   return {
     title: c.title,
-    sub: [c.tier ? c.tier + "-tier" : "", c.playstyle || "", compPatchLabel(c),
+    sub: [c.tier ? tierText(c.tier) : "", c.playstyle || "", compPatchLabel(c),
       hasRealStats(c) ? "avg " + c.avgPlacement + " · " + fmtNum(c.games) + " games (" + sampleBand(c) + ")" : "stats forming"]
       .filter(Boolean).join(" · "),
     units: (c.hex || []).map(h => h.unit + ((h.items || []).length ? " (" + h.items.join(", ") + ")" : "")),
@@ -1825,7 +1836,7 @@ function renderComps(root) {
     </div>
     <div class="toggle-row"><button type="button" class="fav-toggle ${compUI.favOnly ? "on" : ""}" id="compFavToggle" aria-pressed="${compUI.favOnly}">★ Favourites only</button>${skinsToggleHtml()}</div>
     <div id="compList"></div>
-    <p class="muted small" style="margin-top:10px">Tiers: S ≤ 4.15 avg · A ≤ 4.42 · B ≤ 4.68 · else C. Tap a comp for the hex board, level guide and items.</p>
+    <p class="muted small" style="margin-top:10px">Tiers: S ≤ 4.15 avg · A ≤ 4.42 · B ≤ 4.68 · else C · UNRATED = stats forming, no games yet. Tap a comp for the hex board, level guide and items.</p>
   </section>`;
   const searchBtn = view.querySelector("#compSearchBtn");
   if (searchBtn) searchBtn.addEventListener("click", () => {
@@ -2443,7 +2454,7 @@ function renderFavs() {
     <h1>My favourites</h1>
     <p class="sub">Favourites — comps, champions, items and augments — are saved on this device only. There are no user accounts, so they do not follow you to another device or browser.</p>
     ${empty ? `<div class="empty">Nothing saved yet.<br><span class="small">Tap ☆ on any champion, item, augment or comp to save it here.</span></div>` : `
-    ${compFavs.length ? `<h2>Comps</h2>${compFavs.map(c => `<a class="row comp-row" href="#/comp/${encodeURIComponent(c.id)}" aria-label="Open ${esc(c.title)}"><span class="body"><b>${esc(c.title)} <span class="chev">›</span></b><span>${esc(c.tier)}-tier · ${esc(c.playstyle || "")} · ${esc(compTrustText(c))}${hasRealStats(c) ? " · avg " + esc(String(c.avgPlacement)) : ""}</span>${compRosterHtml(c)}</span></a>`).join("")}` : ""}
+    ${compFavs.length ? `<h2>Comps</h2>${compFavs.map(c => `<a class="row comp-row" href="#/comp/${encodeURIComponent(c.id)}" aria-label="Open ${esc(c.title)}"><span class="body"><b>${esc(c.title)} <span class="chev">›</span></b><span>${esc(tierText(c.tier))} · ${esc(c.playstyle || "")} · ${esc(compTrustText(c))}${hasRealStats(c) ? " · avg " + esc(String(c.avgPlacement)) : ""}</span>${compRosterHtml(c)}</span></a>`).join("")}` : ""}
     ${champ19Favs.length ? `<h2>Set ${LIVE_SET_NUM} champions</h2><div class="grid">${champ19Favs.map(c => `<button type="button" class="unit ${COST[c.cost] || "c1"}" data-pop="champ:${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name)}<span class="nm">${esc(c.name)}</span></button>`).join("")}</div>` : ""}
     ${item19Favs.length ? `<h2>Set ${LIVE_SET_NUM} items</h2>${item19Favs.map(i => `<button type="button" class="row" data-pop="item:${esc(i.name)}">${thumbHtml((D19.itemIcons || {})[i.name], i.name)}<span class="body"><b>${esc(i.name)}</b><span>Set ${LIVE_SET_NUM}</span></span></button>`).join("")}` : ""}
     ${aug19Favs.length ? `<h2>Set ${LIVE_SET_NUM} augments</h2>${aug19Favs.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>Set ${LIVE_SET_NUM}</span></span></button>`).join("")}` : ""}`}
@@ -3211,7 +3222,7 @@ function globalSearchResultsHtml() {
   if (champs.length) html += `<h2>Champions</h2>${champs.map(c => `<button type="button" class="row" data-pop="champ:${esc(c.name)}">${faceHtml(champIcon19(c.name), c.name, COST[c.cost] || "c1")}<span class="body"><b>${esc(c.name)}</b><span>${c.cost} cost · ${esc((c.traits || []).map(traitDisplayName).join(" · "))}</span></span><span class="chev">›</span></button>`).join("")}`;
   if (items.length) html += `<h2>Items</h2>${items.map(i => `<button type="button" class="row" data-pop="item:${esc(i.name)}">${thumbHtml(itemIcon19(i.name), i.name)}<span class="body"><b>${esc(i.name)}</b><span>${esc((i.bonus || [])[0] || "")}</span></span><span class="chev">›</span></button>`).join("")}`;
   if (augs.length) html += `<h2>Augments</h2>${augs.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>${esc(a.tier || "")} · ${esc(String(a.bonus || "").slice(0, 70))}</span></span><span class="chev">›</span></button>`).join("")}`;
-  if (comps.length) html += `<h2>Comps</h2>${comps.map(c => `<a class="row comp-row" href="#/comp/${encodeURIComponent(c.id)}" aria-label="Open ${esc(c.title)}"><span class="body"><b>${esc(c.title)} <span class="chev">›</span></b><span>${esc(c.tier)}-tier · ${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) + " · top 4 " + esc(String(c.top4Rate)) + "%" : "stats forming"} · ${esc(compTrustText(c))}</span>${compRosterHtml(c)}</span></a>`).join("")}`;
+  if (comps.length) html += `<h2>Comps</h2>${comps.map(c => `<a class="row comp-row" href="#/comp/${encodeURIComponent(c.id)}" aria-label="Open ${esc(c.title)}"><span class="body"><b>${esc(c.title)} <span class="chev">›</span></b><span>${esc(tierText(c.tier))} · ${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) + " · top 4 " + esc(String(c.top4Rate)) + "%" : "stats forming"} · ${esc(compTrustText(c))}</span>${compRosterHtml(c)}</span></a>`).join("")}`;
   return html;
 }
 function renderSearch() {
@@ -4323,7 +4334,7 @@ function favouritePatchDiffHtml() {
       }
     });
   });
-  const compRows = favComps.map(c => `<li><a href="#/comp/${encodeURIComponent(c.id)}"><b>${esc(c.title)}</b></a> — ${esc(c.tier)}-tier · ${esc(c.playstyle || "")} · ${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) + " · " + esc(trendText(c)) : "stats forming"} · ${esc(compTrustText(c))}</li>`).join("");
+  const compRows = favComps.map(c => `<li><a href="#/comp/${encodeURIComponent(c.id)}"><b>${esc(c.title)}</b></a> — ${esc(tierText(c.tier))} · ${esc(c.playstyle || "")} · ${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) + " · " + esc(trendText(c)) : "stats forming"} · ${esc(compTrustText(c))}</li>`).join("");
   return `<div class="card"><h3>What changed for my favourites</h3>
   <p class="meta">Matched against the patch changes listed here${latest ? " (latest listed: " + esc((diffs[latest] || {}).label || latest) + ")" : ""}. Only changes naming something you favourited, or a unit, item, augment or trait on a favourited comp.</p>
   ${matches.length ? `<table class="dtable"><thead><tr><th>Patch</th><th>What</th><th>Before</th><th>After</th></tr></thead><tbody>
@@ -4788,7 +4799,7 @@ window.__tfRefreshComps = async function () {
     toast("Checking for comp updates…");
     const bust = "?t=" + Date.now();
     const fresh = await fetch("data/set19_comps.json" + bust, { cache: "no-store" }).then(r => { if (!r.ok) throw new Error("comps " + r.status); return r.json(); });
-    COMPS = fresh;
+    COMPS = normalizeCompTiers(fresh);
     try { REFRESH_STATUS = await fetch("data/refresh_status.json" + bust, { cache: "no-store" }).then(r => r.ok ? r.json() : null); } catch (e) {}
     syncActiveSetMeta(); paintStaleBanner(); route();
     toast("Comps updated — " + ((COMPS.live || []).length) + " live comps.");
@@ -4890,7 +4901,7 @@ async function applyCatalogVersion(v) {
     }
     const next = JSON.parse(text);
     if (!Number.isInteger(next.set) || next.set < 19 || !Array.isArray(next.live) || !Array.isArray(next.pbe)) return false;
-    COMPS = next;
+    COMPS = normalizeCompTiers(next);
     liveSyncVersion = v.version;
     if (v.patchNotesSha256) {
       try {

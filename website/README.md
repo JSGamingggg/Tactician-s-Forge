@@ -112,7 +112,11 @@ Android app uses, merged the same way the app does
   + real-time stat clusters (min 15 games). Guides that match a cluster
   get its stats and a reconciled tier ("Community Data"); unmatched
   clusters are added as "Live Data". Tier from average placement:
-  S ≤ 4.15, A ≤ 4.42, B ≤ 4.68, else C.
+  S ≤ 4.15, A ≤ 4.42, B ≤ 4.68, else C. A guide tier of X means
+  UNRATED (no ranked games behind the guide yet): it is shown as
+  UNRATED on guide-only "stats forming" comps and never averaged into
+  a merged comp — a comp with real stats takes the tier its avg earns
+  (fix 18 Dec 2026: avg 4.73 / 1,719 games was showing X-TIER).
 - **PBE** — PBE stat clusters (min 5 games). The PBE feed
   returns the same boards as LIVE but with PBE-game stats, so PBE comps
   share LIVE's boards with different numbers — that is what the feed

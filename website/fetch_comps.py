@@ -1152,8 +1152,17 @@ def merge_live(guides, clusters):
             merged["statsForming"] = False
             if best.get("games"):
                 merged["games"] = best["games"]
-            so = (TIER_ORDER[g["tier"]] + TIER_ORDER[best["tier"]]) / 2.0
-            merged["tier"] = sorted(TIER_ORDER, key=lambda t: TIER_ORDER[t])[round(so)]
+            if g["tier"] == "X":
+                # X is an UNRATED guide, not a tier below C. Averaging it
+                # with the cluster tier invented an "X-TIER" pill on comps
+                # with real stats (He's Electric Kennen: avg 4.73, 1,719
+                # games, shown X-TIER on 18 Dec 2026). A comp with games
+                # takes the tier its avg place earns; X only survives on
+                # guide-only comps with no stats yet (shown as UNRATED).
+                merged["tier"] = best["tier"]
+            else:
+                so = (TIER_ORDER[g["tier"]] + TIER_ORDER[best["tier"]]) / 2.0
+                merged["tier"] = sorted(TIER_ORDER, key=lambda t: TIER_ORDER[t])[round(so)]
             if not merged["traits"]:
                 merged["traits"] = best["traits"]
             if not merged["levelGuide"]:
@@ -1620,6 +1629,8 @@ def main():
     bad_icons = []
     for comp in live + pbe:
         assert comp["title"] and comp["tier"] in TIER_ORDER, comp
+        assert not (comp["tier"] == "X" and comp.get("avgPlacement") is not None), \
+            "unrated (X) tier on a comp with real stats: %s" % comp["id"]
         assert len(comp["hex"]) >= 3, comp["id"]
         assert TEAM_PLANNER_CODE_RE.match(comp.get("teamPlannerCode") or ""), \
             "bad team planner code for %s: %r" % (comp["id"], comp.get("teamPlannerCode"))

@@ -123,7 +123,7 @@ fun NativeEarlyBoardsScreen(
         if (shown.isEmpty()) WebNotice("No comps match that stage and those filters.")
         shown.forEach { comp ->
             WebCard(onClick = { onOpenComp(comp.id) }) {
-                WebCardTitle("${comp.title} · ${comp.tier.name}-tier")
+                WebCardTitle("${comp.title} · ${comp.tier.tierLabel}")
                 WebCardMeta("${playstyleCategory(comp)} · ${comp.playstyle}" +
                     if (comp.hasRealStats) " · avg ${comp.avgPlacement} · top 4 ${comp.top4Rate}%" else " · stats forming")
                 WebCardMeta(compTrustText(comp))
@@ -643,7 +643,7 @@ fun NativePersonalToolsScreen(
                 Spacer(Modifier.height(8.dp))
                 WebBody("Your favourite comps right now:")
                 favComps.forEach { comp ->
-                    WebMutedText("• ${comp.title} — ${comp.tier.name}-tier · ${comp.playstyle} · " +
+                    WebMutedText(• ${comp.title} — ${comp.tier.tierLabel} · ${comp.playstyle} · " +
                         (if (comp.hasRealStats) "avg ${comp.avgPlacement} · " else "stats forming · ") +
                         compTrustText(comp))
                 }

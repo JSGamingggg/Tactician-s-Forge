@@ -28,6 +28,10 @@ enum class TierRank(val label: String, val sortOrder: Int) {
     C("C", 3),
     X("X", 4);
 
+    /** X is unrated (guide only, stats forming), never a tier below C. */
+    val pillLabel: String get() = if (this == X) "UNRATED" else "$label-TIER"
+    val tierLabel: String get() = if (this == X) "unrated" else "$label-tier"
+
     companion object {
         fun fromRaw(raw: String?): TierRank {
             val cleaned = raw?.trim()?.uppercase().orEmpty()

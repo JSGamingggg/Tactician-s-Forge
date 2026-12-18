@@ -161,6 +161,10 @@ def main(argv):
                             % (k, c.get(k), c.get("id")))
             elif c.get("avgPlacement") is None:
                 errors.append("comp %s has games but no avgPlacement" % c.get("id"))
+            if c.get("tier") == "X" and c.get("avgPlacement") is not None:
+                errors.append(
+                    "comp %s is unrated (X) but has real stats avg %r"
+                    % (c.get("id"), c.get("avgPlacement")))
 
     # --- unlock count: data is truth, docs/UI must not claim otherwise --
     guides = data.get("set19_guides.json") or {}

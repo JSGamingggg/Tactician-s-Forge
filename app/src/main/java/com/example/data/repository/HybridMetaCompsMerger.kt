@@ -313,6 +313,11 @@ object HybridMetaCompsMerger {
     }
 
     private fun reconcileTier(guideTier: TierRank, dataTier: TierRank): TierRank {
+        // X is an unrated guide, not a tier below C: averaging it with
+        // real stats invented an X-TIER pill on a comp with games
+        // (avg 4.73, 1,719 games, 18 Dec 2026). Stats win.
+        if (guideTier == TierRank.X) return dataTier
+        if (dataTier == TierRank.X) return guideTier
         val avgOrder = ((guideTier.sortOrder + dataTier.sortOrder) / 2.0).roundToInt()
         return TierRank.entries.minByOrNull { kotlin.math.abs(it.sortOrder - avgOrder) } ?: guideTier
     }

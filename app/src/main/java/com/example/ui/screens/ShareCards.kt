@@ -43,7 +43,7 @@ internal fun compShareCard(comp: MetaComp): ShareCard {
     else "stats forming"
     return ShareCard(
         title = comp.title,
-        sub = listOf("${comp.tier.name}-tier", comp.playstyle,
+        sub = listOf(comp.tier.tierLabel, comp.playstyle,
             "${comp.environment.label} · ${comp.patchTag.ifBlank { "patch unknown" }}", stats)
             .filter { it.isNotBlank() }.joinToString(" · "),
         units = comp.hexPlacements.map { hex ->
@@ -194,7 +194,7 @@ internal fun GamePlanSection(comp: MetaComp, allComps: List<MetaComp>,
                     WebCardTitle(other.title)
                     Text("›", color = WebGold, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 }
-                WebCardMeta("${other.tier.name}-tier · " +
+                WebCardMeta("${other.tier.tierLabel} · " +
                     (if (other.hasRealStats)
                         "avg ${String.format(Locale.US, "%.2f", other.avgPlacement)} · ${other.games} games (${sampleBand(other)})"
                     else "stats forming") +

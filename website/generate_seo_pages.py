@@ -180,12 +180,13 @@ def main(argv):
         seen.add(slug)
         url = f"{BASE}/comps/{slug}.html"; urls.append(f"/comps/{slug}.html")
         title = clean(c.get("title")); tier = c.get("tier") or "?"
+        tier_label = "unrated (stats forming)" if tier == "X" else tier + "-tier"
         has_stats = bool(c.get("games")) and c.get("avgPlacement") is not None and not c.get("statsForming")
         stats = (f"Avg place {c['avgPlacement']} · Top 4 {c.get('top4Rate')}% · Win {c.get('winRate')}% · "
                  f"Pick rate {c.get('pickRate')}% · {int(c['games']):,} games ({sample_band(c.get('games'), True)})"
                  if has_stats else "Stats forming — no ranked figures yet for this comp (no sample yet).")
         trust = f"LIVE · {live_patch} · {sample_band(c.get('games'), has_stats)} · data updated {updated_label}"
-        desc = f"{title} TFT comp ({set_label}): {tier}-tier, {clean(c.get('playstyle'))}. {stats}. Board, items, early game and augments."
+        desc = f"{title} TFT comp ({set_label}): {tier_label}, {clean(c.get('playstyle'))}. {stats}. Board, items, early game and augments."
         board = "".join(
             f'<li>{unit_link(h.get("unit"))} — {esc(h.get("cost"))} cost'
             + (" · carry" if h.get("carry") else "") + (" · 3★" if (h.get("stars") or 0) >= 3 else "")
@@ -196,7 +197,7 @@ def main(argv):
         augs = "".join(f'<span class="pill">{esc(a)}</span>' for a in c.get("augments") or [])
         traits = "".join(f'<span class="pill">{esc(t)}</span>' for t in c.get("traits") or [])
         body = f"""<h1>{esc(title)} — TFT comp</h1>
-<p><span class="pill">{esc(tier)}-tier</span><span class="pill">{esc(clean(c.get('playstyle')))}</span>{f'<span class="pill">Difficulty: {esc(c["difficulty"].title())}</span>' if c.get('difficulty') else ''}<span class="pill">{esc(set_label)} · LIVE · {esc(live_patch)}</span></p>
+<p><span class="pill">{esc(tier_label)}</span><span class="pill">{esc(clean(c.get('playstyle')))}</span>{f'<span class="pill">Difficulty: {esc(c["difficulty"].title())}</span>' if c.get('difficulty') else ''}<span class="pill">{esc(set_label)} · LIVE · {esc(live_patch)}</span></p>
 <div class="card"><h2>Ranked stats</h2><p>{esc(stats)}</p><p class="muted">{esc(trust)}. {esc(trust_note)}</p>
 <p><a class="btn" href="/#/comp/{esc(quote(str(c.get('id'))))}">Open this comp in the app</a> <a class="btn" href="/comps/">All meta comps</a></p></div>
 <h2>Traits</h2><p>{traits or '—'}</p>
@@ -205,13 +206,13 @@ def main(argv):
 {f'<h2>Augments that fit</h2><p>{augs}</p>' if augs else ''}
 {f'<h2>Stage tips</h2><ul>{tips}</ul>' if tips else ''}
 <p class="muted">Board, items and stats update automatically with the live meta. Open the comp above for the hex board, levelling guide and Team Planner code.</p>"""
-        write(f"comps/{slug}.html", page(f"{title} TFT Comp — {tier}-Tier {set_label} | Tactician's Forge",
+        write(f"comps/{slug}.html", page(f"{title} TFT Comp — {tier_label} {set_label} | Tactician's Forge",
               desc, url, body, ld(f"{title} TFT comp", desc, url),
               (BASE + champ_icon(c.get("carryName"))) if c.get("carryName") and champ_icon(c.get("carryName")) else None))
-        comp_links.append((tier, title, slug, stats, c.get("playstyle") or ""))
+        comp_links.append((tier_label, title, slug, stats, c.get("playstyle") or ""))
     body = ("<h1>TFT meta comps — " + esc(set_label) + "</h1><p>Every live comp with its tier, board, items and ranked stats. No ads, no account.</p>"
             + f"<p class=\"muted\">LIVE · {esc(live_patch)} · data updated {esc(updated_label)}. {esc(trust_note)}</p>") + "".join(
-        f'<div class="card"><h2><a href="/comps/{s}.html">{esc(t)}</a> <span class="pill">{esc(tier)}-tier</span><span class="pill">{esc(clean(ps))}</span></h2><p class="muted">{esc(st)}</p></div>'
+        f'<div class="card"><h2><a href="/comps/{s}.html">{esc(t)}</a> <span class="pill">{esc(tier)}</span><span class="pill">{esc(clean(ps))}</span></h2><p class="muted">{esc(st)}</p></div>'
         for tier, t, s, st, ps in comp_links)
     write("comps/index.html", page(f"TFT Meta Comps — {set_label} Tier List | Tactician's Forge",
           f"All {len(comp_links)} live TFT comps for {set_label} with tiers, boards, items and ranked stats.",
@@ -234,7 +235,7 @@ def main(argv):
             if c.get("id") in seen_c: continue
             seen_c.add(c.get("id"))
             _hs = bool(c.get("games")) and c.get("avgPlacement") is not None and not c.get("statsForming")
-            comp_rows.append(f'<li><a href="/comps/{slugify(c.get("slug") or c.get("title"))}.html">{esc(clean(c.get("title")))}</a> — {esc(c.get("tier"))}-tier'
+            comp_rows.append(f'<li><a href="/comps/{slugify(c.get("slug") or c.get("title"))}.html">{esc(clean(c.get("title")))}</a> — {esc("unrated (stats forming)" if c.get("tier") == "X" else str(c.get("tier")) + "-tier")}'
                              + (f' · avg {esc(c.get("avgPlacement"))} · {int(c["games"]):,} games ({sample_band(c.get("games"), True)})' if _hs else ' · stats forming')
                              + f' · LIVE · {esc(live_patch)} · data updated {esc(updated_label)}</li>')
         unlock = unlocks.get(name) or unlocks.get(d.get("name"))

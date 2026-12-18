@@ -784,7 +784,7 @@ fun NativeFinderScreen(
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(comp.title, color = WebText, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f).clickable { onOpenComp(comp.id) })
-                    WebPill("${comp.tier.name}-TIER", WebGold, WebGold)
+                    WebPill(comp.tier.pillLabel, WebGold, WebGold)
                 }
                 WebCardMeta("${comp.playstyle} · " + if (comp.hasRealStats)
                     "avg ${comp.avgPlacement} · top 4 ${comp.top4Rate}% · win ${comp.winRate}% · pick ${comp.pickRate}%"

@@ -138,7 +138,7 @@ fun TierBadge(tier: TierRank, modifier: Modifier = Modifier) {
             .border(1.2.dp, badgeColor.copy(alpha = 0.88f), RoundedCornerShape(9.dp))
     ) {
         Text(
-            text = "${tier.label}-TIER",
+            text = tier.pillLabel,
             style = MaterialTheme.typography.labelSmall,
             color = badgeColor,
             fontWeight = FontWeight.ExtraBold,

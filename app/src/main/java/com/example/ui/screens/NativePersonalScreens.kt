@@ -643,7 +643,7 @@ fun NativePersonalToolsScreen(
                 Spacer(Modifier.height(8.dp))
                 WebBody("Your favourite comps right now:")
                 favComps.forEach { comp ->
-                    WebMutedText(• ${comp.title} — ${comp.tier.tierLabel} · ${comp.playstyle} · " +
+                    WebMutedText("• ${comp.title} — ${comp.tier.tierLabel} · ${comp.playstyle} · " +
                         (if (comp.hasRealStats) "avg ${comp.avgPlacement} · " else "stats forming · ") +
                         compTrustText(comp))
                 }

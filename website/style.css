@@ -1163,3 +1163,18 @@ body.overlay-page main{max-width:none; margin:0; padding:0}
   .home{height:auto; min-height:0}
 }
 .site-footer{clear:both; position:relative}
+
+/* Fix 20 Dec 2026 17:27 (Jordon screenshot): floating Search/Discord/
+   Favourites pills clipped at the left edge, stacked vertically.
+   Root cause: the declutter upgrade removed .actionbar from index.html
+   AND deleted its CSS, but phones with the old shell cached by the
+   service worker still serve the old index.html (with .actionbar)
+   alongside the new style.css — unstyled, the pills fell back to plain
+   48px .icon-btn circles in normal flow. Keep this compat styling so
+   any cached old shell renders the pills centred above the bottom nav
+   until its cache rolls over; harmless on the new shell (no .actionbar
+   element there). */
+.actionbar{position:fixed; left:0; right:0; bottom:calc(var(--nav-h) + 6px); z-index:39; display:flex; justify-content:center; gap:10px; pointer-events:none; padding:0 12px}
+.actionbar .icon-btn{pointer-events:auto; width:auto; min-width:48px; height:48px; border-radius:24px; padding:0 16px; gap:7px; font-size:16px; box-shadow:0 4px 16px rgba(0,0,0,.45); flex:none}
+.actionbar .icon-btn span{font-size:13px; font-weight:700; white-space:nowrap}
+@media (min-width:900px){.actionbar{bottom:16px}}

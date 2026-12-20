@@ -1151,3 +1151,15 @@ body.overlay-page main{max-width:none; margin:0; padding:0}
   .home-half-text b{font-size:24px;line-height:1.15}
   .home-half-text i{font-size:13px;line-height:1.3}
 }
+
+/* Fix 20 Dec 2026 17:20 (Jordon screenshot): legal footer overlapped the
+   Builder/Browse/Unlocks/Patch cards. Root cause: portrait .home had a
+   FIXED height calc(100dvh - 218px); once search + big actions + 2x2
+   tools + top comp were added, content overflowed the section box and
+   the static .site-footer (in flow after <main>) painted over the
+   spilled cards. Home now grows with its content and the page scrolls;
+   footer always sits after the last card. */
+@media (max-width:899px) and (orientation:portrait){
+  .home{height:auto; min-height:0}
+}
+.site-footer{clear:both; position:relative}

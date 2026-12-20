@@ -143,6 +143,7 @@ import com.example.ui.screens.NativeEarlyBoardsScreen
 import com.example.ui.screens.NativePersonalToolsScreen
 import com.example.ui.screens.NativeTierBuilderScreen
 import com.example.ui.screens.PatchesScreen
+import com.example.ui.screens.RiotLegalFooter
 import com.example.ui.theme.BrushedGold
 import com.example.ui.theme.Cost1Color
 import com.example.ui.theme.Cost2Color
@@ -1200,11 +1201,16 @@ private fun HomeScreen(
     BoxWithConstraints(modifier = modifier.background(ObsidianVoid)) {
         val wide = maxWidth >= 900.dp
         val short = maxHeight < 560.dp
-        val scrollHome = maxHeight < 860.dp
+        // Always scrollable (20 Dec 2026 footer-overlap parity fix):
+        // the website home grows with its content and the legal
+        // footer sits after the last card; a fixed-height home let
+        // the footer paint over the tool cards. Same here — content
+        // flows in one scroll column, footer last, never overlapping.
+        val scrollHome = true
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (scrollHome) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .verticalScroll(rememberScrollState())
                 .padding(start = 14.dp, end = 14.dp, top = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -1321,6 +1327,9 @@ private fun HomeScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)
             )
+            // Legal footer after the last card, inside the scroll
+            // column — parity with the website .site-footer.
+            RiotLegalFooter()
         }
     }
 }

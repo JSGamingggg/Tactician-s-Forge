@@ -1298,14 +1298,14 @@ private fun HomeScreen(
                     title = "BROWSE",
                     subtitle = "Champions \u00B7 Items \u00B7 Augments",
                     artworkUrl = "https://js-tft.co.uk/assets/home/Ahri_0.jpg",
-                    modifier = Modifier.height(if (short) 110.dp else 150.dp),
+                    modifier = Modifier.height(if (short) 130.dp else 175.dp),
                     onClick = onBrowse
                 )
                 HomeHero(
                     title = "COMPOSITIONS",
                     subtitle = "$liveCompCount live comps \u00B7 $pbeCompCount PBE comps",
                     artworkUrl = "https://js-tft.co.uk/assets/home/Yone_0.jpg",
-                    modifier = Modifier.height(if (short) 110.dp else 150.dp),
+                    modifier = Modifier.height(if (short) 130.dp else 175.dp),
                     onClick = onComps
                 )
                 if (!scrollHome) Spacer(modifier = Modifier.weight(1f))

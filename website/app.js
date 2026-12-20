@@ -2043,7 +2043,7 @@ function renderCompList(scope) {
         <div class="comp-traits">${(c.traits || []).slice(0, 4).map(t => { const name = t.replace(/^\d+\s+/, ""); const count = (t.match(/^\d+\s+/) || [""])[0]; return `<span class="pill">${esc(count + traitDisplayName(name))}</span>`; }).join("")}</div>
         ${compRosterHtml(c)}
         <div class="comp-src">${isFav("comps", c.id) ? "★ Saved" : ""}</div>
-      </a><button type="button" class="comp-overlay-btn" data-comp-overlay="${esc(c.id)}" aria-label="Open ${esc(c.title)} in overlay window">⧉ Overlay</button></div>`;
+      </a></div>`;
   if (compUI.sort !== "tier") {
     const key = { avg: c => c.avgPlacement ?? 99, win: c => -(c.winRate ?? -1), top4: c => -(c.top4Rate ?? -1), pick: c => -(c.pickRate ?? -1), games: c => -(c.games || 0) }[compUI.sort] || (c => c.avgPlacement ?? 99);
     list = list.slice().sort((a, b) => key(a) - key(b));

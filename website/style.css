@@ -1047,8 +1047,6 @@ header:has(.mobile-back:not(.show)){display:none}
 /* ---------- Comp overlay window (15 Dec 2026) ---------- */
 .comp-card-wrap{position:relative; min-width:0}
 .comp-card-wrap .comp-card{height:100%}
-.comp-overlay-btn{position:absolute; right:10px; bottom:10px; z-index:2; background:var(--card2); color:var(--gold); border:1px solid var(--gold-dim); border-radius:999px; padding:5px 11px; font-size:12px; font-weight:700; cursor:pointer}
-.comp-overlay-btn:hover{border-color:var(--gold); color:var(--text)}
 .comp-overlay{position:fixed; z-index:90; display:flex; flex-direction:column; background:var(--bg2); border:1px solid var(--gold-dim); border-radius:14px; box-shadow:0 14px 44px rgba(0,0,0,.6); overflow:hidden; max-width:calc(100vw - 8px); max-height:calc(100dvh - 8px)}
 .ov-head{display:flex; align-items:center; gap:6px; padding:9px 10px 9px 14px; background:var(--card2); border-bottom:1px solid var(--line); cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; flex:none}
 .ov-head:active{cursor:grabbing}
@@ -1140,3 +1138,16 @@ body.overlay-page main{max-width:none; margin:0; padding:0}
 .site-footer a{display:inline-flex;align-items:center;min-height:48px;padding:0 4px}
 .finder-chips .item-chip{min-height:48px}
 @media (min-width:900px){body{padding-bottom:24px}}
+
+/* Fix 20 Dec 2026 (Jordon screenshots): homepage banners were squeezed
+   by the flex column once search/actions were added, clipping the
+   BROWSE/COMPOSITIONS text at the top. Banners now keep real height
+   and the page scrolls instead. */
+.home-split{flex:none}
+@media (max-width:899px){
+  .home-split{grid-template-rows:auto auto}
+  .home-half{min-height:175px}
+  .home-half-text{padding:14px 16px}
+  .home-half-text b{font-size:24px;line-height:1.15}
+  .home-half-text i{font-size:13px;line-height:1.3}
+}

@@ -225,6 +225,44 @@ fun NativeBuilderScreen(
         }
 
         WebCard {
+            WebCardTitle("Board warnings — plain English")
+            Spacer(Modifier.height(6.dp))
+            if (units.isEmpty()) {
+                WebMutedText("Warnings appear here: locked units you place, level gates and adjacency hints, in plain English.")
+            } else {
+                val lockedPlaced = units.mapNotNull { data.unlockFor(it.second.name) }
+                if (lockedPlaced.isEmpty()) {
+                    WebBody("No locked units on this board.")
+                } else {
+                    lockedPlaced.forEach { u ->
+                        WebBody("🔓 ${u.name} is locked — ${u.condition} " +
+                            (u.level?.let { "Level $it required, so do not plan around it before then." }
+                                ?: "No level gate.") +
+                            " Field a shop unit in its hex and hold its items on a temporary holder meanwhile. [Riot fact]")
+                    }
+                }
+                val cells = units.map { it.first }.toSet()
+                val isolated = units.filter { (cell, _) ->
+                    val r = cell / 7; val col = cell % 7
+                    listOf(-1 to -1, -1 to 0, -1 to 1, 0 to -1, 0 to 1, 1 to -1, 1 to 0, 1 to 1)
+                        .none { (dr, dc) -> col + dc in 0..6 && (r + dr) * 7 + (col + dc) in cells }
+                }
+                if (isolated.isNotEmpty() && units.size > 1) {
+                    WebBody("Adjacency hint: ${isolated.joinToString(", ") { it.second.name }} " +
+                        (if (isolated.size == 1) "has" else "have") +
+                        " no neighbour — fine for isolation traits, wasted if a trait wants units next to each other. [Calculated]")
+                }
+                if (units.none { it.first / 7 == 0 }) {
+                    WebBody("⚠️ No front line — nothing in the top row to soak damage for the back line.")
+                }
+                if (units.none { it.first / 7 == 3 }) {
+                    WebBody("No back line — ranged/caster units usually survive longer in the bottom row, away from enemy melee.")
+                }
+            }
+            WebMutedText("Saves on this device only, works offline, no account.", Modifier.padding(top = 6.dp))
+        }
+
+        WebCard {
             WebCardTitle("Selected unit")
             val selCell = selected; val selUnit = selCell?.let { board[it] }
             if (selUnit == null) {
@@ -771,7 +809,7 @@ fun NativeFinderScreen(
             return@NativePage
         }
         val shown = scored.take(20)
-        WebMutedText("Several lines to consider, ranked by units matched, then components that build into the board, board items, augments and listed traits — plain overlap counts, no hidden score." +
+        WebMutedText("Several lines to consider, ranked by units matched, then components that build into the board, board items, augments and listed traits — plain overlap counts, no hidden score and no fake win % (overlap is Calculated; comp stats keep their Match sample label)." +
             (if (contested) " Very contested lines are pushed down because you said your line is taken." else "") +
             " Showing ${shown.size} of ${scored.size} comps with at least one match (${environment.label})." +
             if (envComps.none { it.augmentPriorities.isNotEmpty() })
@@ -792,6 +830,39 @@ fun NativeFinderScreen(
                 WebCardMeta(compTrustText(comp))
                 Text("${result.units.size} of ${result.boardUnits.size} units · ${result.compsHeld.size} component${if (result.compsHeld.size == 1) "" else "s"} that build in · ${result.items.size} of ${result.boardItems.size} board items · ${result.augs.size} augment${if (result.augs.size == 1) "" else "s"} · ${result.traits.size} listed trait${if (result.traits.size == 1) "" else "s"} · Contested: ${contestedBand(comp)}",
                     color = WebMuted, fontSize = 12.5.sp, modifier = Modifier.padding(top = 3.dp))
+                run {
+                    val why = listOfNotNull(
+                        if (result.units.isNotEmpty()) "you own ${result.units.size} of its units" else null,
+                        if (result.compsHeld.isNotEmpty()) "your components build into this board" else null,
+                        if (result.items.isNotEmpty()) "you hold ${result.items.size} board item(s)" else null,
+                        if (result.augs.isNotEmpty()) "augment match" else null
+                    ).joinToString(" · ").ifBlank { "trait overlap" }
+                    WebCardMeta("Why it fits: $why [Calculated]")
+                    val compItems = result.boardItems.filter { itemName ->
+                        data.item(itemName)?.optJSONArray("combine").strings()
+                            .any { it in result.compsHeld }
+                    }
+                    if (compItems.isNotEmpty()) {
+                        WebCardMeta("Your components (${result.compsHeld.joinToString(", ")}) build into: ${compItems.joinToString(", ")}")
+                    }
+                    val lockedNeed = result.need.mapNotNull { data.unlockFor(it) }
+                    if (lockedNeed.isNotEmpty()) {
+                        WebCardMeta("🔓 Unlock warning: " + lockedNeed.joinToString(" · ") { u ->
+                            "${u.name} (${u.condition} " +
+                                (u.level?.let { "Level $it required." } ?: "No level gate.") + ")"
+                        })
+                    }
+                    val pivots = envComps.filter { o ->
+                        o.id != comp.id && (o.carryName == comp.carryName && comp.carryName.isNotBlank() ||
+                            o.coreUnits.count { it in comp.coreUnits } >= 4)
+                    }.sortedByDescending { o -> o.coreUnits.count { it in comp.coreUnits } }.take(3)
+                    if (contestedBand(comp) == "Very contested" || contestedBand(comp) == "Contested") {
+                        WebCardMeta("⚠️ Contested (${contestedBand(comp).lowercase()}, from pick rate)" +
+                            if (pivots.isNotEmpty()) " — pivot: ${pivots.joinToString(" · ") { it.title }}" else "")
+                    } else if (pivots.isNotEmpty()) {
+                        WebCardMeta("Pivot if taken: ${pivots.joinToString(" · ") { it.title }}")
+                    }
+                }
                 if (result.units.isNotEmpty()) WebCardMeta("Units you have: " + result.units.joinToString(", "))
                 if (result.compsHeld.isNotEmpty()) WebCardMeta("Your components build into this board: " + result.compsHeld.joinToString(", "))
                 if (result.items.isNotEmpty()) WebCardMeta("Board items you have: " + result.items.joinToString(", "))

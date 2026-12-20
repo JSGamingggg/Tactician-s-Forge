@@ -203,6 +203,7 @@ fun MetaSnapshotsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val proofCatalog = rememberNativeCatalog()
     LaunchedEffect(Unit) {
         val saved = context.getSharedPreferences("tft_ui_prefs", android.content.Context.MODE_PRIVATE)
             .getBoolean("show_champion_skins", true)
@@ -331,7 +332,7 @@ fun MetaSnapshotsScreen(
     val livePatch = liveVersionInfo?.livePatchVersion?.trim().orEmpty()
     val pbePatch = liveVersionInfo?.pbePatchVersion?.trim().orEmpty()
     val envPatch = if (environment == TftEnvironment.LIVE) livePatch else pbePatch
-    val updatedLine = remember(publishedComps, environment) {
+    val updatedLine = remember(publishedComps, environment, envPatch) {
         val stamp = publishedComps.maxOfOrNull { it.updatedAtMillis } ?: 0L
         if (stamp <= 0L) {
             ""
@@ -339,7 +340,7 @@ fun MetaSnapshotsScreen(
             val time = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.UK).format(Date(stamp))
             val games = publishedComps.sumOf { it.games }
             buildString {
-                append("${environment.label} data updated $time")
+                append("${environment.label} patch ${envPatch.ifBlank { "unknown" }} \u00b7 ${relAgoText(stamp)} ($time)")
                 if (games > 0L) append(" \u00b7 ${fmtGames(games)} games behind listed comps")
             }
         }
@@ -429,130 +430,139 @@ fun MetaSnapshotsScreen(
                                 )
                             }
                             Spacer(Modifier.height(6.dp))
-                            // Three controls, as on the website.
-                            val sortLabel = when (sortMode) {
-                                "avg" -> "Avg place"
-                                "win" -> "Win %"
-                                "top4" -> "Top 4 %"
-                                "pick" -> "Pick rate"
-                                "games" -> "Games"
-                                else -> "Tier (S \u2192 C)"
-                            }
+                            // Proof-approved declutter (20 Dec 2026):
+                            // search always visible + 4 quick chips,
+                            // everything else behind one Filters toggle.
+                            var filtersOpen by rememberSaveable { mutableStateOf(false) }
+                            val activeFilters = (if (sortMode != "tier") 1 else 0) +
+                                (if (minGames > 0L) 1 else 0) +
+                                (if (showFavoritesOnly) 1 else 0)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                WebDdButton(
-                                    label = if (searchQuery.isBlank()) {
-                                        "\ud83d\udd0d Search"
-                                    } else {
-                                        "\ud83d\udd0d \u201c$searchQuery\u201d"
-                                    },
-                                    onClick = { searchOpen = !searchOpen },
-                                    goldBorder = searchOpen,
+                                WebSearchField(
+                                    value = searchQuery,
+                                    placeholder = "Search comps, units or traits\u2026",
+                                    onChange = { searchQuery = it },
                                     modifier = Modifier.weight(1f),
-                                    testTag = "comp_search_button"
+                                    testTag = "meta_search_input",
+                                    focusRequester = searchFocus
                                 )
-                                WebDropdown(
-                                    label = sortLabel,
-                                    options = listOf(
-                                        "tier" to "Tier (S \u2192 C)",
-                                        "avg" to "Avg place",
-                                        "win" to "Win %",
-                                        "top4" to "Top 4 %",
-                                        "pick" to "Pick rate",
-                                        "games" to "Games"
-                                    ),
-                                    selectedKey = sortMode,
-                                    onSelect = { sortMode = it },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                WebDropdown(
-                                    label = if (effectiveTier == "ALL") {
-                                        "All tiers"
-                                    } else {
-                                        if (effectiveTier == "X") "unrated" else "$effectiveTier-tier"
-                                    },
-                                    options = listOf("ALL" to "All tiers") +
-                                        presentTiers.map { it.label to it.tierLabel },
-                                    selectedKey = effectiveTier,
-                                    onSelect = { selectedTier = it },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            WebDropdown(
-                                label = when (minGames) {
-                                    100L -> "100+ games"
-                                    1_000L -> "1,000+ games"
-                                    10_000L -> "10,000+ games (large sample)"
-                                    else -> "Any sample size"
-                                },
-                                options = listOf(
-                                    "0" to "Any sample size",
-                                    "100" to "100+ games",
-                                    "1000" to "1,000+ games",
-                                    "10000" to "10,000+ games (large sample)"
-                                ),
-                                selectedKey = minGames.toString(),
-                                onSelect = { minGames = it.toLongOrNull() ?: 0L },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            if (searchOpen) {
-                                Spacer(Modifier.height(10.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    WebSearchField(
-                                        value = searchQuery,
-                                        placeholder = "Search comps, units or traits\u2026",
-                                        onChange = { searchQuery = it },
-                                        modifier = Modifier.weight(1f),
-                                        testTag = "meta_search_input",
-                                        focusRequester = searchFocus
-                                    )
-                                    if (searchQuery.isNotEmpty()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(WebCard)
-                                                .border(1.dp, WebLine, RoundedCornerShape(14.dp))
-                                                .clickable { searchQuery = "" }
-                                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                                        ) {
-                                            Text(
-                                                text = "\u2715 Clear",
-                                                color = WebText,
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1
-                                            )
-                                        }
+                                if (searchQuery.isNotEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(WebCard)
+                                            .border(1.dp, WebLine, RoundedCornerShape(14.dp))
+                                            .clickable { searchQuery = "" }
+                                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "\u2715 Clear",
+                                            color = WebText,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FavTogglePill(
-                                    label = "\u2605 Favourites only",
-                                    on = showFavoritesOnly,
-                                    onClick = { showFavoritesOnly = !showFavoritesOnly }
-                                )
-                                FavTogglePill(
-                                    label = "\ud83c\udfa8 Skins ${if (showSkins) "on" else "off"}",
-                                    on = showSkins,
-                                    onClick = {
-                                        val next = !showSkins
-                                        TftAssetIconResolver.updateShowChampionSkins(next)
-                                        context.getSharedPreferences(
-                                            "tft_ui_prefs",
-                                            android.content.Context.MODE_PRIVATE
-                                        ).edit().putBoolean("show_champion_skins", next).apply()
+                                listOf("ALL" to "All tiers", "S" to "S-tier", "A" to "A-tier", "B" to "B-tier")
+                                    .forEach { (key, label) ->
+                                        ProofChip(label, effectiveTier == key) { selectedTier = key }
+                                    }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            ProofChip(
+                                if (activeFilters > 0) "Filters ($activeFilters active)" else "Filters",
+                                filtersOpen
+                            ) { filtersOpen = !filtersOpen }
+                            if (filtersOpen) {
+                                Spacer(Modifier.height(8.dp))
+                                val sortLabel = when (sortMode) {
+                                    "avg" -> "Avg place"
+                                    "win" -> "Win %"
+                                    "top4" -> "Top 4 %"
+                                    "pick" -> "Pick rate"
+                                    "games" -> "Games"
+                                    else -> "Tier (S \u2192 C)"
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    WebDropdown(
+                                        label = sortLabel,
+                                        options = listOf(
+                                            "tier" to "Tier (S \u2192 C)",
+                                            "avg" to "Avg place",
+                                            "win" to "Win %",
+                                            "top4" to "Top 4 %",
+                                            "pick" to "Pick rate",
+                                            "games" to "Games"
+                                        ),
+                                        selectedKey = sortMode,
+                                        onSelect = { sortMode = it },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    WebDropdown(
+                                        label = if (effectiveTier == "ALL") {
+                                            "All tiers"
+                                        } else {
+                                            if (effectiveTier == "X") "unrated" else "$effectiveTier-tier"
+                                        },
+                                        options = listOf("ALL" to "All tiers") +
+                                            presentTiers.map { it.label to it.tierLabel },
+                                        selectedKey = effectiveTier,
+                                        onSelect = { selectedTier = it },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                WebDropdown(
+                                    label = when (minGames) {
+                                        100L -> "100+ games"
+                                        1_000L -> "1,000+ games"
+                                        10_000L -> "10,000+ games (large sample)"
+                                        else -> "Any sample size"
                                     },
-                                    testTag = "skins_toggle_chip"
+                                    options = listOf(
+                                        "0" to "Any sample size",
+                                        "100" to "100+ games",
+                                        "1000" to "1,000+ games",
+                                        "10000" to "10,000+ games (large sample)"
+                                    ),
+                                    selectedKey = minGames.toString(),
+                                    onSelect = { minGames = it.toLongOrNull() ?: 0L },
+                                    modifier = Modifier.fillMaxWidth()
                                 )
+                                Spacer(Modifier.height(10.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FavTogglePill(
+                                        label = "\u2605 Favourites only",
+                                        on = showFavoritesOnly,
+                                        onClick = { showFavoritesOnly = !showFavoritesOnly }
+                                    )
+                                    FavTogglePill(
+                                        label = "\ud83c\udfa8 Skins ${if (showSkins) "on" else "off"}",
+                                        on = showSkins,
+                                        onClick = {
+                                            val next = !showSkins
+                                            TftAssetIconResolver.updateShowChampionSkins(next)
+                                            context.getSharedPreferences(
+                                                "tft_ui_prefs",
+                                                android.content.Context.MODE_PRIVATE
+                                            ).edit().putBoolean("show_champion_skins", next).apply()
+                                        },
+                                        testTag = "skins_toggle_chip"
+                                    )
+                                }
                             }
                         }
                     }
@@ -569,7 +579,7 @@ fun MetaSnapshotsScreen(
                                 Text(
                                     text = when {
                                         publishedComps.isNotEmpty() || showFavoritesOnly ->
-                                            "No comps match that filter."
+                                            "No comps match \u2014 clear filters to see every comp."
                                         isRefreshing -> "Loading Tactician's Forge\u2026"
                                         else -> "Comp data has not loaded yet \u2014 " +
                                             "check back after the next site build."
@@ -577,6 +587,30 @@ fun MetaSnapshotsScreen(
                                     color = WebMuted,
                                     fontSize = 15.sp
                                 )
+                                if (publishedComps.isNotEmpty() || showFavoritesOnly) {
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(WebGold)
+                                            .clickable {
+                                                searchQuery = ""
+                                                selectedTier = "ALL"
+                                                sortMode = "tier"
+                                                minGames = 0L
+                                                showFavoritesOnly = false
+                                            }
+                                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Clear filters",
+                                            color = Color(0xFF1A1200),
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
                                 if (publishedComps.isEmpty() && !isRefreshing) {
                                     Box(
                                         modifier = Modifier
@@ -613,6 +647,8 @@ fun MetaSnapshotsScreen(
                                             comp = comp,
                                             isFavorite = favoriteIds.contains(comp.id),
                                             trendDataForming = trendDataForming,
+                                            patchChips = proofCatalog?.patchChipsFor(comp) ?: ("" to emptyList()),
+                                            lockedNames = proofCatalog?.let { d -> comp.hexPlacements.map { it.unitName }.filter { d.isUnlockable(it) } }.orEmpty(),
                                             onCardClick = { inspectedComp = comp },
                                             onChampionClick = { unitName, cost ->
                                                 inspectedChampion = unitName to cost
@@ -635,6 +671,8 @@ fun MetaSnapshotsScreen(
                                     comp = comp,
                                     isFavorite = favoriteIds.contains(comp.id),
                                     trendDataForming = trendDataForming,
+                                    patchChips = proofCatalog?.patchChipsFor(comp) ?: ("" to emptyList()),
+                                    lockedNames = proofCatalog?.let { d -> comp.hexPlacements.map { it.unitName }.filter { d.isUnlockable(it) } }.orEmpty(),
                                     onCardClick = { inspectedComp = comp },
                                     onChampionClick = { unitName, cost ->
                                         inspectedChampion = unitName to cost
@@ -683,6 +721,8 @@ fun MetaSnapshotsScreen(
                                                 comp = comp,
                                                 isFavorite = favoriteIds.contains(comp.id),
                                                 trendDataForming = trendDataForming,
+                                                patchChips = proofCatalog?.patchChipsFor(comp) ?: ("" to emptyList()),
+                                                lockedNames = proofCatalog?.let { d -> comp.hexPlacements.map { it.unitName }.filter { d.isUnlockable(it) } }.orEmpty(),
                                                 onCardClick = { inspectedComp = comp },
                                                 onChampionClick = { unitName, cost ->
                                                     inspectedChampion = unitName to cost
@@ -705,6 +745,8 @@ fun MetaSnapshotsScreen(
                                         comp = comp,
                                         isFavorite = favoriteIds.contains(comp.id),
                                         trendDataForming = trendDataForming,
+                                        patchChips = proofCatalog?.patchChipsFor(comp) ?: ("" to emptyList()),
+                                        lockedNames = proofCatalog?.let { d -> comp.hexPlacements.map { it.unitName }.filter { d.isUnlockable(it) } }.orEmpty(),
                                         onCardClick = { inspectedComp = comp },
                                         onChampionClick = { unitName, cost ->
                                             inspectedChampion = unitName to cost
@@ -931,6 +973,8 @@ private fun MetaCompCard(
     comp: MetaComp,
     isFavorite: Boolean,
     trendDataForming: Boolean,
+    patchChips: Pair<String, List<Pair<String, Boolean>>> = "" to emptyList(),
+    lockedNames: List<String> = emptyList(),
     onCardClick: () -> Unit,
     onChampionClick: ((String, Int) -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -969,7 +1013,7 @@ private fun MetaCompCard(
                     append(" \u00b7 avg ${fmtStat(comp.avgPlacement)}")
                     append(" \u00b7 top 4 ${fmtStat(comp.top4Rate)}%")
                     append(" \u00b7 win ${fmtStat(comp.winRate)}%")
-                    append(" \u00b7 pick ${fmtStat(comp.pickRate)}%")
+                    append(" \u00b7 ${fmtGames(comp.games)} games")
                 } else {
                     append(" \u00b7 stats forming")
                 }
@@ -981,21 +1025,27 @@ private fun MetaCompCard(
         val trend = trendLabel(comp, trendDataForming)
         Text(
             text = buildAnnotatedString {
-                append(
-                    if (comp.hasRealStats) {
-                        "${fmtGames(comp.games)} games \u00b7 "
-                    } else {
-                        "stats forming \u00b7 "
-                    }
-                )
                 withStyle(SpanStyle(color = trend.color)) { append(trend.text) }
             },
             color = WebMuted,
             fontSize = 12.5.sp,
             modifier = Modifier.padding(top = 3.dp)
         )
+        PatchChipsRow(patchChips.first, patchChips.second)
+        if (lockedNames.isNotEmpty()) {
+            Text(
+                text = "\ud83d\udd13 Locked: ${lockedNames.joinToString(", ")} \u2014 unlock path in the comp",
+                color = WebMuted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
         Text(
-            text = compTrustText(comp),
+            text = "Match sample \u00b7 " + if (comp.hasRealStats) {
+                "${fmtGames(comp.games)} games (${sampleBand(comp)})"
+            } else {
+                "no games yet"
+            } + " \u00b7 Tier: Calculated from avg place",
             color = WebMuted,
             fontSize = 11.5.sp,
             modifier = Modifier.padding(top = 3.dp)
@@ -1224,12 +1274,46 @@ fun CompDetailSheetContent(
             }
         }
 
+        var hexMode by remember(comp.id) { mutableStateOf("normal") }
+        val carryPlacement = comp.hexPlacements.firstOrNull { it.isCarry }
+            ?: comp.hexPlacements.firstOrNull { it.unitName.equals(comp.carryName, true) }
+        val mirrored = when (hexMode) {
+            "mirror" -> true
+            "carry-left" -> (carryPlacement?.col ?: 3) > 3
+            "carry-right" -> (carryPlacement?.col ?: 3) < 3
+            else -> false
+        }
+        Text(
+            text = "Hex board \u2014 frontline top, backline bottom" +
+                if (mirrored) " (mirrored)" else "",
+            color = WebGold, fontSize = 16.sp, fontWeight = FontWeight.Bold
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                "normal" to "Standard", "mirror" to "Mirror board",
+                "carry-left" to "Carry left", "carry-right" to "Carry right"
+            ).forEach { (mode, label) ->
+                ProofChip(label, hexMode == mode) { hexMode = mode }
+            }
+        }
+        Text(
+            text = "Mirror / carry-side variants swap left and right only \u2014 same units, " +
+                "same rows. Use the side that puts your carry away from the enemy carry. [Calculated]",
+            color = WebMuted, fontSize = 12.5.sp, lineHeight = 18.sp
+        )
         com.example.ui.components.TftInteractiveHexBoard(
-            comp = comp,
+            comp = if (mirrored) {
+                comp.copy(hexPlacements = comp.hexPlacements.map { it.copy(col = 6 - it.col) })
+            } else {
+                comp
+            },
             champions = champions,
             onChampionClick = onChampionClick,
             compact = false
         )
+        HexWhySection(comp, mirrored)
+        UnlockPathSection(comp, rememberNativeCatalog())
+        HonestNumbersSection(comp)
 
         CompFullBoardRosterSection(
             comp = comp,
@@ -1383,6 +1467,10 @@ fun CompDetailSheetContent(
                     fontWeight = FontWeight.Bold
                 )
             }
+            Text(
+                text = "Codes carry champions only \u2014 no items, stars or positions.",
+                color = WebMuted, fontSize = 12.5.sp
+            )
         }
 
         if (comp.traits.isNotEmpty()) {
@@ -1432,7 +1520,7 @@ fun CompDetailSheetContent(
 
         if (comp.augmentPriorities.isNotEmpty()) {
             Text(
-                text = "Recommended Augments",
+                text = "Recommended Augments (no win-rates \u2014 that data does not exist in the feed) [Curated]",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -1445,6 +1533,7 @@ fun CompDetailSheetContent(
                 }
             }
         }
+        RiotLegalFooter()
     }
 }
 

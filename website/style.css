@@ -12,7 +12,7 @@
 }
 *{box-sizing:border-box; margin:0; padding:0}
 html{-webkit-text-size-adjust:100%}
-body{background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; font-size:15px; line-height:1.45; padding-bottom:calc(var(--nav-h) + 72px); min-height:100vh; display:flex; flex-direction:column}
+body{background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; font-size:15px; line-height:1.45; padding-bottom:calc(var(--nav-h) + 12px); min-height:100vh; display:flex; flex-direction:column}
 /* Every page's main content fills the viewport height: short pages end
    at the bottom of the screen instead of leaving a dead empty gap below
    the content (the fixed bottom nav still floats above, on phones). */
@@ -982,11 +982,6 @@ main>section>.card:last-child{margin-top:0}
 /* Compact app buttons in the website header (APK only, no row) */
 .app-icon-btn{width:34px; height:34px; font-size:15px}
 
-/* Quick actions above the bottom nav (search / Discord / favourites) */
-.actionbar{position:fixed; left:0; right:0; bottom:calc(var(--nav-h) + 6px); z-index:39; display:flex; justify-content:center; gap:10px; pointer-events:none}
-.actionbar .icon-btn{pointer-events:auto; width:auto; height:42px; border-radius:21px; padding:0 14px; gap:7px; font-size:16px; box-shadow:0 4px 16px rgba(0,0,0,.45)}
-.actionbar .icon-btn span{font-size:13px; font-weight:700}
-@media (min-width:900px){.actionbar{bottom:16px} body{padding-bottom:84px}}
 
 header:has(.mobile-back:not(.show)){display:none}
 
@@ -1119,3 +1114,29 @@ body.overlay-page main{max-width:none; margin:0; padding:0}
 .row.comp-row{align-items:flex-start}
 .row .body .roster{display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; white-space:normal; overflow:visible}
 .row.comp-row .chev{color:var(--gold)}
+
+/* ---- Proof-approved upgrades (20 Dec 2026): declutter + 48px targets ---- */
+.btn,.chip,.fav-toggle,.dd-btn,.dd-select,.item-chip,.collapse-toggle,summary{min-height:48px}
+.chip{display:inline-flex;align-items:center}
+.item-chip{min-height:48px}
+.search{min-height:48px}
+.nav-in a{min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.icon-btn{width:48px;height:48px}
+.home-search{display:flex;gap:8px;margin-top:12px}
+.home-search .search{margin-bottom:0;flex:1;min-width:0}
+.home-search .btn{width:auto;flex:none}
+.home-big-actions .btn{min-height:56px;font-size:16px}
+.home-tools-2x2{grid-template-columns:1fr 1fr}
+.home-top-comp{margin-top:12px}
+.lock-badge{position:absolute;left:1px;bottom:1px;z-index:2;font-size:11px;line-height:1;background:rgba(10,17,40,.85);border-radius:4px;padding:1px}
+.patch-chips{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;margin-left:6px}
+.buff-chip{color:#04211d;background:var(--teal);border-color:var(--teal)}
+.nerf-chip{color:#2b0a1e;background:#f472b6;border-color:#f472b6}
+.comp-filters summary{cursor:pointer;font-weight:800;display:flex;align-items:center}
+.comp-quick-chips{overflow-x:visible;flex-wrap:wrap}
+.hex-view-chips{overflow-x:visible;flex-wrap:wrap}
+.site-footer{max-width:var(--content-w);margin:18px auto 0;padding:14px;border-top:1px solid var(--line);color:var(--muted2);font-size:12px;line-height:1.5}
+.site-footer p{margin-bottom:8px}
+.site-footer a{display:inline-flex;align-items:center;min-height:48px;padding:0 4px}
+.finder-chips .item-chip{min-height:48px}
+@media (min-width:900px){body{padding-bottom:24px}}

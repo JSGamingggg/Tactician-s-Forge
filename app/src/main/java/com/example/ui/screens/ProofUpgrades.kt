@@ -1,0 +1,286 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.MetaComp
+import com.example.data.model.hasRealStats
+import org.json.JSONObject
+
+/* ---- Proof-approved upgrades (20 Dec 2026), native parity with web ----
+   Unlock path inside every comp, freshness + in-comp buff/nerf chips,
+   mirror/carry hex variants with plain reasons, honest-numbers labels.
+   Everything reads data already loaded (guides unlocks + patch diffs,
+   comp hex/early boards); nothing is invented and no augment win-rate
+   or fake win % is ever shown. */
+
+internal data class UnlockInfo(val name: String, val condition: String, val level: Int?)
+
+internal fun NativeCatalog.unlockFor(name: String): UnlockInfo? =
+    guides.optJSONArray("unlocks").objects()
+        .firstOrNull { it.optString("name").equals(name, ignoreCase = true) }
+        ?.let { u ->
+            UnlockInfo(
+                name = u.optString("name"),
+                condition = u.optString("condition"),
+                level = if (u.isNull("level")) null else u.optInt("level").takeIf { it > 0 }
+            )
+        }
+
+internal fun NativeCatalog.isUnlockable(name: String): Boolean = unlockFor(name) != null
+
+internal fun relAgoText(updatedAtMillis: Long): String {
+    if (updatedAtMillis <= 0L) return "update time unknown"
+    val mins = ((System.currentTimeMillis() - updatedAtMillis) / 60000L).coerceAtLeast(0L)
+    return when {
+        mins < 2L -> "updated just now"
+        mins < 60L -> "updated $mins min ago"
+        mins < 48L * 60L -> "updated ${mins / 60L} hr ago"
+        else -> "updated ${mins / (24L * 60L)} days ago"
+    }
+}
+
+/** (subject, isBuff) chips only for units/items/augments in this comp,
+ *  only when the latest listed patch diff names them. Plus patch key. */
+internal fun NativeCatalog.patchChipsFor(comp: MetaComp): Pair<String, List<Pair<String, Boolean>>> {
+    val diffs = guides.optJSONObject("patchDiffs") ?: return "" to emptyList()
+    val keys = diffs.keys().asSequence().toList()
+    if (keys.isEmpty()) return "" to emptyList()
+    val key = keys.last()
+    val inComp = buildSet {
+        comp.hexPlacements.forEach { add(it.unitName); addAll(it.items) }
+        addAll(comp.coreUnits)
+        addAll(comp.augmentPriorities)
+    }
+    val seen = mutableSetOf<String>()
+    val chips = mutableListOf<Pair<String, Boolean>>()
+    diffs.optJSONObject(key)?.optJSONArray("changes").objects().forEach { ch ->
+        val dir = ch.optString("dir")
+        if (dir != "buff" && dir != "nerf") return@forEach
+        val subject = ch.optString("what").substringBefore(" — ").trim()
+        if (subject !in inComp) return@forEach
+        if (!seen.add(subject + "|" + dir)) return@forEach
+        chips.add(subject to (dir == "buff"))
+    }
+    return key to chips
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PatchChipsRow(patchKey: String, chips: List<Pair<String, Boolean>>) {
+    if (chips.isEmpty()) return
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(top = 6.dp)
+    ) {
+        chips.forEach { (subject, isBuff) ->
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (isBuff) WebTeal else Color(0xFFF472B6))
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = if (isBuff) "▲ Buffed: $subject" else "▼ Nerfed: $subject",
+                    color = if (isBuff) Color(0xFF04211D) else Color(0xFF2B0A1E),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+        Text(
+            text = "$patchKey balance",
+            color = WebMuted,
+            fontSize = 12.sp,
+            modifier = Modifier.align(Alignment.CenterVertically)
+        )
+    }
+}
+
+@Composable
+internal fun ProofCard(title: String, content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(WebCard)
+            .border(1.dp, WebLine, RoundedCornerShape(16.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(title, color = WebText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        content()
+    }
+}
+
+@Composable
+internal fun UnlockPathSection(comp: MetaComp, data: NativeCatalog?) {
+    val names = (comp.hexPlacements.map { it.unitName } + comp.coreUnits).distinct()
+    val locked = data?.let { d -> names.mapNotNull { d.unlockFor(it) } }.orEmpty()
+    ProofCard("🔓 Unlock path" + if (locked.isNotEmpty()) " — ${locked.size} locked unit${if (locked.size == 1) "" else "s"}" else "") {
+        when {
+            data == null -> WebMutedText("Unlock data is still loading.")
+            locked.isEmpty() -> WebMutedText(
+                "No unlockable units in this comp — every unit can be bought from the shop as normal. [Riot fact]"
+            )
+            else -> {
+                WebMutedText("Exact quest for each locked unit in this board. Plan the quest before you need the unit.")
+                locked.forEach { u ->
+                    Text(
+                        text = "🔓 ${u.name}: ${u.condition} " +
+                            (u.level?.let { "Level $it required." } ?: "No level gate.") +
+                            " [Riot fact]",
+                        color = WebText, fontSize = 14.sp, lineHeight = 20.sp
+                    )
+                }
+                val subs = comp.earlyUnits.filter { data.unlockFor(it) == null }.distinct()
+                Text(
+                    text = "Until they unlock: " + if (subs.isNotEmpty()) {
+                        "field the opener — ${subs.joinToString(", ")} — and hold items on the opener holder, then swap across. [Curated]"
+                    } else {
+                        "field your strongest shop units and hold items on a temporary holder, then swap across. [Curated]"
+                    },
+                    color = WebText, fontSize = 14.sp, lineHeight = 20.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HonestNumbersSection(comp: MetaComp) {
+    ProofCard("Honest numbers") {
+        val sample = if (comp.hasRealStats) {
+            "${fmtGames(comp.games)} games (${sampleBand(comp)}), patch ${comp.patchTag.ifBlank { "unknown" }}"
+        } else {
+            "no ranked games behind this guide yet — stats forming, so no figures are shown"
+        }
+        WebBody("[Match sample] Avg / top 4 / win / pick: $sample.")
+        WebBody("[Calculated] Tier is calculated from avg place (S ≤ 4.15 · A ≤ 4.42 · B ≤ 4.68 · else C); contested band is calculated from pick rate.")
+        WebBody("[Curated] Board, items, augments and level guide are curated guidance, not measured results.")
+        WebBody("[Riot fact] Unlock quests, level gates and patch changes are Riot's stated facts.")
+        WebBody("Augments carry no win-rates here — that data does not exist in the feed, so none is invented.")
+    }
+}
+
+/** Plain-English hex reasons from the board itself. Deterministic. */
+@Composable
+internal fun HexWhySection(comp: MetaComp, mirrored: Boolean) {
+    val hex = comp.hexPlacements
+    if (hex.isEmpty()) return
+    fun colOf(c: Int) = if (mirrored) 6 - c else c
+    ProofCard("Why here? — plain-English positioning") {
+        WebMutedText(
+            (if (mirrored) {
+                "Mirrored board: left and right are swapped — use this side when the enemy carry sits opposite your carry, so yours is not focused first."
+            } else {
+                "Frontline top, backline bottom. Mirror the board when the enemy carry is on the same side as yours."
+            }) + " [Calculated]"
+        )
+        hex.forEach { h ->
+            val band = when (h.row) {
+                0 -> "front line — soaks damage first"
+                1 -> "second row — fights early, screened by the front line"
+                2 -> "third row — mid-board, reaches the fight while staying covered"
+                else -> "back line — furthest from enemy melee, casts/shoots safely"
+            }
+            val side = when {
+                colOf(h.col) <= 1 -> "left side"
+                colOf(h.col) >= 5 -> "right side"
+                else -> "centre"
+            }
+            val near = hex.filter { o ->
+                o !== h && kotlin.math.abs(o.row - h.row) <= 1 &&
+                    kotlin.math.abs(colOf(o.col) - colOf(h.col)) <= 1
+            }.map { it.unitName }
+            val why = listOfNotNull(
+                band, side,
+                if (h.isCarry || h.unitName.equals(comp.carryName, true)) {
+                    "carry — corner/edge keeps it alive longest"
+                } else null,
+                if (h.items.isNotEmpty()) "holds ${h.items.joinToString(", ")}" else null,
+                if (near.isNotEmpty()) {
+                    "next to ${near.take(3).joinToString(", ")} (adjacency)"
+                } else {
+                    "isolated — no adjacency needed"
+                }
+            ).joinToString(" · ")
+            Text(
+                text = "${h.unitName}: $why.",
+                color = WebText, fontSize = 14.sp, lineHeight = 20.sp
+            )
+        }
+    }
+}
+
+/** 48dp-minimum chip used by the new controls (tap-target rule). */
+@Composable
+internal fun ProofChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (selected) WebGold else WebCard)
+            .border(1.dp, if (selected) WebGold else WebLine, RoundedCornerShape(999.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (selected) Color(0xFF1A1200) else WebText,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+internal fun JSONObject?.optUnlockLevel(): Int? =
+    if (this == null || isNull("level")) null else optInt("level").takeIf { it > 0 }
+
+@Composable
+internal fun RiotLegalFooter() {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = "Tactician's Forge isn't endorsed by Riot Games and doesn't reflect the views " +
+                "or opinions of Riot Games or anyone officially involved in producing or managing " +
+                "Riot Games properties. Riot Games, and all associated properties are trademarks " +
+                "or registered trademarks of Riot Games, Inc. Created under Riot Games' \"Legal " +
+                "Jibber Jabber\" policy using assets owned by Riot Games. Riot Games does not " +
+                "endorse or sponsor this project.",
+            color = WebMuted, fontSize = 12.sp, lineHeight = 17.sp
+        )
+        Text(
+            text = "© 2026 Tactician's Forge · No accounts · No ads · No analytics",
+            color = WebMuted, fontSize = 12.sp
+        )
+        Spacer(Modifier.height(4.dp))
+    }
+}

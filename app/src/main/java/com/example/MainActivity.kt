@@ -137,6 +137,7 @@ import com.example.ui.screens.MetaSnapshotsScreen
 import com.example.ui.screens.NativeBuilderScreen
 import com.example.ui.screens.NativeCalculatorsScreen
 import com.example.ui.screens.NativeFinderScreen
+import com.example.ui.screens.NativeGuidesScreen
 import com.example.ui.screens.NativeDailyScreen
 import com.example.ui.screens.NativeEarlyBoardsScreen
 import com.example.ui.screens.NativePersonalToolsScreen
@@ -539,12 +540,11 @@ private fun MainWorkspace(
                     if (!useNavRail) {
                         BottomNavBar(
                             currentTab = currentTab,
-                            // No tab is highlighted on tool/search/
-                            // favourites pages (website NAVPAGE mapping);
-                            // the Favourites pill highlights instead.
-                            highlightTab = overlayPage.isBlank(),
+                            overlayPage = overlayPage,
                             hasUnreadPatchUpdate = hasUnreadPatchUpdate,
-                            onSelectTab = selectTab
+                            onSelectTab = selectTab,
+                            onSearch = { overlayPage = "search" },
+                            onSaved = { overlayPage = "favourites" }
                         )
                     }
                 }
@@ -613,7 +613,7 @@ private fun MainWorkspace(
                         ) {
                             val contentModifier = Modifier
                                 .fillMaxSize()
-                                .padding(bottom = if (useNavRail) 64.dp else 54.dp)
+                                .padding(bottom = 8.dp)
                             val tabStateHolder = rememberSaveableStateHolder()
                             if (overlayPage.isNotBlank()) {
                                 when (overlayPage) {
@@ -686,6 +686,12 @@ private fun MainWorkspace(
                                         },
                                         modifier = contentModifier
                                     )
+                                    "guides" -> NativeGuidesScreen(
+                                        onBack = { overlayPage = "" },
+                                        onOpenNative = { page -> overlayPage = page },
+                                        onOpenPatches = { navigateToTab(AppTab.PATCHES) },
+                                        modifier = contentModifier
+                                    )
                                     "daily" -> NativeDailyScreen(
                                         onBack = { overlayPage = "" },
                                         modifier = contentModifier
@@ -751,8 +757,16 @@ private fun MainWorkspace(
                                         onBrowse = { navigateToTab(AppTab.TIERS) },
                                         onComps = { navigateToTab(AppTab.META) },
                                         onOpenTool = { page ->
-                                            if (page == "builder") builderCompId = ""
-                                            overlayPage = page
+                                            when (page) {
+                                                "builder" -> {
+                                                    builderCompId = ""
+                                                    overlayPage = page
+                                                }
+                                                "browse" -> navigateToTab(AppTab.TIERS)
+                                                "patches" -> navigateToTab(AppTab.PATCHES)
+                                                "unlocks" -> overlayPage = "guides"
+                                                else -> overlayPage = page
+                                            }
                                         },
                                         modifier = contentModifier
                                     )
@@ -889,20 +903,10 @@ private fun MainWorkspace(
                          }
                             }
                             FloatingOverlayPills(
-                                favouritesActive = overlayPage == "favourites",
                                 overlayRunning = isOverlayRunning,
                                 bottomPadding = if (useNavRail) 16.dp else 6.dp,
-                                onSearch = { overlayPage = "search" },
-                                onDiscord = {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://discord.gg/umsXNkMbSe"))
-                                        )
-                                    }
-                                },
-                                onFavourites = { overlayPage = "favourites" },
                                 onToggleOverlay = toggleOverlayAction,
-                                modifier = Modifier.align(Alignment.BottomCenter)
+                                modifier = Modifier.align(Alignment.BottomEnd)
                             )
                          }
                      }
@@ -966,10 +970,29 @@ private fun NavGlyph(tab: AppTab, color: Color, showPatchDot: Boolean) {
 @Composable
 private fun BottomNavBar(
     currentTab: AppTab,
-    highlightTab: Boolean,
+    overlayPage: String,
     hasUnreadPatchUpdate: Boolean,
-    onSelectTab: (AppTab) -> Unit
+    onSelectTab: (AppTab) -> Unit,
+    onSearch: () -> Unit,
+    onSaved: () -> Unit
 ) {
+    // Proof-approved declutter (20 Dec 2026): one bottom nav only —
+    // Home / Comps / Search / Browse / Saved. Discord lives on About;
+    // Patches is a Home tile. Internal tabs are unchanged.
+    data class NavItem(val key: String, val glyph: String, val label: String,
+                       val selected: Boolean, val onClick: () -> Unit)
+    val items = listOf(
+        NavItem("home", "\u2302", "Home",
+            overlayPage.isBlank() && currentTab == AppTab.HOME) { onSelectTab(AppTab.HOME) },
+        NavItem("comps", "\u265B", "Comps",
+            overlayPage.isBlank() && currentTab == AppTab.META) { onSelectTab(AppTab.META) },
+        NavItem("search", "\uD83D\uDD0D", "Search",
+            overlayPage == "search") { onSearch() },
+        NavItem("browse", "\u25A6", "Browse",
+            overlayPage.isBlank() && currentTab == AppTab.TIERS) { onSelectTab(AppTab.TIERS) },
+        NavItem("saved", "\u2605", "Saved",
+            overlayPage == "favourites") { onSaved() }
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -977,26 +1000,38 @@ private fun BottomNavBar(
     ) {
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SlateOutline))
         Row(modifier = Modifier.fillMaxWidth().height(62.dp)) {
-            AppTab.entries.forEach { tab ->
-                val selected = highlightTab && currentTab == tab
-                val color = if (selected) BrushedGold else MutedSlateText
+            items.forEach { item ->
+                val color = if (item.selected) BrushedGold else MutedSlateText
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clickable { onSelectTab(tab) }
+                        .clickable { item.onClick() }
                         .padding(top = 9.dp, bottom = 10.dp)
-                        .testTag("nav_${tab.key}"),
+                        .testTag("nav_${item.key}"),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    NavGlyph(
-                        tab = tab,
-                        color = color,
-                        showPatchDot = tab == AppTab.PATCHES && hasUnreadPatchUpdate
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = item.glyph,
+                            color = color,
+                            fontSize = 19.sp,
+                            lineHeight = 21.sp
+                        )
+                        if (item.key == "browse" && hasUnreadPatchUpdate) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 7.dp, y = (-1).dp)
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(BrushedGold)
+                            )
+                        }
+                    }
                     Text(
-                        text = stringResource(tab.labelRes),
+                        text = item.label,
                         color = color,
                         fontSize = 12.5.sp,
                         lineHeight = 15.sp,
@@ -1008,73 +1043,29 @@ private fun BottomNavBar(
     }
 }
 
-/** Floating actionbar: four 42dp pills (Search / Discord /
- *  Favs / Overlay), 6dp above the bottom nav (16dp in
- *  wide/rail mode). Search, Discord and Favs match the
- *  website actionbar; Overlay is the app-only live-match floating
- *  overlay toggle (restored 13 Dec 2026 at Jordon's request — the
- *  website has no equivalent, like notifications/updater). Pills
- *  share the row equally so all four fit a 360dp phone. */
+/** Floating pill: Overlay only (app-only live-match toggle, restored
+ *  13 Dec 2026). Search/Discord/Favourites pills were removed in the
+ *  20 Dec 2026 declutter — Search and Saved are in the bottom nav,
+ *  Discord is on About — so nothing covers content on every screen. */
 @Composable
 private fun FloatingOverlayPills(
-    favouritesActive: Boolean,
     overlayRunning: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
-    onSearch: () -> Unit,
-    onDiscord: () -> Unit,
-    onFavourites: () -> Unit,
     onToggleOverlay: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier
-            .widthIn(max = 560.dp)
-            .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .padding(bottom = bottomPadding),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically
     ) {
         OverlayPill(
             containerColor = DeepSlate,
-            borderColor = SlateOutline,
-            onClick = onSearch,
-            modifier = Modifier.weight(1f)
-        ) {
-            Text(text = "\uD83D\uDD0D", fontSize = 16.sp, lineHeight = 18.sp)
-            PillLabel("Search", MistText)
-        }
-        OverlayPill(
-            containerColor = DiscordBlurple,
-            borderColor = DiscordBlurple,
-            onClick = onDiscord,
-            modifier = Modifier.weight(1f)
-        ) {
-            DiscordGlyph(modifier = Modifier.size(20.dp))
-            PillLabel("Discord", Color.White)
-        }
-        OverlayPill(
-            containerColor = DeepSlate,
-            borderColor = if (favouritesActive) BrushedGold else SlateOutline,
-            onClick = onFavourites,
-            modifier = Modifier.weight(1f)
-        ) {
-            Text(
-                text = if (favouritesActive) "\u2605" else "\u2606",
-                color = if (favouritesActive) BrushedGold else MistText,
-                fontSize = 16.sp,
-                lineHeight = 18.sp
-            )
-            PillLabel(
-                "Favs",
-                if (favouritesActive) BrushedGold else MistText
-            )
-        }
-        OverlayPill(
-            containerColor = DeepSlate,
             borderColor = if (overlayRunning) BrushedGold else SlateOutline,
             onClick = onToggleOverlay,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.widthIn(min = 120.dp)
         ) {
             OverlayGlyph(
                 color = if (overlayRunning) BrushedGold else MistText,
@@ -1117,7 +1108,7 @@ private fun OverlayPill(
         color = containerColor,
         border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
         shadowElevation = 4.dp,
-        modifier = modifier.height(42.dp).clickable { onClick() }
+        modifier = modifier.height(48.dp).clickable { onClick() }
     ) {
         Row(
             modifier = Modifier
@@ -1224,6 +1215,57 @@ private fun HomeScreen(
                 liveVersionInfo = liveVersionInfo,
                 showCountPill = wide
             )
+            // Freshness badge + top search + two big actions first
+            // (20 Dec 2026 declutter, matching the website).
+            Text(
+                text = "LIVE patch " +
+                    (liveVersionInfo?.livePatchVersion?.takeIf { it.isNotBlank() } ?: "unknown") +
+                    " \u00b7 $liveCompCount live comps \u00b7 PBE " +
+                    (liveVersionInfo?.pbePatchVersion?.takeIf { it.isNotBlank() } ?: "unknown") +
+                    " \u00b7 $pbeCompCount PBE comps",
+                color = BrushedGold, fontSize = 12.5.sp, fontWeight = FontWeight.Bold
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(DeepSlate)
+                    .border(1.dp, SlateOutline, RoundedCornerShape(12.dp))
+                    .clickable { onOpenTool("search") }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    "\uD83D\uDD0D Search champions, items, augments, comps\u2026",
+                    color = MutedSlateText, fontSize = 15.sp, maxLines = 1
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier.weight(1f).height(56.dp)
+                        .clip(RoundedCornerShape(14.dp)).background(BrushedGold)
+                        .clickable { onComps() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("\u265B Best comps", color = DeepGoldOnPrimary,
+                        fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+                Box(
+                    modifier = Modifier.weight(1f).height(56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(WebTeal.copy(alpha = 0.12f))
+                        .border(1.dp, WebTeal, RoundedCornerShape(14.dp))
+                        .clickable { onOpenTool("finder") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("\uD83C\uDFAF What do I play?", color = WebTeal,
+                        fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
             // Website mobile: header + both halves + tools + foot fit
             // one screen (halves flex, min 150px). Uncapped weight(1f)
             // heroes pushed the tier-list tile and foot off-screen and
@@ -1256,14 +1298,14 @@ private fun HomeScreen(
                     title = "BROWSE",
                     subtitle = "Champions \u00B7 Items \u00B7 Augments",
                     artworkUrl = "https://js-tft.co.uk/assets/home/Ahri_0.jpg",
-                    modifier = Modifier.height(if (short) 132.dp else 215.dp),
+                    modifier = Modifier.height(if (short) 110.dp else 150.dp),
                     onClick = onBrowse
                 )
                 HomeHero(
                     title = "COMPOSITIONS",
                     subtitle = "$liveCompCount live comps \u00B7 $pbeCompCount PBE comps",
                     artworkUrl = "https://js-tft.co.uk/assets/home/Yone_0.jpg",
-                    modifier = Modifier.height(if (short) 132.dp else 215.dp),
+                    modifier = Modifier.height(if (short) 110.dp else 150.dp),
                     onClick = onComps
                 )
                 if (!scrollHome) Spacer(modifier = Modifier.weight(1f))
@@ -1271,7 +1313,8 @@ private fun HomeScreen(
             HomeToolTiles(onOpenTool = onOpenTool)
             Text(
                 text = "Unofficial companion \u2014 not endorsed by Riot Games. " +
-                    "No ads \u00B7 fast \u00B7 works offline once installed.",
+                    "No ads \u00b7 no account \u00b7 works offline once installed. " +
+                    "Full legal notice on About.",
                 color = WebMuted2,
                 fontSize = 11.5.sp,
                 lineHeight = 15.sp,
@@ -1459,21 +1502,17 @@ private fun HomeHero(
 
 @Composable
 private fun HomeToolTiles(onOpenTool: (String) -> Unit) {
+    // 2x2 plain-English tiles (20 Dec 2026). Daily game, tier-list
+    // builder and calculators live under Browse/More, as on the website.
     val tiles = listOf(
-        Triple("\uD83E\uDDE9 Team builder", "Build a board, see traits live, copy a Team Planner code", "builder"),
-        Triple("\uD83C\uDFAF Comp finder", "Tick what you own \u2014 comps ranked by overlap", "finder"),
-        Triple("\uD83E\uDDEE Calculators", "Roll odds, DPS, tankiness and augment odds", "tools"),
-        Triple("\uD83C\uDFC6 Champion tier list", "Every champion ranked S to X by the comps they appear in", "tierlist"),
-        Triple("\uD83D\uDDD3\uFE0F Daily game", "Guess today's champion and gear \u2014 local streak, share text", "daily"),
-        Triple("\uD83C\uDF31 Early-game boards", "What to play at Stage 2, 3 and 4, comp by comp", "early"),
-        Triple("\uD83D\uDCCB Tier-list builder", "Your own S\u2013D list \u2014 share as text or image", "tierbuilder"),
-        Triple("\uD83E\uDDF0 Personal tools", "Slam helper, played-in-comps, favourite patch changes, backup", "personal")
+        Triple("\uD83E\uDDE9 Builder", "Build a board, copy a Team Planner code", "builder"),
+        Triple("\u25A6 Browse", "Champions, items, augments, guides", "browse"),
+        Triple("\uD83D\uDD13 Unlocks", "Every locked champion's exact quest", "unlocks"),
+        Triple("\u25A4 Patch", "Patch notes and what changed", "patches")
     )
-    // Desktop/wide: square tiles (4 across), matching the website.
-    // Phones keep the compact 3-column row.
     BoxWithConstraints {
     val wideTiles = maxWidth >= 900.dp
-    val columns = if (wideTiles) 4 else 3
+    val columns = if (wideTiles) 4 else 2
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         tiles.chunked(columns).forEach { rowTiles ->
             Row(
@@ -2005,6 +2044,7 @@ private fun GlobalSearchPage(
     modifier: Modifier = Modifier
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var searchType by rememberSaveable { mutableStateOf("all") }
     val q = query.trim().lowercase()
     WebPage(modifier = modifier) {
         PageBack("\u2190 Home", onBack)
@@ -2032,6 +2072,37 @@ private fun GlobalSearchPage(
             ),
             modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
         )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(bottom = 10.dp)
+        ) {
+            listOf(
+                "all" to "All", "champs" to "Champions", "items" to "Items",
+                "augs" to "Augments", "comps" to "Comps"
+            ).forEach { (type, label) ->
+                val selected = searchType == type
+                Box(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (selected) BrushedGold else DeepSlate)
+                        .border(
+                            1.dp,
+                            if (selected) BrushedGold else SlateOutline,
+                            RoundedCornerShape(999.dp)
+                        )
+                        .clickable { searchType = type }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        color = if (selected) DeepGoldOnPrimary else MistText,
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1
+                    )
+                }
+            }
+        }
 
         if (q.isEmpty()) {
             val quickCards = listOf(
@@ -2109,15 +2180,35 @@ private fun GlobalSearchPage(
             if (matchedChampions.isEmpty() && matchedItems.isEmpty() &&
                 matchedAugments.isEmpty() && matchedComps.isEmpty()
             ) {
-                Text(
-                    "No results for \u201C$query\u201D.",
-                    color = MutedSlateText,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp)
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "Nothing matches \u201C$query\u201D. Try a champion, item, augment or comp name.",
+                        color = MutedSlateText,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center
+                    )
+                    Box(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(BrushedGold)
+                            .clickable { query = "" }
+                            .padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "Clear search",
+                            color = DeepGoldOnPrimary,
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
-            if (matchedChampions.isNotEmpty()) {
+            if (matchedChampions.isNotEmpty() && (searchType == "all" || searchType == "champs")) {
                 PageH2("Champions")
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     matchedChampions.forEach { champion ->
@@ -2138,7 +2229,7 @@ private fun GlobalSearchPage(
                     }
                 }
             }
-            if (matchedItems.isNotEmpty()) {
+            if (matchedItems.isNotEmpty() && (searchType == "all" || searchType == "items")) {
                 PageH2("Items")
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     matchedItems.forEach { item ->
@@ -2153,7 +2244,7 @@ private fun GlobalSearchPage(
                     }
                 }
             }
-            if (matchedAugments.isNotEmpty()) {
+            if (matchedAugments.isNotEmpty() && (searchType == "all" || searchType == "augs")) {
                 PageH2("Augments")
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     matchedAugments.forEach { augment ->
@@ -2168,7 +2259,7 @@ private fun GlobalSearchPage(
                     }
                 }
             }
-            if (matchedComps.isNotEmpty()) {
+            if (matchedComps.isNotEmpty() && (searchType == "all" || searchType == "comps")) {
                 PageH2("Comps")
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     matchedComps.forEach { comp ->

@@ -49,6 +49,29 @@ mobile-app UI. Phones keep the bottom nav plus a back button (see below).
   available (copy fallback) and the app now copies/imports the same
   full `https://js-tft.co.uk/#/builder/…` link.
 
+- **Proof-approved upgrades (20 Dec 2026, Jordon approved)** — one bottom
+  nav (Home / Comps / Search / Browse / Saved; floating Search/Discord/
+  Favourites bar removed, Discord on About/footer, full Riot legal footer
+  on every page); Home top search + freshness badges (LIVE/PBE patch,
+  updated-ago, games) + Best comps / What do I play? + 2x2 tiles
+  (Builder/Browse/Unlocks/Patch) + top comp with honest sample label;
+  Comps search + 4 tier chips with the rest behind Filters (active count),
+  4-stat cards, in-comp buff/nerf chips from the latest listed patch diff
+  only, 🔓 locked units, one Match-sample/Calculated label, empty-state
+  clear-filters; comp detail unlock path in every comp (exact quest +
+  level gate or no gate, Riot fact; pre-unlock opener plan, Curated),
+  Mirror / Carry-left / Carry-right hex variants with plain-English
+  why-here reasons, honest-numbers block (Match sample / Calculated /
+  Curated / Riot fact; augments carry no win-rates — none invented),
+  Team Planner champions-only label; finder why-it-fits, component→item
+  fit, contested/pivot and unlock warnings, no fake win %; builder
+  plain-English warnings (locked/level-gate/adjacency/front-back line)
+  and paste-to-import of planner code OR share link (share image already
+  existed); search type chips + 🔓 badges + empty clear; offline banner
+  names saved patch/date; 48px minimum tap targets. Android app mirrors
+  these natively (patch page stays website-only per earlier decision).
+  No accounts/sign-in/contact/ads/analytics added; source notes and
+  email stay hidden; own comp/tier data stays parked pending Riot.
 - **Smart hex boards (18 Dec 2026)** — comp boards are placed by a
   deterministic trait/unit-aware algorithm in `fetch_comps.py`
   (`place_hexes`): tanks front-centre, bruisers front edge/second row,

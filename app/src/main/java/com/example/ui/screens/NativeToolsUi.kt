@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -109,7 +110,7 @@ internal fun WebChip(label: String, selected: Boolean = false, iconUrl: String? 
         .background(if (selected) WebGold.copy(alpha = 0.14f) else WebCard)
         .border(1.dp, if (selected) WebGold else WebLine, RoundedCornerShape(999.dp))
     if (onClick != null) m = m.clickable { onClick() }
-    Row(m.padding(start = 5.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+    Row(m.defaultMinSize(minHeight = 48.dp).padding(start = 5.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (iconUrl != null) WebThumb(iconUrl, label)
         Text(label, color = WebText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -162,7 +163,7 @@ internal fun WebButton(text: String, kind: String = "gold", modifier: Modifier =
     val bg = when (kind) { "gold" -> WebGold; "teal" -> WebTeal.copy(alpha = 0.12f); else -> WebCard }
     val fg = when (kind) { "gold" -> Color(0xFF1A1200); "teal" -> WebTeal; else -> WebText }
     val border = when (kind) { "teal" -> WebTeal; "ghost" -> WebLine; else -> Color.Transparent }
-    Box(modifier.clip(RoundedCornerShape(14.dp)).background(bg)
+    Box(modifier.defaultMinSize(minHeight = 48.dp).clip(RoundedCornerShape(14.dp)).background(bg)
         .border(1.dp, border, RoundedCornerShape(14.dp)).clickable { onClick() }
         .padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
         Text(text, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,

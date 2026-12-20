@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -196,6 +197,10 @@ import com.example.ui.components.sortCompUnitsByCostAscending
 import com.example.ui.components.traitAccentColor
 import com.example.ui.util.DisplayRefreshRateHelper
 import com.example.ui.screens.compTrustText
+import com.example.ui.screens.patchChipsFor
+import com.example.ui.screens.relAgoText
+import com.example.ui.screens.rememberNativeCatalog
+import com.example.ui.screens.unlockFor
 import com.example.ui.screens.groupCompsByTier
 import com.example.data.model.hasRealStats
 import com.example.ui.theme.ArcaneCyan
@@ -2046,7 +2051,7 @@ private fun OverlayDrawerContent(
                                 }
                             },
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(48.dp)
                                 .testTag("overlay_extend_full_width_button")
                         ) {
                             Icon(
@@ -2064,7 +2069,7 @@ private fun OverlayDrawerContent(
                             IconButton(
                                 onClick = onResetExpandedSize,
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(48.dp)
                                     .testTag("overlay_reset_size_button")
                             ) {
                                 Icon(
@@ -2079,7 +2084,7 @@ private fun OverlayDrawerContent(
                         IconButton(
                             onClick = { sessionState.toggleOpacityControl() },
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(48.dp)
                                 .testTag("overlay_opacity_button")
                         ) {
                             Icon(
@@ -2096,7 +2101,7 @@ private fun OverlayDrawerContent(
                         IconButton(
                             onClick = onRefresh,
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(48.dp)
                                 .testTag("overlay_refresh_button")
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = "Refresh comps & favorites", tint = ArcaneCyan, modifier = Modifier.size(16.dp))
@@ -2104,7 +2109,7 @@ private fun OverlayDrawerContent(
                         IconButton(
                             onClick = onCloseDrawer,
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(48.dp)
                                 .testTag("overlay_minimize_bubble_button")
                         ) {
                             Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close overlay drawer (keep bauble visible)", tint = MistText, modifier = Modifier.size(18.dp))
@@ -2123,6 +2128,37 @@ private fun OverlayDrawerContent(
                             .padding(top = 6.dp, bottom = 4.dp)
                     )
                 }
+
+                        // A/C (20 Dec 2026): freshness line + offline/stale banner.
+                        // Patch/games/update time come from the comps themselves;
+                        // unknown values are named unknown, never invented.
+                        if (selectedComp == null && envAllComps.isNotEmpty()) {
+                            val freshPatch = envAllComps.map { it.patchTag }
+                                .filter { it.isNotBlank() }
+                                .groupingBy { it }.eachCount()
+                                .maxByOrNull { it.value }?.key ?: "unknown"
+                            val freshUpdated = envAllComps.maxOfOrNull { it.updatedAtMillis } ?: 0L
+                            val freshGames = envAllComps.sumOf { it.games }
+                            val isStale = freshUpdated <= 0L ||
+                                System.currentTimeMillis() - freshUpdated > 6L * 60L * 60L * 1000L
+                            Text(
+                                text = if (isStale) {
+                                    "Offline / stale — showing saved patch $freshPatch data, " +
+                                        relAgoText(freshUpdated) + ". Tap refresh when back online."
+                                } else {
+                                    "Patch $freshPatch · " + relAgoText(freshUpdated) +
+                                        if (freshGames > 0L) " · Match sample" else ""
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = if (isStale) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isStale) BrightGold else MutedSlateText,
+                                maxLines = 2,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                                    .testTag("overlay_freshness_line")
+                            )
+                        }
 
                         // Compact single filter strip while browsing comps list
                         if (selectedComp == null) {
@@ -2178,6 +2214,14 @@ private fun OverlayDrawerContent(
                                         onSearchFocusChanged(false)
                                     }
                                     sessionState.toggleArmyFinder()
+                                }
+                                OverlayEnvChip(
+                                    label = "From my start",
+                                    selected = sessionState.isArmyFinderOpen,
+                                    icon = Icons.Default.Search,
+                                    accentColor = BrightGold
+                                ) {
+                                    sessionState.updateArmyFinderOpen(true)
                                 }
                                 TierRank.entries.forEach { t ->
                                     val tColor = when (t) {
@@ -2341,7 +2385,7 @@ private fun OverlayDrawerContent(
                                                 )
                                                 IconButton(
                                                     onClick = { sessionState.closeChampionInspector() },
-                                                    modifier = Modifier.size(32.dp)
+                                                    modifier = Modifier.size(48.dp)
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Default.Close,
@@ -2427,22 +2471,23 @@ private fun OverlayDrawerContent(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MutedSlateText
                                         )
-                                        if (sessionState.hasActiveArmyFilters) {
+                                        if (sessionState.hasActiveArmyFilters || tierFilter != null) {
                                             Surface(
                                                 onClick = {
                                                     onSearchFocusChanged(false)
                                                     sessionState.clearArmyFilters()
+                                                    tierFilter?.let { sessionState.toggleTierFilter(it) }
                                                 },
                                                 shape = RoundedCornerShape(8.dp),
                                                 color = ArcaneCyan.copy(alpha = 0.16f),
                                                 border = BorderStroke(1.dp, ArcaneCyan.copy(alpha = 0.6f))
                                             ) {
                                                 Text(
-                                                    text = "Clear Find Filters",
+                                                    text = "Clear all filters",
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = ArcaneCyan,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).padding(horizontal = 10.dp, vertical = 5.dp)
                                                 )
                                             }
                                         }
@@ -3183,7 +3228,7 @@ private fun OverlayCompLeftDetailPane(
                     IconButton(
                         onClick = onToggleFavorite,
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(48.dp)
                             .testTag("overlay_detail_fav_${comp.id}")
                     ) {
                         Icon(
@@ -3196,7 +3241,7 @@ private fun OverlayCompLeftDetailPane(
                     IconButton(
                         onClick = onBackToComps,
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(48.dp)
                             .testTag("overlay_detail_close_button")
                     ) {
                         Icon(
@@ -3208,6 +3253,12 @@ private fun OverlayCompLeftDetailPane(
                     }
                 }
             }
+
+            Text(
+                text = "Team Planner code copies champions only — items and augments stay in this guide.",
+                fontSize = 10.sp,
+                color = MutedSlateText
+            )
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -3250,12 +3301,45 @@ private fun OverlayCompLeftDetailPane(
                 }
             }
 
+            // B (20 Dec 2026): Standard/Mirror/Carry-side hex variants,
+            // unlock path, buff/nerf chips, honest-numbers labels.
+            var hexMode by remember(comp.id) { mutableStateOf("normal") }
+            val carryPlacement = comp.hexPlacements.firstOrNull { it.isCarry }
+                ?: comp.hexPlacements.firstOrNull { it.unitName.equals(comp.carryName, true) }
+            val mirrored = when (hexMode) {
+                "mirror" -> true
+                "carry-left" -> (carryPlacement?.col ?: 3) > 3
+                "carry-right" -> (carryPlacement?.col ?: 3) < 3
+                else -> false
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    "normal" to "Standard", "mirror" to "Mirror",
+                    "carry-left" to "Carry left", "carry-right" to "Carry right"
+                ).forEach { (mode, label) ->
+                    OverlayEnvChip(label, hexMode == mode) { hexMode = mode }
+                }
+            }
+            Text(
+                text = "Mirror / carry-side swaps left and right only — same units, same rows. " +
+                    "Use the side that puts your carry away from the enemy carry. [Calculated]",
+                fontSize = 10.sp,
+                color = MutedSlateText
+            )
             TftInteractiveHexBoard(
-                comp = comp,
+                comp = if (mirrored) {
+                    comp.copy(hexPlacements = comp.hexPlacements.map { it.copy(col = 6 - it.col) })
+                } else {
+                    comp
+                },
                 champions = champions,
                 onChampionClick = onChampionClick,
                 compact = true
             )
+            OverlayProofSections(comp = comp)
 
             CompFullBoardRosterSection(
                 comp = comp,
@@ -3391,7 +3475,7 @@ private fun OverlayCompCard(
                     IconButton(
                         onClick = onToggleFavorite,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .testTag("overlay_fav_${comp.id}")
                     ) {
                         Icon(
@@ -3429,6 +3513,7 @@ private fun OverlayCompCard(
                     }
                 }
             }
+            OverlayCardProofLine(comp = comp)
 
             if (!expanded) {
                 Spacer(Modifier.height(5.dp))
@@ -3561,7 +3646,7 @@ private fun OverlayCopyCodeButton(
         shape = RoundedCornerShape(8.dp),
         color = accent.copy(alpha = if (copied) 0.24f else 0.14f),
         border = BorderStroke(1.dp, accent.copy(alpha = if (copied) 0.95f else 0.65f)),
-        modifier = Modifier.testTag(testTag)
+        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag(testTag)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
@@ -3601,7 +3686,8 @@ private fun OverlayEnvChip(
         onClick = onClick,
         shape = RoundedCornerShape(9.dp),
         color = if (selected) accentColor.copy(alpha = 0.24f) else SlateElevated,
-        border = BorderStroke(1.dp, if (selected) accentColor else SlateOutline)
+        border = BorderStroke(1.dp, if (selected) accentColor else SlateOutline),
+        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -3686,7 +3772,7 @@ private fun OverlayOpacityControlBar(
                 ),
                 modifier = Modifier
                     .weight(1f)
-                    .height(28.dp)
+                    .height(48.dp)
                     .semantics { contentDescription = "$sliderDesc: $percent%" }
                     .testTag("overlay_opacity_slider")
             )
@@ -3738,7 +3824,7 @@ private fun OverlayOpacityPresetChip(
             width = 1.dp,
             color = if (selected) ArcaneCyan else SlateOutline.copy(alpha = 0.7f)
         ),
-        modifier = Modifier.testTag(testTag)
+        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag(testTag)
     ) {
         Text(
             text = label,
@@ -3750,3 +3836,159 @@ private fun OverlayOpacityPresetChip(
     }
 }
 
+
+/* ---- Overlay A+B proof sections (20 Dec 2026) ----
+   Reads the same guides/patch-diff data as the app screens via
+   rememberNativeCatalog; nothing invented, no augment win-rates. */
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OverlayCardProofLine(comp: MetaComp) {
+    val catalog = rememberNativeCatalog() ?: return
+    val names = (comp.hexPlacements.map { it.unitName } + comp.coreUnits).distinct()
+    val locked = names.mapNotNull { catalog.unlockFor(it) }
+    val (patchKey, chips) = catalog.patchChipsFor(comp)
+    if (locked.isEmpty() && chips.isEmpty()) return
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(top = 5.dp)
+    ) {
+        if (locked.isNotEmpty()) {
+            Text(
+                text = "🔓 Locked: " + locked.joinToString(", ") { u ->
+                    u.name + (u.level?.let { " (Lv $it)" } ?: "")
+                },
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = BrightGold,
+                maxLines = 2
+            )
+        }
+        if (chips.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                chips.forEach { (subject, isBuff) ->
+                    Text(
+                        text = if (isBuff) "▲ Buffed: $subject" else "▼ Nerfed: $subject",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isBuff) ArcaneCyan else NerfCrimson,
+                        maxLines = 1
+                    )
+                }
+                if (patchKey.isNotBlank()) {
+                    Text(
+                        text = "$patchKey balance",
+                        fontSize = 10.sp,
+                        color = MutedSlateText,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OverlayProofSections(comp: MetaComp) {
+    val catalog = rememberNativeCatalog()
+    val names = (comp.hexPlacements.map { it.unitName } + comp.coreUnits).distinct()
+    val locked = catalog?.let { d -> names.mapNotNull { d.unlockFor(it) } }.orEmpty()
+    val (patchKey, chips) = if (catalog == null) {
+        "" to emptyList()
+    } else {
+        catalog.patchChipsFor(comp)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (chips.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                chips.forEach { (subject, isBuff) ->
+                    Text(
+                        text = if (isBuff) "▲ Buffed: $subject" else "▼ Nerfed: $subject",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isBuff) ArcaneCyan else NerfCrimson,
+                        maxLines = 1
+                    )
+                }
+                if (patchKey.isNotBlank()) {
+                    Text(
+                        text = "$patchKey balance",
+                        fontSize = 10.sp,
+                        color = MutedSlateText,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        Text(
+            text = "🔓 Unlock path" +
+                if (locked.isNotEmpty()) " — ${locked.size} locked unit" +
+                    if (locked.size == 1) "" else "s" else "",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = BrightGold
+        )
+        when {
+            catalog == null -> Text(
+                text = "Unlock data is still loading.",
+                fontSize = 11.sp, color = MutedSlateText
+            )
+            locked.isEmpty() -> Text(
+                text = "No unlockable units in this comp — every unit can be bought " +
+                    "from the shop as normal. [Riot fact]",
+                fontSize = 11.sp, color = MistText
+            )
+            else -> {
+                locked.forEach { u ->
+                    Text(
+                        text = "🔓 ${u.name}: ${u.condition} " +
+                            (u.level?.let { "Level $it required." } ?: "No level gate.") +
+                            " [Riot fact]",
+                        fontSize = 11.sp, color = MistText
+                    )
+                }
+                val subs = comp.earlyUnits
+                    .filter { catalog.unlockFor(it) == null }.distinct()
+                Text(
+                    text = "Until they unlock: " + if (subs.isNotEmpty()) {
+                        "field the opener — ${subs.joinToString(", ")} — and hold items " +
+                            "on the opener holder, then swap across. [Curated]"
+                    } else {
+                        "field your strongest shop units and hold items on a temporary " +
+                            "holder, then swap across. [Curated]"
+                    },
+                    fontSize = 11.sp, color = MistText
+                )
+            }
+        }
+        Text(
+            text = "Honest numbers",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = BrightGold
+        )
+        Text(
+            text = "[Match sample] " + if (comp.hasRealStats) {
+                "${comp.games} games, patch ${comp.patchTag.ifBlank { "unknown" }}, " +
+                    relAgoText(comp.updatedAtMillis) + "."
+            } else {
+                "no ranked games behind this guide yet — stats forming, so no figures are shown."
+            },
+            fontSize = 11.sp, color = MistText
+        )
+        Text(
+            text = "[Calculated] Tier is calculated from avg place. " +
+                "[Curated] Board, items, augments and level guide are curated guidance. " +
+                "[Riot fact] Unlock quests, level gates and patch changes are Riot's stated facts. " +
+                "Augments carry no win-rates here — that data does not exist, so none is invented.",
+            fontSize = 11.sp, color = MistText
+        )
+    }
+}

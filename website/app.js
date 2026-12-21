@@ -607,6 +607,22 @@ function conditionalLogicLines(c) {
   return lines;
 }
 
+/* Comp-detail conditional section (fix 22 Dec 2026): renderCompDetail
+   has called conditionalLogicHtml since the A+B push but the function
+   was never defined — every comp page threw and stayed on the loading
+   screen. Defined now from conditionalLogicLines, matching the app's
+   "If you get it — conditional calls" card and the concept's
+   IF YOU GET IT rows. */
+function conditionalLogicHtml(c) {
+  const lines = conditionalLogicLines(c);
+  if (!lines.length) return "";
+  return `<section class="conditional-logic">
+    <div class="rb-sec-head pink">IF YOU GET IT</div>
+    <p class="muted small" style="margin-bottom:8px">Decisions for the emblem, artifact, opener and augment choices this comp actually lists. Built from the board above — nothing invented.</p>
+    ${lines.map(([t, b]) => `<div class="card cond-row"><p class="kv"><b>${esc(t)}:</b> ${esc(b)}</p></div>`).join("")}
+  </section>`;
+}
+
 function fallbackCopy(text, done, fail) {
   try {
     const ta = document.createElement("textarea");
@@ -909,86 +925,103 @@ function compOfTheDay() {
   const day = Math.floor(Date.now() / 86400000);
   return list[day % list.length];
 }
+/* Reborn home (22 Dec 2026): the concept Jordon approved — home is
+   today's game, not a menu. Flat dark cards, a patch stamp, ONE hero
+   (Comp of the Day, gold border, teal COPY CODE), wide top-comp rows,
+   favourites patch-diff rows and Play Tonight list rows. No splash
+   halves, no giant gold button row. */
+function homePatchStampHtml() {
+  const liveGames = ((COMPS && COMPS.live) || []).reduce((s, c) => s + (Number(c.games) || 0), 0);
+  return `<div class="rb-stamp">
+    <div class="rb-stamp-main">PATCH ${esc(livePatchLabel())} · LIVE</div>
+    <div class="rb-stamp-sub">Data ${esc(relAgo(compsStampFor("live")))}${liveGames ? " · " + esc(fmtNum(liveGames)) + " games" : ""} · PBE ${esc(pbePatchLabel())} separate</div>
+  </div>`;
+}
 function homeCotdHtml() {
   const c = compOfTheDay();
   if (!c) return "";
   const r = itemRolesFor(c);
-  const line = (label, list) => list.length ? `<p class="kv" style="margin:2px 0"><b>${label}:</b> ${list.map(h => esc(h.unit) + " — " + esc((h.items || []).join(", "))).join(" · ")}</p>` : "";
-  return `<div class="card cotd-card">
-    <div class="comp-top"><b>⭐ Comp of the Day — ${esc(c.title)}</b>${tierPill(c.tier)}</div>
-    <div class="comp-meta">${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) + " · top 4 " + esc(String(c.top4Rate)) + "% · win " + esc(String(c.winRate)) + "% · " + esc(fmtNum(c.games)) + " games" : "stats forming"} · ${esc(c.playstyle || "")} · same pick all day, from today's LIVE data</div>
+  const carry = r.carry[0], tank = r.tank[0];
+  return `<div class="rb-cotd">
+    <div class="rb-sec-head gold">★ COMP OF THE DAY</div>
+    <div class="rb-cotd-top"><span class="rb-tier tier-${esc(c.tier || "C")}">${esc(c.tier || "?")}</span><span class="rb-cotd-title">${esc(c.title)}</span></div>
+    <div class="rb-stats">${hasRealStats(c) ? "Avg " + esc(String(c.avgPlacement)) + " · Top4 " + esc(String(c.top4Rate)) + "% · Win " + esc(String(c.winRate)) + "%" : "Stats forming"}${c.playstyle ? " · " + esc(c.playstyle) : ""} · same pick all day</div>
     ${compRosterHtml(c)}
-    ${line("⚔ Carry items", r.carry)}
-    ${line("🛡 Tank items", r.tank)}
-    <div class="btn-row" style="margin-top:10px">
-      <a class="btn gold" href="#/comp/${encodeURIComponent(c.id)}">Open the comp</a>
-      ${copyCodeBtnHtml(c)}
+    ${carry ? `<p class="rb-line"><b>⚔ Carry:</b> ${esc(carry.unit)} — ${esc((carry.items || []).join(" / "))}</p>` : ""}
+    ${tank ? `<p class="rb-line"><b>🛡 Tank:</b> ${esc(tank.unit)} — ${esc((tank.items || []).join(" / "))}</p>` : ""}
+    <div class="rb-actions">
+      ${copyCodeBtnHtml(c, "rb-copy")}
+      <a class="btn ghost" href="#/comp/${encodeURIComponent(c.id)}">Open the comp</a>
       <button type="button" class="btn ghost" data-comp-overlay="${esc(c.id)}">📌 Play in overlay</button>
       <button type="button" class="btn ghost" data-discordcopy="${esc(c.id)}">💬 Copy for Discord</button>
     </div>
   </div>`;
 }
+function homeTopCompsHtml() {
+  const top = ((COMPS && COMPS.live) || []).filter(c => hasRealStats(c))
+    .slice().sort((a, b) => (a.avgPlacement ?? 99) - (b.avgPlacement ?? 99)).slice(0, 4);
+  if (!top.length) return "";
+  return `<div class="rb-sec-head teal">TOP COMPS — PATCH ${esc(livePatchLabel())}</div>
+  <div class="rb-rows">${top.map(c => `<a class="rb-row" href="#/comp/${encodeURIComponent(c.id)}">
+    <span class="rb-tier sm tier-${esc(c.tier || "C")}">${esc(c.tier || "?")}</span>
+    <span class="rb-row-main"><b>${esc(c.title)}</b><span class="rb-row-sub">Avg ${esc(String(c.avgPlacement))} · Top4 ${esc(String(c.top4Rate))}% · Win ${esc(String(c.winRate))}%${c.playstyle ? " · " + esc(c.playstyle) : ""}</span></span>
+    <span class="rb-row-faces">${(c.hex || []).slice(0, 5).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[(D19.championCosts && D19.championCosts[h.unit]) || h.cost] || "c1", h.items)).join("")}</span>
+  </a>`).join("")}</div>`;
+}
 function homePlayTonightHtml() {
   const cotd = compOfTheDay();
-  return `<h2 class="home-h">Play tonight</h2>
-  <div class="home-tools play-tonight">
-    <a class="home-tool" href="#/finder"><b>🎯 I got… what do I play?</b><span>Tick what you hit — emblem, items, opener — get the line, the reason and what to avoid</span></a>
-    ${cotd ? `<button type="button" class="home-tool as-btn" data-comp-overlay="${esc(cotd.id)}"><b>📌 Overlay — ${esc(cotd.title)}</b><span>Board, carry + tank items and stage plan prefilled in a floating window</span></button>` : ""}
-    <a class="home-tool" href="#/daily"><b>🎲 Daily game</b><span>Six guesses, local streak — no account, nothing uploaded</span></a>
-    <a class="home-tool" href="#/beginner"><b>🔰 Beginner path</b><span>Your first-10-games path with a tick-off list, plus the econ and positioning basics</span></a>
+  const liveN = ((COMPS && COMPS.live) || []).length;
+  const row = (href, title, sub, extra) => `<a class="rb-row rb-link-row" href="${href}"${extra || ""}><span class="rb-row-main"><b>»&ensp;${title}</b><span class="rb-row-sub">${sub}</span></span></a>`;
+  return `<div class="rb-sec-head teal">PLAY TONIGHT</div>
+  <div class="rb-rows">
+    ${row("#/finder", "I got… what do I play?", "Tap what you hit — get the comp + the reason")}
+    ${cotd ? `<button type="button" class="rb-row rb-link-row as-btn" data-comp-overlay="${esc(cotd.id)}"><span class="rb-row-main"><b>»&ensp;Open overlay</b><span class="rb-row-sub">Ghost coach over your game — ${esc(cotd.title)} prefilled</span></span></button>` : ""}
+    ${row("#/daily", "Daily game", "Six guesses, local streak — no account, nothing uploaded")}
+    ${row("#/beginner", "Beginner path + econ trainer", "The first TFT path a new player can actually finish")}
+    <div class="rb-row rb-link-row no-link"><span class="rb-row-main"><b>»&ensp;Offline pack ready</b><span class="rb-row-sub">${liveN} comps cached · works with no signal</span></span></div>
   </div>`;
 }
 function homeFavPatchHtml() {
   const ids = (favs.comps || []).slice(0, 3);
   const comps = ids.map(id => compById(id)).filter(Boolean);
   if (!comps.length) return "";
-  return `<h2 class="home-h">Your saved comps — what the latest patch did</h2>
-  ${comps.map(c => `<a class="comp-card" href="#/comp/${encodeURIComponent(c.id)}"><div class="comp-top"><b>${esc(c.title)}</b>${tierPill(c.tier)}</div>${patchChangeChipsHtml(c) || `<div class="comp-meta">No listed change for this comp's units or items in the latest patch diff.</div>`}${compRosterHtml(c)}</a>`).join("")}`;
+  return `<div class="rb-sec-head pink">YOUR FAVOURITES — PATCH DIFF</div>
+  <div class="rb-rows">${comps.map(c => {
+    const chips = patchChangeChipsHtml(c);
+    return `<a class="rb-row" href="#/comp/${encodeURIComponent(c.id)}">
+    <span class="rb-row-main"><b>${esc(c.title)}</b>${chips ? `<span class="rb-row-sub">${chips}</span>` : ""}</span>
+    <span class="rb-fav-side">${esc(c.tier || "?")} · avg ${hasRealStats(c) ? esc(String(c.avgPlacement)) : "—"}${chips ? "" : `<span class="rb-same">— same</span>`}</span>
+  </a>`; }).join("")}</div>`;
 }
 function renderHome() {
   const liveN = (COMPS && COMPS.live || []).length, pbeN = (COMPS && COMPS.pbe || []).length;
-  const topComp = ((COMPS && COMPS.live) || []).find(c => c.tier === "S") || ((COMPS && COMPS.live) || [])[0];
-  const faces = topComp ? (topComp.hex || []).slice(0, 8).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[(D19.championCosts && D19.championCosts[h.unit]) || h.cost] || "c1", h.items)).join("") : "";
   $("#view").innerHTML = `
-  <section class="home">
-    <div class="home-banner">
-      <img class="home-logo" src="icon-192.png" width="64" height="64" decoding="async" alt="Tactician's Forge logo" onerror="this.remove()">
-      <div class="home-banner-text">
-        <h1 class="home-title">Tactician's Forge</h1>
-        <p class="home-sub">Unofficial companion for Teamfight Tactics · ${esc(LIVE_SET_LABEL)} · LIVE patch ${esc(livePatchLabel())}</p>
+  <section class="home reborn-home">
+    <div class="rb-brand">
+      <img class="rb-logo" src="icon-192.png" width="44" height="44" decoding="async" alt="Tactician's Forge logo" onerror="this.remove()">
+      <div class="rb-brand-text"><h1 class="rb-brand-name">TACTICIAN'S FORGE <span class="rb-reborn">REBORN</span></h1>
+      <p class="rb-brand-sub">Today's game — not a menu. The best comps right now, on the first screen.</p></div>
+    </div>
+    ${homePatchStampHtml()}
+    <div class="home-search rb-search"><input class="search" id="homeSearchQ" type="search" placeholder="Search unit, item, trait, comp…" autocomplete="off" aria-label="Search champions, items, augments and comps"><button type="button" class="btn gold home-search-btn" id="homeSearchBtn">Search</button></div>
+    <div class="rb-grid">
+      <div class="rb-col-main">
+        ${homeCotdHtml()}
+        ${homeTopCompsHtml()}
       </div>
-      <span class="pill gold home-count">${d19Champs().length} champions · ${liveN} live comps · ${pbeN} PBE comps</span>
+      <div class="rb-col-rail">
+        ${homeFavPatchHtml()}
+        ${homePlayTonightHtml()}
+        <div class="rb-sec-head teal">TOOLS</div>
+        <div class="rb-rows">
+          <a class="rb-row rb-link-row" href="#/builder"><span class="rb-row-main"><b>»&ensp;🧩 Builder</b><span class="rb-row-sub">Build a board, copy a Team Planner code</span></span></a>
+          <a class="rb-row rb-link-row" href="#/browse"><span class="rb-row-main"><b>»&ensp;▦ Browse</b><span class="rb-row-sub">${d19Champs().length} champions · items · augments · guides</span></span></a>
+          <a class="rb-row rb-link-row" href="#/unlocks"><span class="rb-row-main"><b>»&ensp;🔓 Unlocks</b><span class="rb-row-sub">Every locked champion's exact quest</span></span></a>
+          <a class="rb-row rb-link-row" href="#/patches"><span class="rb-row-main"><b>»&ensp;▤ Patch</b><span class="rb-row-sub">Patch notes and what changed · ${liveN} live comps · ${pbeN} PBE comps</span></span></a>
+        </div>
+      </div>
     </div>
-    <div class="tag-row" style="margin:10px 0 0">${freshnessBadgeHtml("live")}${freshnessBadgeHtml("pbe")}</div>
-    <div class="home-search"><input class="search" id="homeSearchQ" type="search" placeholder="Search champions, items, augments, comps…" autocomplete="off" aria-label="Search champions, items, augments and comps"><button type="button" class="btn gold home-search-btn" id="homeSearchBtn">Search</button></div>
-    <div class="btn-row home-big-actions">
-      <a class="btn gold" href="#/comps">♛ Best comps</a>
-      <a class="btn teal-o" href="#/finder">🎯 What do I play?</a>
-    </div>
-    <div class="home-split">
-      <a class="home-half" href="#/browse" aria-label="Browse champions, items and augments">
-        <span class="home-half-bg" style="background-image:url('assets/home/Ahri_0.jpg')"></span>
-        <span class="home-half-shade"></span>
-        <span class="home-half-text"><b>BROWSE</b><i>Champions · Items · Augments</i><em>Explore the whole set →</em></span>
-      </a>
-      <a class="home-half" href="#/comps" aria-label="Browse compositions">
-        <span class="home-half-bg" style="background-image:url('assets/home/Yone_0.jpg')"></span>
-        <span class="home-half-shade"></span>
-        ${faces ? `<span class="home-half-faces">${faces}</span>` : ""}
-        <span class="home-half-text"><b>COMPOSITIONS</b><i>${liveN} live comps · ${pbeN} PBE comps</i><em>Find your next comp →</em></span>
-      </a>
-    </div>
-    <div class="home-tools home-tools-2x2">
-      <a class="home-tool" href="#/builder"><b>🧩 Builder</b><span>Build a board, copy a Team Planner code</span></a>
-      <a class="home-tool" href="#/browse"><b>▦ Browse</b><span>Champions, items, augments, guides</span></a>
-      <a class="home-tool" href="#/unlocks"><b>🔓 Unlocks</b><span>Every locked champion's exact quest</span></a>
-      <a class="home-tool" href="#/patches"><b>▤ Patch</b><span>Patch notes and what changed</span></a>
-    </div>
-    ${homeCotdHtml()}
-    ${homePlayTonightHtml()}
-    ${homeFavPatchHtml()}
-    ${topComp ? `<a class="comp-card home-top-comp" href="#/comp/${encodeURIComponent(topComp.id)}"><div class="comp-top"><b>Top comp: ${esc(topComp.title)}</b>${tierPill(topComp.tier)}</div><div class="comp-meta">${hasRealStats(topComp) ? "avg " + esc(String(topComp.avgPlacement)) + " · top 4 " + esc(String(topComp.top4Rate)) + "% · win " + esc(String(topComp.winRate)) + "% · " + esc(fmtNum(topComp.games)) + " games" : "stats forming"}</div><div class="comp-meta trust-line">Match sample · ${hasRealStats(topComp) ? esc(fmtNum(topComp.games)) + " games (" + esc(sampleBand(topComp)) + ")" : "no games yet"} · Tier: Calculated from avg place</div>${patchChangeChipsHtml(topComp)}${compRosterHtml(topComp)}</a>` : ""}
-    <p class="home-foot">Unofficial companion — not endorsed by Riot Games. No ads · no account · works offline once installed. <a href="#/about">Full legal notice</a></p>
+    <p class="home-foot">Website + APK identical · No account · No ads · Patch ${esc(livePatchLabel())} data · <a href="#/about">Full legal notice</a></p>
   </section>`;
   const goSearch = () => { globalSearchQ = ($("#homeSearchQ") || {}).value || ""; location.hash = "#/search"; };
   const hsBtn = $("#homeSearchBtn"); if (hsBtn) hsBtn.addEventListener("click", goSearch);
@@ -2209,6 +2242,7 @@ function renderCompList(scope) {
         <div class="comp-meta trust-line">Match sample · ${hasRealStats(c) ? esc(fmtNum(c.games)) + " games (" + esc(sampleBand(c)) + ")" : "no games yet"} · Tier: Calculated from avg place</div>
         <div class="comp-traits">${(c.traits || []).slice(0, 4).map(t => { const name = t.replace(/^\d+\s+/, ""); const count = (t.match(/^\d+\s+/) || [""])[0]; return `<span class="pill">${esc(count + traitDisplayName(name))}</span>`; }).join("")}</div>
         ${compRosterHtml(c)}
+        ${compUnlocksHtml(c)}
         <div class="comp-src">${isFav("comps", c.id) ? "★ Saved" : ""}</div>
       </a>${copyCodeBtnHtml(c, "comp-card-copy")}</div>`;
   if (compUI.sort !== "tier") {
@@ -2259,6 +2293,17 @@ function itemRolesFor(c) {
     tank,
     other: nonCarry.filter(h => !tank.includes(h))
   };
+}
+/* Unlock line for comp list cards (21 Dec 2026): the comp detail page
+   already carries the full Unlock path panel, but the list cards only
+   showed the small 🔓 badge on faces, so Jordon could not see a comp's
+   unlocks without opening it. Same data (guides unlocks), same wording
+   as the detail panel. No locked units = no line. */
+function compUnlocksHtml(c) {
+  const names = [...new Set([...(c.hex || []).map(h => h.unit), ...(c.coreUnits || [])])];
+  const locked = names.map(n => unlockFor(n)).filter(Boolean);
+  if (!locked.length) return "";
+  return `<div class="comp-meta">🔓 Unlocks in this comp: ${locked.map(u => `<b>${esc(u.name)}</b> — ${esc(u.condition)}${u.level ? " · Level " + esc(String(u.level)) + " required" : ""}`).join(" · ")}</div>`;
 }
 function itemsByRoleHtml(c) {
   const r = itemRolesFor(c);
@@ -2560,6 +2605,8 @@ function renderCompDetail(id) {
     <h1>${esc(c.title)}</h1>
     <p class="sub">${esc(c.metaTitle || "")}</p>
     <div class="tag-row">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE · " + pbePatchLabel() : "LIVE · " + livePatchLabel())}</span><span class="pill">${esc(c.playstyle || "")}</span>${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
+    ${hasRealStats(c) ? statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["PICK", String(c.pickRate) + "%", ""], ["GAMES", fmtNum(c.games), ""]])
+      : `<div class="notice">Stats forming — no ranked games back this guide yet, so no average, top-4, win or pick rate is shown.</div>`}
     ${compCodePanelHtml(c)}
     <div class="comp-layout">
       <div>
@@ -2579,8 +2626,7 @@ function renderCompDetail(id) {
         </section>
         ${unlockPathHtml(c)}
         ${honestNumbersHtml(c)}
-        ${hasRealStats(c) ? statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["PICK", String(c.pickRate) + "%", ""], ["GAMES", fmtNum(c.games), ""], ["TREND", trendText(c), ""]])
-          : `<div class="notice">Stats forming — no ranked games back this guide yet, so no average, top-4, win or pick rate is shown.</div>`}
+        <button type="button" class="btn rb-overlay-cta" data-comp-overlay="${esc(c.id)}">▶ PLAY THIS COMP IN OVERLAY</button>
         <p class="muted small trust-line" style="margin-bottom:6px">${esc(compTrustText(c))}. ${hasRealStats(c) ? "Trend is avg-place change vs the last update (lower avg place is better)." : "Stats will appear here once ranked games back this comp."} The data does not carry a rank band, so none is shown.</p>
         <p class="muted small" style="margin-bottom:10px">Contested: <b>${esc(contestedBand(c))}</b>${hasRealStats(c) ? " (from pick rate " + esc(String(c.pickRate)) + "%)" : ""} · Difficulty: <b>${esc(c.difficulty || "Not stated")}</b></p>
         <p class="comp-actions"><button class="btn ${favd ? "gold" : "ghost"}" data-fav="comps:${esc(c.id)}">${favd ? "★ Saved" : "☆ Save comp"}</button> <button class="btn ghost" data-comp-overlay="${esc(c.id)}">📌 Pin to Overlay</button></p>
@@ -4495,9 +4541,10 @@ function finderResultsHtml() {
   const shown = scored.slice(0, 20);
   const augDataMissing = !compsForEnv().some(c => (c.augments || []).length);
   return `<p class="muted small" style="margin-bottom:10px">Several lines to consider, ranked by units matched, then components that build into the board, board items, augments and listed traits — plain overlap counts, no hidden score and no fake win % (overlap is Calculated; comp stats keep their Match sample label).${finderUI.contested ? " Very contested lines are pushed down because you said your line is taken." : ""} Showing ${shown.length} of ${scored.length} comps with at least one match (${env === "pbe" ? "PBE" : "LIVE"}).${augDataMissing ? " Augment lists are not in this environment's comp data, so augment matches cannot show here." : ""}</p>
-  <div class="comp-grid">${shown.map(({ c, boardUnits, boardItems, mUnits, mItems, mCarousel, mAugs, mTraits, mComps, mCompItems, need }) => `
-    <div class="comp-card">
+  <div class="comp-grid">${shown.map(({ c, boardUnits, boardItems, mUnits, mItems, mCarousel, mAugs, mTraits, mComps, mCompItems, need }, idx) => `
+    <div class="comp-card${idx === 0 ? " rb-best-fit" : ""}">
       <div class="comp-top"><b><a href="#/comp/${encodeURIComponent(c.id)}" style="color:var(--text)">${esc(c.title)}</a></b>${tierPill(c.tier)}</div>
+      <div class="rb-fit-row">${idx === 0 ? `<span class="rb-fit best">★ BEST FIT</span>` : idx < 3 ? `<span class="rb-fit also">ALSO WORKS</span>` : ""}${contestedBand(c) === "Very contested" ? `<span class="rb-fit avoid">⚠ AVOID — very contested</span>` : ""}</div>
       <div class="comp-meta">${esc(c.playstyle || "")} · ${hasRealStats(c) ? `avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}% · win ${esc(String(c.winRate))}% · pick ${esc(String(c.pickRate))}%` : "stats forming"}</div>
       <div class="comp-meta trust-line">${esc(compTrustText(c))}</div>
       <div class="comp-meta"><b style="color:var(--gold)">${mUnits.length} of ${boardUnits.length} units</b> · ${mComps.length} component${mComps.length === 1 ? "" : "s"} that build in · ${mItems.length} of ${boardItems.length} board items · ${mAugs.length} augment${mAugs.length === 1 ? "" : "s"} · ${mTraits.length} listed trait${mTraits.length === 1 ? "" : "s"} · Contested: ${esc(contestedBand(c))}</div>

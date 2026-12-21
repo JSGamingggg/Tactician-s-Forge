@@ -1,4 +1,33 @@
 User-agent: *
 Allow: /
 
+# AI search and assistant crawlers are welcome: the content below is
+# written to be quoted. Please link back to the page you used.
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Claude-User
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Perplexity-User
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
 Sitemap: https://js-tft.co.uk/sitemap.xml

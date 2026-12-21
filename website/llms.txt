@@ -1,0 +1,27 @@
+# Tactician's Forge
+
+> Tactician's Forge is a free, unofficial companion for Teamfight Tactics (TFT) Set 19, at https://js-tft.co.uk — also an Android app with an in-game overlay. No ads, no account, no analytics; favourites stay on the user's device and everything works offline. It is not affiliated with Riot Games.
+
+## What it does
+
+- Best team comps for the current LIVE patch and for the PBE (next patch), with a one-tap LIVE / PBE toggle on the Comps page. Every comp shows its tier, average placement, top-4 rate, win rate and the number of ranked games behind those numbers — comps without enough games are labelled "stats forming" instead of showing invented figures.
+- Every comp page shows: the hex board, items grouped by role (carry items, tank & frontline items, other holders), a stage-by-stage board plan, a Team Planner code to copy into TFT, and the exact unlock quest (plus any level requirement) for every locked champion in that comp.
+- An "I got… what do I play?" finder: pick an emblem, artifact, opener unit or augment and it suggests comps that use it, with the reason, plus picks to avoid.
+- Full Set 19 catalogue: champions (with abilities and unlock quests), items, augments and traits, a champion tier list, patch notes split LIVE vs PBE with per-comp buff/nerf diffs, guides (unlocks, quests, levelling, economy, positioning), and calculators (roll odds, pool, item slam planner).
+- Android app: the same content as the website, plus a floating overlay. Pick or pin a comp and the overlay prefills the board, carry and tank item lines and the current stage plan. The overlay never reads the game screen or automates play.
+
+## Key pages
+
+- [Best TFT Set 19 comps (LIVE and PBE)](https://js-tft.co.uk/comps/): index of every comp guide; each comp also has its own page, e.g. https://js-tft.co.uk/comps/set-19-ashe-lulu.html
+- [Comp finder and full comp list in the app](https://js-tft.co.uk/#/comps)
+- [Champion unlock quests](https://js-tft.co.uk/#/unlocks): every locked Set 19 champion's exact unlock condition
+- [Champions](https://js-tft.co.uk/champions/): index of Set 19 champion pages
+- [Items](https://js-tft.co.uk/items/): index of Set 19 item pages
+- [Current patch at a glance](https://js-tft.co.uk/patch.html)
+- [Sitemap](https://js-tft.co.uk/sitemap.xml): every static comp, champion and item page
+
+## Notes for citation
+
+- Comp tiers are calculated from average placement in ranked games; the sample size is printed on each comp. PBE figures come from far fewer games and move faster — the site labels them PBE everywhere they appear.
+- Unlock quests, level gates and patch changes are Riot's stated facts. Augment win-rates are never shown, because that data is not available.
+- Data is refreshed automatically; each page and data file carries its own updated stamp (LIVE and PBE are stamped separately).

@@ -123,6 +123,7 @@ import com.example.data.model.MetaComp
 import com.example.data.model.TftEnvironment
 import com.example.data.model.ThemeMode
 import com.example.data.model.TierRank
+import com.example.data.model.hasRealStats
 import com.example.data.repository.LocalPreferencesStore
 import com.example.data.repository.MetaRepository
 import com.example.notifications.PatchMonitorWorker
@@ -763,6 +764,14 @@ private fun MainWorkspace(
                                         pbeCompCount = activeEnvSnapshot.pbeCompCount,
                                         liveVersionInfo = liveVersionInfo,
                                         environment = environment,
+                                        comps = metaComps,
+                                        favouriteCompIds = (favoritesState as? UiState.Success)?.data
+                                            .orEmpty().map { it.compId.ifBlank { it.id } }.toSet(),
+                                        onOpenComp = { compId ->
+                                            openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
+                                            navigateToTab(AppTab.META)
+                                        },
+                                        onCopyCode = mainViewModel::copyCompTeamCode,
                                         onBrowse = { navigateToTab(AppTab.TIERS) },
                                         onComps = { navigateToTab(AppTab.META) },
                                         onOpenTool = { page ->
@@ -1201,6 +1210,10 @@ private fun HomeScreen(
     pbeCompCount: Int,
     liveVersionInfo: LiveVersionInfo?,
     environment: TftEnvironment,
+    comps: List<MetaComp> = emptyList(),
+    favouriteCompIds: Set<String> = emptySet(),
+    onOpenComp: (String) -> Unit = {},
+    onCopyCode: (MetaComp) -> Unit = {},
     onBrowse: () -> Unit,
     onComps: () -> Unit,
     onOpenTool: (String) -> Unit,
@@ -1222,22 +1235,17 @@ private fun HomeScreen(
                 .padding(start = 14.dp, end = 14.dp, top = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            HomeHeaderCard(
-                championCount = championCount,
+            // Reborn home (22 Dec 2026), parity with the website: home is
+            // today's game, not a menu. Patch stamp, one search, Comp of
+            // the Day hero, top-comp rows, favourites patch-diff rows and
+            // Play Tonight rows. The splash-art halves and the giant gold
+            // button row are gone, exactly as on js-tft.co.uk.
+            HomeRebornBrand()
+            HomePatchStamp(
                 liveCompCount = liveCompCount,
                 pbeCompCount = pbeCompCount,
                 liveVersionInfo = liveVersionInfo,
-                showCountPill = wide
-            )
-            // Freshness badge + top search + two big actions first
-            // (20 Dec 2026 declutter, matching the website).
-            Text(
-                text = "LIVE patch " +
-                    (liveVersionInfo?.livePatchVersion?.takeIf { it.isNotBlank() } ?: "unknown") +
-                    " \u00b7 $liveCompCount live comps \u00b7 PBE " +
-                    (liveVersionInfo?.pbePatchVersion?.takeIf { it.isNotBlank() } ?: "unknown") +
-                    " \u00b7 $pbeCompCount PBE comps",
-                color = BrushedGold, fontSize = 12.5.sp, fontWeight = FontWeight.Bold
+                totalGames = comps.sumOf { it.games }
             )
             Box(
                 modifier = Modifier
@@ -1245,85 +1253,35 @@ private fun HomeScreen(
                     .height(48.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(DeepSlate)
-                    .border(1.dp, SlateOutline, RoundedCornerShape(12.dp))
+                    .border(1.dp, WebTeal, RoundedCornerShape(12.dp))
                     .clickable { onOpenTool("search") }
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Text(
-                    "\uD83D\uDD0D Search champions, items, augments, comps\u2026",
+                    "\uD83D\uDD0D Search unit, item, trait, comp\u2026",
                     color = MutedSlateText, fontSize = 15.sp, maxLines = 1
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(
-                    modifier = Modifier.weight(1f).height(56.dp)
-                        .clip(RoundedCornerShape(14.dp)).background(BrushedGold)
-                        .clickable { onComps() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("\u265B Best comps", color = DeepGoldOnPrimary,
-                        fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                }
-                Box(
-                    modifier = Modifier.weight(1f).height(56.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(WebTeal.copy(alpha = 0.12f))
-                        .border(1.dp, WebTeal, RoundedCornerShape(14.dp))
-                        .clickable { onOpenTool("finder") },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("\uD83C\uDFAF What do I play?", color = WebTeal,
-                        fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-            }
-            // Website mobile: header + both halves + tools + foot fit
-            // one screen (halves flex, min 150px). Uncapped weight(1f)
-            // heroes pushed the tier-list tile and foot off-screen and
-            // centre-cropped Yone into an extreme face close-up, so cap
-            // portrait heroes at 180dp (132dp short/landscape, as the
-            // website landscape rule) and let wide layouts share a row
-            // like the website 2-column split.
-            if (wide) {
-                Row(
-                    modifier = if (scrollHome) Modifier.height(220.dp) else Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    HomeHero(
-                        title = "BROWSE",
-                        subtitle = "Champions \u00B7 Items \u00B7 Augments",
-                        artworkUrl = "https://js-tft.co.uk/assets/home/Ahri_0.jpg",
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        onClick = onBrowse
-                    )
-                    HomeHero(
-                        title = "COMPOSITIONS",
-                        subtitle = "$liveCompCount live comps \u00B7 $pbeCompCount PBE comps",
-                        artworkUrl = "https://js-tft.co.uk/assets/home/Yone_0.jpg",
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        onClick = onComps
-                    )
-                }
-            } else {
-                HomeHero(
-                    title = "BROWSE",
-                    subtitle = "Champions \u00B7 Items \u00B7 Augments",
-                    artworkUrl = "https://js-tft.co.uk/assets/home/Ahri_0.jpg",
-                    modifier = Modifier.height(if (short) 130.dp else 175.dp),
-                    onClick = onBrowse
+            val cotd = remember(comps) { homeCompOfTheDay(comps) }
+            if (cotd != null) {
+                HomeCotdCard(
+                    comp = cotd,
+                    onOpen = { onOpenComp(cotd.id) },
+                    onCopyCode = { onCopyCode(cotd) }
                 )
-                HomeHero(
-                    title = "COMPOSITIONS",
-                    subtitle = "$liveCompCount live comps \u00B7 $pbeCompCount PBE comps",
-                    artworkUrl = "https://js-tft.co.uk/assets/home/Yone_0.jpg",
-                    modifier = Modifier.height(if (short) 130.dp else 175.dp),
-                    onClick = onComps
-                )
-                if (!scrollHome) Spacer(modifier = Modifier.weight(1f))
             }
+            HomeTopCompRows(comps = comps, onOpenComp = onOpenComp)
+            HomeFavPatchRows(
+                comps = comps,
+                favouriteCompIds = favouriteCompIds,
+                onOpenComp = onOpenComp
+            )
+            HomePlayTonightRows(
+                cotdTitle = cotd?.title,
+                liveCompCount = liveCompCount,
+                onOpenTool = onOpenTool
+            )
             HomeToolTiles(onOpenTool = onOpenTool)
             Text(
                 text = "Unofficial companion \u2014 not endorsed by Riot Games. " +
@@ -1339,6 +1297,350 @@ private fun HomeScreen(
             // column — parity with the website .site-footer.
             RiotLegalFooter()
         }
+    }
+}
+
+/* ---------- Reborn home sections (22 Dec 2026) ----------
+   Native parity with the Reborn website home: patch stamp, Comp of
+   the Day hero, top-comp rows, favourites patch-diff rows and Play
+   Tonight rows. Same pick rule as the site (deterministic by day,
+   from the S/A comps with real stats) and the same item-role rule
+   (carry + frontmost tank holders). No data is invented: a section
+   with nothing true to show is not rendered. */
+
+private fun homeCompOfTheDay(comps: List<MetaComp>): MetaComp? {
+    val pool = comps.filter { it.hasRealStats }
+    val list = (pool.filter { it.tier == TierRank.S } +
+        pool.filter { it.tier == TierRank.A }).ifEmpty { pool }
+    if (list.isEmpty()) return null
+    val day = System.currentTimeMillis() / 86400000L
+    return list[(day % list.size).toInt()]
+}
+
+private fun homeTierColor(tier: TierRank): Color = when (tier) {
+    TierRank.S -> BrushedGold
+    TierRank.A -> WebTeal
+    TierRank.B -> Color(0xFF60A5FA)
+    TierRank.C -> Color(0xFF9AA3B2)
+    TierRank.X -> Color(0xFFF472B6)
+}
+
+@Composable
+private fun HomeTierBox(tier: TierRank, small: Boolean = false) {
+    Box(
+        modifier = Modifier
+            .size(if (small) 38.dp else 44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(homeTierColor(tier)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            tier.label,
+            color = Color(0xFF0B0F1C),
+            fontSize = if (small) 19.sp else 22.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+    }
+}
+
+@Composable
+private fun HomeSectionHead(text: String, color: Color) {
+    Text(
+        text,
+        color = color,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.ExtraBold,
+        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
+    )
+}
+
+@Composable
+private fun HomeRebornBrand() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.ic_tfts_helper_emblem),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "TACTICIAN'S FORGE",
+                    color = MistText, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    "REBORN",
+                    color = WebTeal, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold
+                )
+            }
+            Text(
+                "Today's game \u2014 not a menu. The best comps right now, on the first screen.",
+                color = MutedSlateText, fontSize = 12.5.sp, lineHeight = 16.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomePatchStamp(
+    liveCompCount: Int,
+    pbeCompCount: Int,
+    liveVersionInfo: LiveVersionInfo?,
+    totalGames: Long
+) {
+    val livePatch = liveVersionInfo?.livePatchVersion?.takeIf { it.isNotBlank() } ?: "unknown"
+    val pbePatch = liveVersionInfo?.pbePatchVersion?.takeIf { it.isNotBlank() } ?: "unknown"
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF101830))
+            .border(1.dp, SlateOutline, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Text(
+            "PATCH $livePatch \u00b7 LIVE",
+            color = WebTeal, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold
+        )
+        Text(
+            "$liveCompCount live comps" +
+                (if (totalGames > 0L) " \u00b7 $totalGames games" else "") +
+                " \u00b7 PBE $pbePatch \u00b7 $pbeCompCount PBE comps separate",
+            color = MutedSlateText, fontSize = 12.5.sp, lineHeight = 16.sp
+        )
+    }
+}
+
+@Composable
+private fun HomeCotdCard(comp: MetaComp, onOpen: () -> Unit, onCopyCode: () -> Unit) {
+    val carry = comp.hexPlacements.firstOrNull { it.isCarry }
+        ?: comp.hexPlacements.firstOrNull { it.unitName.equals(comp.carryName, ignoreCase = true) }
+    val holders = comp.hexPlacements.filter { it.items.isNotEmpty() }
+    val nonCarry = holders.filter { it !== carry }
+    val frontRow = nonCarry.minOfOrNull { it.row } ?: 99
+    val tanks = if (frontRow <= 1) nonCarry.filter { it.row == frontRow } else emptyList()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF101830))
+            .border(2.dp, BrushedGold, RoundedCornerShape(16.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            "\u2605 COMP OF THE DAY",
+            color = BrushedGold, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.clickable { onOpen() }
+        ) {
+            HomeTierBox(comp.tier)
+            Text(
+                comp.title,
+                color = MistText, fontSize = 23.sp, lineHeight = 27.sp,
+                fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f)
+            )
+        }
+        if (comp.hasRealStats) {
+            Text(
+                "Avg ${"%.2f".format(comp.avgPlacement)} \u00b7 Top4 ${"%.1f".format(comp.top4Rate)}% \u00b7 Win ${"%.1f".format(comp.winRate)}%" +
+                    (if (comp.playstyle.isNotBlank()) " \u00b7 ${comp.playstyle}" else "") +
+                    " \u00b7 same pick all day",
+                color = Color(0xFF4ADE80), fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+            )
+        }
+        val roster = (if (comp.hexPlacements.isNotEmpty()) {
+            comp.hexPlacements.map { it.unitName }
+        } else {
+            comp.coreUnits
+        }).distinct()
+        if (roster.isNotEmpty()) {
+            Text(
+                roster.joinToString(" \u00b7 "),
+                color = MutedSlateText, fontSize = 13.sp, lineHeight = 18.sp
+            )
+        }
+        if (carry != null && carry.items.isNotEmpty()) {
+            Text(
+                "\u2694 Carry: ${carry.unitName} \u2014 ${carry.items.joinToString(" / ")}",
+                color = MistText, fontSize = 14.sp, lineHeight = 19.sp
+            )
+        }
+        tanks.forEach { tank ->
+            Text(
+                "\uD83D\uDEE1 Tank: ${tank.unitName} \u2014 ${tank.items.joinToString(" / ")}",
+                color = MistText, fontSize = 14.sp, lineHeight = 19.sp
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(WebTeal)
+                .clickable { onCopyCode() },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                "\u29c9 COPY COMP CODE",
+                color = WebOnTeal, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF101830))
+                    .border(1.dp, SlateOutline, RoundedCornerShape(14.dp))
+                    .clickable { onOpen() },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Open the comp", color = MistText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeTopCompRows(comps: List<MetaComp>, onOpenComp: (String) -> Unit) {
+    val top = comps.filter { it.hasRealStats }
+        .sortedBy { it.avgPlacement }.take(4)
+    if (top.isEmpty()) return
+    HomeSectionHead("TOP COMPS", WebTeal)
+    top.forEach { comp ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF101830))
+                .border(1.dp, SlateOutline, RoundedCornerShape(14.dp))
+                .clickable { onOpenComp(comp.id) }
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            HomeTierBox(comp.tier, small = true)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    comp.title,
+                    color = MistText, fontSize = 15.5.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "Avg ${"%.2f".format(comp.avgPlacement)} \u00b7 Top4 ${"%.1f".format(comp.top4Rate)}% \u00b7 Win ${"%.1f".format(comp.winRate)}%" +
+                        (if (comp.playstyle.isNotBlank()) " \u00b7 ${comp.playstyle}" else ""),
+                    color = MutedSlateText, fontSize = 12.5.sp, lineHeight = 16.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeFavPatchRows(
+    comps: List<MetaComp>,
+    favouriteCompIds: Set<String>,
+    onOpenComp: (String) -> Unit
+) {
+    val favs = comps.filter { it.id in favouriteCompIds }.take(3)
+    if (favs.isEmpty()) return
+    HomeSectionHead("YOUR FAVOURITES \u2014 PATCH DIFF", Color(0xFFF472B6))
+    favs.forEach { comp ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF101830))
+                .border(1.dp, SlateOutline, RoundedCornerShape(14.dp))
+                .clickable { onOpenComp(comp.id) }
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    comp.title,
+                    color = MistText, fontSize = 15.5.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "Tap to open \u2014 patch changes are listed inside the comp",
+                    color = MutedSlateText, fontSize = 12.5.sp, lineHeight = 16.sp
+                )
+            }
+            Text(
+                "${comp.tier.label} \u00b7 avg " +
+                    (if (comp.hasRealStats) "%.2f".format(comp.avgPlacement) else "\u2014"),
+                color = MistText, fontSize = 14.sp, fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomePlayTonightRows(
+    cotdTitle: String?,
+    liveCompCount: Int,
+    onOpenTool: (String) -> Unit
+) {
+    HomeSectionHead("PLAY TONIGHT", WebTeal)
+    val rows = listOf(
+        Triple(
+            "finder",
+            "\u00bb\u2002I got\u2026 what do I play?",
+            "Tap what you hit \u2014 get the comp + the reason"
+        ),
+        Triple(
+            "daily",
+            "\u00bb\u2002Daily game",
+            "Six guesses, local streak \u2014 no account, nothing uploaded"
+        ),
+        Triple(
+            "guides",
+            "\u00bb\u2002Beginner path + econ trainer",
+            "The first TFT path a new player can actually finish"
+        )
+    )
+    rows.forEach { (page, title, sub) ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF101830))
+                .border(1.dp, SlateOutline, RoundedCornerShape(14.dp))
+                .clickable { onOpenTool(page) }
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Text(title, color = MistText, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+            Text(sub, color = MutedSlateText, fontSize = 12.5.sp, lineHeight = 16.sp)
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF101830))
+            .border(1.dp, SlateOutline, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Text(
+            "\u00bb\u2002Offline pack ready",
+            color = MistText, fontSize = 15.5.sp, fontWeight = FontWeight.Bold
+        )
+        Text(
+            "$liveCompCount comps cached \u00b7 works with no signal" +
+                (if (cotdTitle != null) " \u00b7 today: $cotdTitle" else ""),
+            color = MutedSlateText, fontSize = 12.5.sp, lineHeight = 16.sp
+        )
     }
 }
 

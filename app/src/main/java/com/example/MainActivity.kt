@@ -514,7 +514,7 @@ private fun MainWorkspace(
                 snackbarHost = {
                     SnackbarHost(
                         hostState = snackbarHostState,
-                        modifier = Modifier.padding(bottom = 54.dp, start = 16.dp, end = 16.dp)
+                        modifier = Modifier.padding(bottom = 62.dp, start = 16.dp, end = 16.dp)
                     ) { data ->
                         // Website .toast: dark card2 pill, teal border,
                         // centred 14px text — never the stock white bar.
@@ -612,9 +612,17 @@ private fun MainWorkspace(
                                 .fillMaxWidth(),
                             contentAlignment = Alignment.TopCenter
                         ) {
+                            // Pill clearance (21 Dec 2026, Jordon screenshot):
+                            // the floating Overlay pill (48dp, 6dp above the
+                            // bottom nav / 16dp in rail mode) overlays this
+                            // content, so every screen gets bottom padding
+                            // of pill + gap + 8dp breathing room. Without
+                            // it the last cards/buttons on Browse (and
+                            // every other tab) hide underneath the pill
+                            // and can never be scrolled clear or tapped.
                             val contentModifier = Modifier
                                 .fillMaxSize()
-                                .padding(bottom = 8.dp)
+                                .padding(bottom = if (useNavRail) 72.dp else 62.dp)
                             val tabStateHolder = rememberSaveableStateHolder()
                             if (overlayPage.isNotBlank()) {
                                 when (overlayPage) {

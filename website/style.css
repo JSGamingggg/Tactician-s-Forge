@@ -9,10 +9,15 @@
   --cost1:#9aa3b2; --cost2:#22c55e; --cost3:#3b82f6; --cost4:#a855f7; --cost5:#f59e0b; --cost7:#ff5d8f;
   --tierS:#f2b01e; --tierA:#2dd4bf; --tierB:#60a5fa; --tierC:#9aa3b2; --tierX:#f472b6;
   --radius:16px; --nav-h:62px; --content-w:1180px;
+  /* Floating pill clearance (21 Dec 2026, Jordon screenshot): the
+     48px floating pill row sits 6px above the bottom nav, so page
+     content needs 48+6+12=66px of scroll clearance above the nav
+     or the last cards/buttons hide underneath it. */
+  --pill-clear:66px;
 }
 *{box-sizing:border-box; margin:0; padding:0}
 html{-webkit-text-size-adjust:100%}
-body{background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; font-size:15px; line-height:1.45; padding-bottom:calc(var(--nav-h) + 12px); min-height:100vh; display:flex; flex-direction:column}
+body{background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; font-size:15px; line-height:1.45; padding-bottom:calc(var(--nav-h) + var(--pill-clear) + env(safe-area-inset-bottom, 0px)); min-height:100vh; display:flex; flex-direction:column}
 /* Every page's main content fills the viewport height: short pages end
    at the bottom of the screen instead of leaving a dead empty gap below
    the content (the fixed bottom nav still floats above, on phones). */
@@ -178,7 +183,7 @@ nav.bottomnav{position:fixed; left:0; right:0; bottom:0; z-index:40; background:
 
 /* Modal sheet */
 .sheet-wrap{position:fixed; inset:0; z-index:60; background:rgba(2,4,12,.72); display:flex; align-items:flex-end; justify-content:center}
-.sheet{background:var(--bg2); border:1px solid var(--line); border-bottom:none; border-radius:20px 20px 0 0; width:100%; max-width:720px; max-height:88vh; overflow-y:auto; padding:16px 16px 26px}
+.sheet{background:var(--bg2); border:1px solid var(--line); border-bottom:none; border-radius:20px 20px 0 0; width:100%; max-width:720px; max-height:88vh; overflow-y:auto; padding:16px 16px calc(var(--nav-h) + var(--pill-clear) + 14px)}
 .sheet .grab{width:44px; height:4px; border-radius:2px; background:var(--muted2); margin:0 auto 12px}
 .sheet .close{float:right; font-size:20px; color:var(--muted); padding:4px 8px}
 .sheet h2{margin-top:0}
@@ -224,11 +229,11 @@ button.unit{padding:0; text-align:left; width:100%}
 .notice.teal{background:rgba(45,212,191,.08); border-color:rgba(45,212,191,.4)}
 .empty{color:var(--muted); text-align:center; padding:28px 10px}
 .loading{color:var(--muted); text-align:center; padding:40px 10px}
-.toast{position:fixed; left:50%; bottom:calc(var(--nav-h) + 16px); transform:translateX(-50%); background:var(--card2); border:1px solid var(--teal); color:var(--text); padding:10px 16px; border-radius:999px; z-index:80; font-size:14px; box-shadow:0 6px 24px rgba(0,0,0,.5); max-width:92vw; text-align:center}
+.toast{position:fixed; left:50%; bottom:calc(var(--nav-h) + var(--pill-clear) + 6px); transform:translateX(-50%); background:var(--card2); border:1px solid var(--teal); color:var(--text); padding:10px 16px; border-radius:999px; z-index:80; font-size:14px; box-shadow:0 6px 24px rgba(0,0,0,.5); max-width:92vw; text-align:center}
 /* Live-sync banner: a catalog change (champion/item/augment data) needs a
    reload, because the new icons only ship with the build that published
    it. Stays until tapped — unlike the toast, it never auto-dismisses. */
-.catalog-banner{position:fixed; left:50%; bottom:calc(var(--nav-h) + 16px); transform:translateX(-50%); background:var(--card2); border:1px solid var(--gold, #f2b01e); color:var(--text); padding:10px 14px; border-radius:12px; z-index:81; font-size:14px; box-shadow:0 6px 24px rgba(0,0,0,.5); max-width:92vw; text-align:center}
+.catalog-banner{position:fixed; left:50%; bottom:calc(var(--nav-h) + var(--pill-clear) + 6px); transform:translateX(-50%); background:var(--card2); border:1px solid var(--gold, #f2b01e); color:var(--text); padding:10px 14px; border-radius:12px; z-index:81; font-size:14px; box-shadow:0 6px 24px rgba(0,0,0,.5); max-width:92vw; text-align:center}
 .catalog-banner button{margin-left:8px; background:var(--gold, #f2b01e); color:#111; border:0; border-radius:999px; padding:6px 14px; font-weight:700; cursor:pointer}
 /* ---------- Homepage: logo banner + split screen ----------
    Two full-height halves (BROWSE / COMPOSITIONS), each a big clickable
@@ -397,11 +402,11 @@ select option{background:var(--bg2); color:var(--text)}
 /* ---------- Desktop website layout ---------- */
 @media (min-width:640px){ .grid{grid-template-columns:repeat(6,1fr)} }
 @media (min-width:900px){
-  body{padding-bottom:24px}
+  body{padding-bottom:76px}
   main{padding:22px 20px 0}
   .header-in{padding:12px 20px}
   nav.bottomnav{display:none}
-  .toast{bottom:24px}
+  .toast{bottom:76px}
   h1{font-size:26px}
   .home-title{font-size:34px}
   .home-logo{width:72px; height:72px}
@@ -1040,7 +1045,7 @@ header:has(.mobile-back:not(.show)){display:none}
 .lvl-name{font-size:12.5px;font-weight:700;white-space:nowrap}
 
 /* iOS install hint: one small pill above the bottom nav, dismissible. */
-.ios-install-hint{position:fixed; left:50%; transform:translateX(-50%); bottom:calc(var(--nav-h) + 10px + env(safe-area-inset-bottom, 0px)); z-index:60; display:flex; align-items:center; gap:8px; max-width:92vw; background:var(--card2); border:1px solid var(--line); color:var(--muted); padding:7px 8px 7px 14px; border-radius:999px; font-size:12.5px; white-space:nowrap; box-shadow:0 4px 16px rgba(0,0,0,.45)}
+.ios-install-hint{position:fixed; left:50%; transform:translateX(-50%); bottom:calc(var(--nav-h) + var(--pill-clear) + 6px + env(safe-area-inset-bottom, 0px)); z-index:60; display:flex; align-items:center; gap:8px; max-width:92vw; background:var(--card2); border:1px solid var(--line); color:var(--muted); padding:7px 8px 7px 14px; border-radius:999px; font-size:12.5px; white-space:nowrap; box-shadow:0 4px 16px rgba(0,0,0,.45)}
 .ios-install-hint-close{background:none; border:0; color:var(--muted); font-size:16px; line-height:1; padding:2px 6px; cursor:pointer}
 @media (min-width:900px){.ios-install-hint{bottom:calc(14px + env(safe-area-inset-bottom, 0px))}}
 
@@ -1137,7 +1142,7 @@ body.overlay-page main{max-width:none; margin:0; padding:0}
 .site-footer p{margin-bottom:8px}
 .site-footer a{display:inline-flex;align-items:center;min-height:48px;padding:0 4px}
 .finder-chips .item-chip{min-height:48px}
-@media (min-width:900px){body{padding-bottom:24px}}
+@media (min-width:900px){body{padding-bottom:76px}}
 
 /* Fix 20 Dec 2026 (Jordon screenshots): homepage banners were squeezed
    by the flex column once search/actions were added, clipping the
@@ -1178,3 +1183,7 @@ body.overlay-page main{max-width:none; margin:0; padding:0}
 .actionbar .icon-btn{pointer-events:auto; width:auto; min-width:48px; height:48px; border-radius:24px; padding:0 16px; gap:7px; font-size:16px; box-shadow:0 4px 16px rgba(0,0,0,.45); flex:none}
 .actionbar .icon-btn span{font-size:13px; font-weight:700; white-space:nowrap}
 @media (min-width:900px){.actionbar{bottom:16px}}
+
+/* Pill clearance inside internal scroll panes (21 Dec 2026) */
+.browse-wrap.split .browse-nav,.browse-content{padding-bottom:var(--pill-clear)}
+@media (min-width:900px){.comp-layout>div{padding-bottom:76px}}

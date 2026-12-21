@@ -259,6 +259,111 @@ internal fun ProofChip(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+/* ---- B: conditional comp logic (21 Dec 2026), native parity with web ----
+   "If you get X, do Y" lines derived only from this comp's own listed
+   traits, board items, opener and augments plus catalogue trait/artifact
+   facts. No augment win-rates, no invented stats. Pure function so unit
+   tests can drive it without a catalogue. */
+internal fun conditionalLogicLines(
+    comp: MetaComp,
+    unitTraits: (String) -> List<String>,
+    isArtifact: (String) -> Boolean
+): List<Pair<String, String>> {
+    val lines = mutableListOf<Pair<String, String>>()
+    val hex = comp.hexPlacements
+    val carry = hex.firstOrNull { it.isCarry }
+        ?: hex.firstOrNull { it.unitName.equals(comp.carryName, ignoreCase = true) }
+
+    // Emblem: biggest listed trait; holder must not already count for it.
+    val traitMatch = comp.traits.firstNotNullOfOrNull { raw ->
+        Regex("^(\\d+)\\s+(.+)$").find(raw.trim())?.let { m ->
+            (m.groupValues[1].toIntOrNull() ?: 0) to m.groupValues[2].trim()
+        }
+    }
+    if (traitMatch != null && hex.isNotEmpty()) {
+        val (count, trait) = traitMatch
+        val holder = hex
+            .filter { h -> unitTraits(h.unitName).none { it.equals(trait, ignoreCase = true) } }
+            .sortedWith(
+                compareByDescending<com.example.data.model.HexUnitPlacement> {
+                    it.unitName.equals(carry?.unitName, ignoreCase = true)
+                }.thenByDescending { it.items.isNotEmpty() }
+                    .thenByDescending { it.cost }
+            )
+            .firstOrNull()
+        lines += if (holder != null) {
+            "If you get a $trait emblem" to
+                "Put it on ${holder.unitName} — ${holder.unitName} does not already count for " +
+                "$trait, so the emblem takes the trait from $count to ${count + 1} on this board. " +
+                "If ${holder.unitName}'s item slots are full, drop the weakest listed item for it. [Calculated]"
+        } else {
+            "If you get a $trait emblem" to
+                "Every unit on this board already counts for $trait or the trait list is full, " +
+                "so it adds nothing here — hold it for a splash unit instead of forcing it on. [Calculated]"
+        }
+    }
+
+    // Artifact: only when one is actually listed on the board.
+    val artifactHolder = hex.firstOrNull { h -> h.items.any(isArtifact) }
+    if (artifactHolder != null) {
+        val artifact = artifactHolder.items.first(isArtifact)
+        lines += "If an artifact choice offers $artifact" to
+            "Take it for ${artifactHolder.unitName} — it is already the listed item on " +
+            "${artifactHolder.unitName} in this comp, ahead of a generic completed item. [Curated]"
+    } else if (carry != null && carry.items.isNotEmpty()) {
+        lines += "If an artifact choice offers something else" to
+            "No artifact is listed on this board, so do not force one onto ${carry.unitName} — " +
+            "finish the listed items (${carry.items.joinToString(", ")}) first. [Curated]"
+    }
+
+    // Opener / item holder.
+    val opener = comp.earlyUnits.distinct().take(5)
+    if (opener.isNotEmpty()) {
+        val holderName = comp.earlyItemHolder.ifBlank { opener.first() }
+        val carryItems = carry?.items.orEmpty().take(2)
+        lines += "If your opener is ${opener.joinToString(", ")}" to
+            "Field it and hold " +
+            (if (carryItems.isNotEmpty()) carryItems.joinToString(" and ") else "completed items") +
+            " on $holderName, then swap the items across when " +
+            (carry?.unitName ?: "the carry") + " is upgraded. Bench pairs of the opener " +
+            "instead of chasing a perfect trait board early. [Curated]"
+    }
+
+    // Augments: listed only, never win-rates.
+    val augments = comp.augmentPriorities.distinct().take(3)
+    if (augments.isNotEmpty()) {
+        lines += "If offered ${augments.joinToString(", ")}" to
+            "These are this comp's listed augments — pick the one that matches the items and " +
+            "units you actually have, not just the rarest colour. No augment win-rates are " +
+            "shown: that data does not exist in the feed. [Curated]"
+    }
+    return lines
+}
+
+@Composable
+internal fun ConditionalLogicSection(comp: MetaComp, data: NativeCatalog?) {
+    val lines = conditionalLogicLines(
+        comp = comp,
+        unitTraits = { name ->
+            data?.champion(name)?.optJSONArray("traits").strings()
+        },
+        isArtifact = { name -> data?.item(name)?.optBoolean("artifact") == true }
+    )
+    if (lines.isEmpty()) return
+    ProofCard("If you get it — conditional calls") {
+        WebMutedText(
+            "Decisions for the emblem, artifact, opener and augment choices this comp " +
+                "actually lists. Built from the board above — nothing invented."
+        )
+        lines.forEach { (condition, action) ->
+            Text(
+                text = "$condition: $action",
+                color = WebText, fontSize = 14.sp, lineHeight = 20.sp
+            )
+        }
+    }
+}
+
 internal fun JSONObject?.optUnlockLevel(): Int? =
     if (this == null || isNull("level")) null else optInt("level").takeIf { it > 0 }
 

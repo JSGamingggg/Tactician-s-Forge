@@ -197,6 +197,7 @@ import com.example.ui.components.sortCompUnitsByCostAscending
 import com.example.ui.components.traitAccentColor
 import com.example.ui.util.DisplayRefreshRateHelper
 import com.example.ui.screens.compTrustText
+import com.example.ui.screens.conditionalLogicLines
 import com.example.ui.screens.patchChipsFor
 import com.example.ui.screens.relAgoText
 import com.example.ui.screens.rememberNativeCatalog
@@ -386,6 +387,93 @@ internal fun resolveBaubleAlpha(overlayOpacity: Float, isInteractive: Boolean): 
     val clamped = clampOverlayOpacity(overlayOpacity)
     val fraction = ((clamped - MIN_OVERLAY_OPACITY) / (MAX_OVERLAY_OPACITY - MIN_OVERLAY_OPACITY)).coerceIn(0f, 1f)
     return (MIN_BAUBLE_IDLE_ALPHA + fraction * (1f - MIN_BAUBLE_IDLE_ALPHA)).coerceIn(MIN_BAUBLE_IDLE_ALPHA, 1f)
+}
+
+/* ---- D: ghost bubble (21 Dec 2026) ----
+   Ghost = expanded panel click-through + faded so taps reach the game;
+   the bubble itself always stays tappable as the escape hatch (tap it to
+   leave ghost). Auto-hide collapses the panel after inactivity. The
+   collapsed bubble peeks the pinned/selected comp board + carry items,
+   landscape-first wide. Resize + transparency already existed. */
+internal const val GHOST_AUTO_HIDE_MS = 20_000L
+internal const val AUTO_HIDE_MS = 45_000L
+internal const val GHOST_MAX_ALPHA = 0.55f
+
+data class OverlayTouchPolicy(
+    val drawerTouchable: Boolean,
+    val bubbleTouchable: Boolean,
+    val drawerAlpha: Float
+)
+
+internal fun resolveOverlayTouchPolicy(
+    isOpen: Boolean,
+    ghostMode: Boolean,
+    overlayOpacity: Float
+): OverlayTouchPolicy {
+    val clamped = clampOverlayOpacity(overlayOpacity)
+    return OverlayTouchPolicy(
+        drawerTouchable = isOpen && !ghostMode,
+        bubbleTouchable = true,
+        drawerAlpha = if (ghostMode) {
+            clamped.coerceAtMost(GHOST_MAX_ALPHA).coerceAtLeast(MIN_OVERLAY_OPACITY)
+        } else {
+            clamped
+        }
+    )
+}
+
+internal fun resolveAutoHideDelayMs(ghostMode: Boolean, autoHide: Boolean): Long? = when {
+    ghostMode -> GHOST_AUTO_HIDE_MS
+    autoHide -> AUTO_HIDE_MS
+    else -> null
+}
+
+/** Pinned comp for the bubble peek: selected comp first, then pinned
+ *  favourites, then any favourite. Null when nothing is pinned/selected. */
+internal fun resolvePeekComp(
+    allComps: List<MetaComp>,
+    favoriteDocs: List<FavoriteCompDoc>,
+    selectedCompId: String?
+): MetaComp? {
+    if (selectedCompId != null) {
+        allComps.firstOrNull { it.id == selectedCompId }?.let { return it }
+    }
+    val orderedFavs = favoriteDocs.filter { it.pinnedToOverlay } +
+        favoriteDocs.filter { !it.pinnedToOverlay }
+    for (fav in orderedFavs) {
+        val fid = fav.compId.ifBlank { fav.id }
+        allComps.firstOrNull { it.id == fid }?.let { return it }
+    }
+    return null
+}
+
+data class OverlayPeekContent(
+    val title: String,
+    val boardUnits: List<String>,
+    val carryLine: String?
+)
+
+internal fun overlayPeekContent(comp: MetaComp): OverlayPeekContent {
+    val board = comp.hexPlacements
+        .sortedWith(compareBy({ it.row }, { it.col }))
+        .map { it.unitName }
+        .distinct()
+        .ifEmpty { comp.coreUnits.distinct() }
+    val carry = comp.hexPlacements.firstOrNull { it.isCarry }
+        ?: comp.hexPlacements.firstOrNull { it.unitName.equals(comp.carryName, ignoreCase = true) }
+    return OverlayPeekContent(
+        title = comp.title,
+        boardUnits = board.take(10),
+        carryLine = carry?.takeIf { it.items.isNotEmpty() }?.let {
+            "${it.unitName}: ${it.items.joinToString(", ")}"
+        }
+    )
+}
+
+/** Landscape-first peek width: wide card in landscape, narrower upright. */
+internal fun resolvePeekWidthDp(screenWidthDp: Int, screenHeightDp: Int): Int {
+    val usable = (screenWidthDp - 24).coerceAtLeast(200)
+    return if (screenWidthDp > screenHeightDp) minOf(420, usable) else minOf(320, usable)
 }
 
 data class OverlayDrawerDimensions(
@@ -680,6 +768,9 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     private val closeTargetBottomInsetDpState = mutableStateOf(0.dp)
     private val isBaublePressedState = mutableStateOf(false)
     private val overlayOpacityState = mutableFloatStateOf(DEFAULT_OVERLAY_OPACITY)
+    private val ghostModeState = mutableStateOf(false)
+    private val autoHideState = mutableStateOf(false)
+    private var autoHideJob: Job? = null
     private val customWidthDpState = mutableStateOf<Float?>(null)
     private val customHeightDpState = mutableStateOf<Float?>(null)
     private var savedExpandedOriginPx: Pair<Int, Int>? = null
@@ -724,6 +815,9 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
 
         prefsStore = LocalPreferencesStore(this)
         overlayOpacityState.floatValue = prefsStore.readOverlayOpacity()
+        autoHideState.value = prefsStore.readOverlayAutoHide()
+        // Ghost never restarts click-through: it is session-only by design.
+        ghostModeState.value = false
         metaRepository = MetaRepository(this)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         displayManager = (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.also { dm ->
@@ -1226,7 +1320,9 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
             isSearchInputFocused = false
         }
         drawerLayoutParams.flags = when {
-            !isOpen -> WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            // Ghost: panel is click-through, taps reach the game underneath.
+            !isOpen || ghostModeState.value ->
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             isSearchInputFocused -> WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
             else -> WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         }
@@ -1253,11 +1349,12 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     private fun setDrawerSearchFocusable(focusable: Boolean) {
         if (!::drawerLayoutParams.isInitialized) return
         val isOpen = displayState.value == OverlayDisplayState.EXPANDED
-        val nextFocused = focusable && isOpen
+        val nextFocused = focusable && isOpen && !ghostModeState.value
         if (isSearchInputFocused == nextFocused) return
         isSearchInputFocused = nextFocused
         drawerLayoutParams.flags = when {
-            !isOpen -> WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            !isOpen || ghostModeState.value ->
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             nextFocused -> WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
             else -> WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         }
@@ -1280,14 +1377,59 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     }
 
     private fun toggleDrawerExpanded() {
+        // Bubble is the ghost escape hatch: tapping it leaves ghost mode
+        // and collapses to the pinned-comp peek bubble.
+        if (ghostModeState.value) {
+            setGhostMode(false)
+            transitionDisplayState(OverlayDisplayState.BUBBLE)
+            return
+        }
         val nextState = toggleOverlayDisplayState(displayState.value)
         transitionDisplayState(nextState)
+        scheduleAutoHide()
     }
 
     private fun updateOverlayOpacity(newOpacity: Float) {
         val clamped = clampOverlayOpacity(newOpacity)
         overlayOpacityState.floatValue = clamped
         prefsStore.saveOverlayOpacity(clamped)
+        scheduleAutoHide()
+    }
+
+    private fun setGhostMode(enabled: Boolean) {
+        ghostModeState.value = enabled
+        if (enabled) {
+            setDrawerSearchFocusable(false)
+            if (displayState.value != OverlayDisplayState.EXPANDED) {
+                transitionDisplayState(OverlayDisplayState.EXPANDED)
+            } else {
+                syncDrawerWindowState(isOpen = true)
+            }
+        } else if (displayState.value == OverlayDisplayState.EXPANDED) {
+            syncDrawerWindowState(isOpen = true)
+        }
+        scheduleAutoHide()
+    }
+
+    private fun setAutoHide(enabled: Boolean) {
+        autoHideState.value = enabled
+        prefsStore.saveOverlayAutoHide(enabled)
+        scheduleAutoHide()
+    }
+
+    /** (Re)arm the inactivity collapse. Ghost always auto-hides sooner;
+     *  plain auto-hide uses the longer delay. Interaction callbacks call
+     *  this to push the deadline back. */
+    private fun scheduleAutoHide() {
+        autoHideJob?.cancel()
+        val delayMs = resolveAutoHideDelayMs(ghostModeState.value, autoHideState.value)
+            ?: return
+        if (displayState.value != OverlayDisplayState.EXPANDED) return
+        autoHideJob = serviceScope.launch {
+            delay(delayMs)
+            ghostModeState.value = false
+            transitionDisplayState(OverlayDisplayState.BUBBLE)
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -1348,6 +1490,10 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                         customHeightDp = customHeightDpState.value,
                         overlayOpacity = overlayOpacityState.floatValue,
                         onOpacityChanged = ::updateOverlayOpacity,
+                        ghostMode = ghostModeState.value,
+                        autoHide = autoHideState.value,
+                        onGhostModeChanged = ::setGhostMode,
+                        onAutoHideChanged = ::setAutoHide,
                         allComps = allCompsState.value,
                         allChampions = allChampionsState.value,
                         allItems = allItemsState.value,
@@ -1372,6 +1518,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                                 targetX = nextX,
                                 targetY = nextY
                             )
+                            scheduleAutoHide()
                         },
                         onResizeExpandedWindow = { nextW, nextH, nextX ->
                             applyExpandedBoundsToWindow(
@@ -1383,16 +1530,25 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                         onExtendFullWidth = ::extendExpandedToFullWidth,
                         onResetExpandedSize = ::resetExpandedSizeAndPosition,
                         onCloseDrawer = {
+                            ghostModeState.value = false
+                            autoHideJob?.cancel()
                             setDrawerSearchFocusable(false)
                             transitionDisplayState(OverlayDisplayState.BUBBLE)
                         },
                         onRefresh = {
+                            scheduleAutoHide()
                             reloadCompsFromCache()
                             observeCacheAndFavorites()
                             syncOverlayMetaFromNetwork(forceReplaceComps = true)
                         },
-                        onToggleFavorite = ::toggleFavoriteInOverlay,
-                        onCopyCompCode = ::copyCompTeamCode
+                        onToggleFavorite = { comp ->
+                            scheduleAutoHide()
+                            toggleFavoriteInOverlay(comp)
+                        },
+                        onCopyCompCode = { comp ->
+                            scheduleAutoHide()
+                            copyCompTeamCode(comp)
+                        }
                     )
                 }
             }
@@ -1475,7 +1631,13 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                         isOverCloseZone = isOverCloseZoneState.value,
                         isPressed = isBaublePressedState.value,
                         overlayOpacity = overlayOpacityState.floatValue,
-                        onToggleDrawer = ::toggleDrawerExpanded
+                        onToggleDrawer = ::toggleDrawerExpanded,
+                        peekComp = resolvePeekComp(
+                            allComps = allCompsState.value,
+                            favoriteDocs = favoriteDocsState.value,
+                            selectedCompId = sessionState.selectedCompId
+                        ),
+                        ghostMode = ghostModeState.value
                     )
                 }
             }
@@ -1537,6 +1699,26 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                 toggleDrawerExpanded()
                 return true
             }
+
+            override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                super.onSizeChanged(w, h, oldw, oldh)
+                // Peek card widens the bubble window: keep it on screen.
+                if (w <= 0 || h <= 0 || !isAttachedToWindow) return
+                val (clampedX, clampedY) = clampBubbleWindowPosition(
+                    desiredX = bubbleLayoutParams.x,
+                    desiredY = bubbleLayoutParams.y,
+                    viewWidthPx = w,
+                    viewHeightPx = h,
+                    bounds = currentWindowBounds(),
+                    marginPx = dpToPx(6)
+                )
+                if (clampedX != bubbleLayoutParams.x || clampedY != bubbleLayoutParams.y) {
+                    bubbleLayoutParams.x = clampedX
+                    bubbleLayoutParams.y = clampedY
+                    savedBubblePosPx = clampedX to clampedY
+                    runCatching { windowManager.updateViewLayout(this, bubbleLayoutParams) }
+                }
+            }
         }.apply {
             setViewTreeLifecycleOwner(this@OverlayService)
             setViewTreeViewModelStoreOwner(this@OverlayService)
@@ -1566,6 +1748,8 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         displayManager = null
         copyFeedbackClearJob?.cancel()
         closeTargetHideJob?.cancel()
+        autoHideJob?.cancel()
+        ghostModeState.value = false
         copiedCompIdState.value = null
         copyBannerMessageState.value = null
         isDraggingState.value = false
@@ -1618,7 +1802,9 @@ private fun OverlayFloatingBauble(
     isOverCloseZone: Boolean,
     isPressed: Boolean,
     overlayOpacity: Float,
-    onToggleDrawer: () -> Unit
+    onToggleDrawer: () -> Unit,
+    peekComp: MetaComp? = null,
+    ghostMode: Boolean = false
 ) {
     val dragScale by animateFloatAsState(
         targetValue = when {
@@ -1646,11 +1832,20 @@ private fun OverlayFloatingBauble(
             else -> listOf(BrightGold, ArcaneCyan)
         }
     )
-    val actionLabel = if (isDrawerOpen) {
-        "Collapse Tactician's Forge Live Match Overlay or drag to bottom to close"
-    } else {
-        "Open Tactician's Forge Live Match Overlay or drag to bottom to close"
+    val actionLabel = when {
+        ghostMode ->
+            "Ghost mode on: panel is click-through. Tap bubble to exit ghost and collapse"
+        isDrawerOpen ->
+            "Collapse Tactician's Forge Live Match Overlay or drag to bottom to close"
+        peekComp != null ->
+            "Pinned comp ${peekComp.title}. Tap to open overlay, drag to move, drag to bottom to close"
+        else ->
+            "Open Tactician's Forge Live Match Overlay or drag to bottom to close"
     }
+    val configuration = LocalConfiguration.current
+    val peek = if (!isDrawerOpen && !isDragging) peekComp?.let { overlayPeekContent(it) } else null
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
 
     Box(
         contentAlignment = Alignment.Center,
@@ -1707,6 +1902,57 @@ private fun OverlayFloatingBauble(
             }
         }
     }
+    if (peek != null) {
+        Spacer(Modifier.width(6.dp))
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = DeepSlate.copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, BrightGold.copy(alpha = 0.65f)),
+            shadowElevation = 10.dp,
+            modifier = Modifier
+                .width(
+                    resolvePeekWidthDp(
+                        configuration.screenWidthDp,
+                        configuration.screenHeightDp
+                    ).dp
+                )
+                .graphicsLayer {
+                    alpha = clampOverlayOpacity(overlayOpacity).coerceAtLeast(0.85f)
+                }
+                .testTag("overlay_peek_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "📌 " + peek.title,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = BrightGold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = peek.boardUnits.joinToString(" · "),
+                    fontSize = 11.sp,
+                    color = MistText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                peek.carryLine?.let { line ->
+                    Text(
+                        text = line,
+                        fontSize = 11.sp,
+                        color = ArcaneCyan,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
@@ -1718,6 +1964,10 @@ private fun OverlayDrawerContent(
     customHeightDp: Float?,
     overlayOpacity: Float,
     onOpacityChanged: (Float) -> Unit,
+    ghostMode: Boolean = false,
+    autoHide: Boolean = false,
+    onGhostModeChanged: (Boolean) -> Unit = {},
+    onAutoHideChanged: (Boolean) -> Unit = {},
     allComps: List<MetaComp>,
     allChampions: List<ChampionTierEntry> = emptyList(),
     allItems: List<ItemTierEntry> = emptyList(),
@@ -1921,7 +2171,11 @@ private fun OverlayDrawerContent(
             .heightIn(max = drawerDims.maxHeightDp)
     }
 
-    val clampedOverlayOpacity = clampOverlayOpacity(overlayOpacity)
+    val clampedOverlayOpacity = resolveOverlayTouchPolicy(
+        isOpen = true,
+        ghostMode = ghostMode,
+        overlayOpacity = overlayOpacity
+    ).drawerAlpha
 
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -2080,7 +2334,7 @@ private fun OverlayDrawerContent(
                                 )
                             }
                         }
-                        val isOpacityCustom = abs(clampedOverlayOpacity - DEFAULT_OVERLAY_OPACITY) > 0.02f
+                        val isOpacityCustom = abs(clampOverlayOpacity(overlayOpacity) - DEFAULT_OVERLAY_OPACITY) > 0.02f || ghostMode || autoHide
                         IconButton(
                             onClick = { sessionState.toggleOpacityControl() },
                             modifier = Modifier
@@ -2119,10 +2373,14 @@ private fun OverlayDrawerContent(
 
                 AnimatedVisibility(visible = sessionState.isOpacityControlOpen) {
                     OverlayOpacityControlBar(
-                        opacity = clampedOverlayOpacity,
+                        opacity = clampOverlayOpacity(overlayOpacity),
                         showPresets = drawerDims.widthDp >= 430.dp,
                         onOpacityChanged = onOpacityChanged,
                         onResetOpacity = { onOpacityChanged(DEFAULT_OVERLAY_OPACITY) },
+                        ghostMode = ghostMode,
+                        autoHide = autoHide,
+                        onGhostModeChanged = onGhostModeChanged,
+                        onAutoHideChanged = onAutoHideChanged,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 6.dp, bottom = 4.dp)
@@ -3401,6 +3659,40 @@ private fun OverlayLevelGuideRightPane(
                 onChampionClick = onChampionClick,
                 compact = true
             )
+            OverlayConditionalLines(comp)
+        }
+    }
+}
+
+@Composable
+private fun OverlayConditionalLines(comp: MetaComp) {
+    val catalog = rememberNativeCatalog()
+    val lines = conditionalLogicLines(
+        comp = comp,
+        unitTraits = { name ->
+            val arr = catalog?.champion(name)?.optJSONArray("traits")
+            if (arr == null) emptyList() else List(arr.length()) { arr.optString(it) }
+        },
+        isArtifact = { name -> catalog?.item(name)?.optBoolean("artifact") == true }
+    )
+    if (lines.isEmpty()) return
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(top = 6.dp).testTag("overlay_conditional_lines")
+    ) {
+        Text(
+            text = "If you get it — conditional calls",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = BrightGold
+        )
+        lines.forEach { (condition, action) ->
+            Text(
+                text = "$condition: $action",
+                fontSize = 11.sp,
+                color = MistText,
+                lineHeight = 15.sp
+            )
         }
     }
 }
@@ -3605,6 +3897,7 @@ private fun OverlayCompCard(
                             onChampionClick = onChampionClick,
                             compact = true
                         )
+                        OverlayConditionalLines(comp)
                         if (comp.augmentPriorities.isNotEmpty()) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -3720,7 +4013,11 @@ private fun OverlayOpacityControlBar(
     showPresets: Boolean,
     onOpacityChanged: (Float) -> Unit,
     onResetOpacity: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    ghostMode: Boolean = false,
+    autoHide: Boolean = false,
+    onGhostModeChanged: (Boolean) -> Unit = {},
+    onAutoHideChanged: (Boolean) -> Unit = {}
 ) {
     val percent = (clampOverlayOpacity(opacity) * 100f).roundToInt()
     val sliderDesc = stringResource(R.string.overlay_opacity_slider_desc)
@@ -3731,6 +4028,7 @@ private fun OverlayOpacityControlBar(
         border = BorderStroke(1.dp, ArcaneCyan.copy(alpha = 0.45f)),
         modifier = modifier.testTag("overlay_opacity_panel")
     ) {
+      Column {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -3806,6 +4104,34 @@ private fun OverlayOpacityControlBar(
                 }
             }
         }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OverlayOpacityPresetChip(
+                label = if (ghostMode) "👻 Ghost on — tap bubble to exit" else "👻 Ghost (click-through)",
+                selected = ghostMode,
+                onClick = { onGhostModeChanged(!ghostMode) },
+                testTag = "overlay_ghost_toggle"
+            )
+            OverlayOpacityPresetChip(
+                label = if (autoHide) "⏱ Auto-hide on (45s)" else "⏱ Auto-hide",
+                selected = autoHide,
+                onClick = { onAutoHideChanged(!autoHide) },
+                testTag = "overlay_auto_hide_toggle"
+            )
+        }
+        Text(
+            text = "Ghost fades the panel and lets taps through to the game; it " +
+                "auto-hides after 20s. The bubble always stays tappable.",
+            fontSize = 10.5.sp,
+            color = MutedSlateText,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+        )
+      }
     }
 }
 

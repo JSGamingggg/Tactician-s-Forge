@@ -378,6 +378,9 @@ select option{background:var(--bg2); color:var(--text)}
 .urow .uitems{display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; max-width:46%}
 .stage{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:10px}
 .stage-head{display:flex; justify-content:space-between; gap:8px; align-items:baseline; margin-bottom:8px}
+.conditional-logic{margin:14px 0}
+.cond-row{padding:10px 14px}
+.cond-row .kv{margin:0}
 
 /* Champion hover popup — small card near the hovered/tapped champion,
    dark navy + gold/teal like the rest of the site. */

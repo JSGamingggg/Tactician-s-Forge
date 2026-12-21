@@ -7,6 +7,7 @@ import com.example.data.model.ChampionTierEntry
 import com.example.data.model.DeltaType
 import com.example.data.model.ItemCategory
 import com.example.data.model.ItemTierEntry
+import com.example.data.model.HexUnitPlacement
 import com.example.data.model.MetaComp
 import com.example.data.model.PatchUpdateRecord
 import com.example.data.model.TftEnvironment
@@ -26,7 +27,13 @@ import com.example.ui.components.formatRiotAssetLabel
 import com.example.ui.components.sanitizeTftDescription
 import com.example.ui.screens.ShareCard
 import com.example.ui.screens.discordShareText
+import com.example.ui.screens.conditionalLogicLines
 import com.example.ui.screens.pivotComps
+import com.example.overlay.overlayPeekContent
+import com.example.overlay.resolveAutoHideDelayMs
+import com.example.overlay.resolveOverlayTouchPolicy
+import com.example.overlay.resolvePeekComp
+import com.example.overlay.resolvePeekWidthDp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -1448,5 +1455,72 @@ class ExampleUnitTest {
         val pbeTwin = comp("pbe", "Ahri", base.coreUnits, TftEnvironment.PBE)
         val pivots = pivotComps(base, listOf(base, sameCarry, shared, unrelated, pbeTwin))
         assertEquals(listOf("shared", "same"), pivots.map { it.id })
+    }
+
+    @Test
+    fun `ghost mode is click-through faded panel with tappable bubble escape`() {
+        val ghost = resolveOverlayTouchPolicy(isOpen = true, ghostMode = true, overlayOpacity = 0.96f)
+        assertFalse(ghost.drawerTouchable)
+        assertTrue(ghost.bubbleTouchable)
+        assertTrue(ghost.drawerAlpha <= 0.55f)
+        val normal = resolveOverlayTouchPolicy(isOpen = true, ghostMode = false, overlayOpacity = 0.96f)
+        assertTrue(normal.drawerTouchable)
+        assertEquals(0.96f, normal.drawerAlpha, 0.001f)
+        assertEquals(20_000L, resolveAutoHideDelayMs(ghostMode = true, autoHide = false))
+        assertEquals(45_000L, resolveAutoHideDelayMs(ghostMode = false, autoHide = true))
+        assertEquals(null, resolveAutoHideDelayMs(ghostMode = false, autoHide = false))
+        assertTrue(resolvePeekWidthDp(800, 360) > resolvePeekWidthDp(360, 800))
+    }
+
+    @Test
+    fun `peek comp prefers selected and carries board plus carry items`() {
+        fun comp(id: String) = MetaComp(
+            id = id, environment = TftEnvironment.LIVE, title = id, tier = TierRank.S,
+            playstyle = "Fast 8", avgPlacement = 4.0, top4Rate = 60.0, winRate = 15.0,
+            pickRate = 3.0, trendDelta = "", isTrending = false, patchTag = "19.2",
+            carryName = "Ashe", traits = listOf("3 Beach Pop"), coreUnits = listOf("Taric", "Ashe"),
+            hexPlacements = listOf(
+                HexUnitPlacement("Ashe", 3, 0, 2, listOf("Deathblade"), isCarry = true),
+                HexUnitPlacement("Taric", 0, 2, 1)
+            ),
+            augmentPriorities = listOf("Trade Sector"), levelingGuide = "", notes = "",
+            earlyUnits = listOf("Annie", "Ashe"), earlyItemHolder = "Annie")
+        val a = comp("a"); val b = comp("b")
+        assertEquals("b", resolvePeekComp(listOf(a, b), emptyList(), "b")?.id)
+        assertEquals(null, resolvePeekComp(listOf(a, b), emptyList(), null)?.id)
+        val peek = overlayPeekContent(a)
+        assertEquals(listOf("Taric", "Ashe"), peek.boardUnits)
+        assertEquals("Ashe: Deathblade", peek.carryLine)
+    }
+
+    @Test
+    fun `conditional logic covers emblem artifact opener augment without win rates`() {
+        val comp = MetaComp(
+            id = "c", environment = TftEnvironment.LIVE, title = "Ashe Lulu", tier = TierRank.S,
+            playstyle = "2-Cost Reroll", avgPlacement = 4.01, top4Rate = 60.9, winRate = 11.8,
+            pickRate = 3.52, trendDelta = "", isTrending = false, patchTag = "19.2",
+            carryName = "Ashe", traits = listOf("3 Beach Pop", "2 Arcanist"),
+            coreUnits = listOf("Taric", "Ashe"),
+            hexPlacements = listOf(
+                HexUnitPlacement("Taric", 0, 2, 1, listOf("Fishbones")),
+                HexUnitPlacement("Ashe", 3, 0, 2, listOf("Deathblade", "Last Whisper"), isCarry = true)
+            ),
+            augmentPriorities = listOf("Trade Sector", "Prismatic Ticket"),
+            levelingGuide = "", notes = "",
+            earlyUnits = listOf("Annie", "Ashe"), earlyItemHolder = "Annie")
+        val lines = conditionalLogicLines(
+            comp = comp,
+            unitTraits = { name -> if (name == "Ashe") listOf("Beach Pop") else listOf("Juggernaut") },
+            isArtifact = { it == "Fishbones" }
+        )
+        val text = lines.joinToString("\n") { it.first + ": " + it.second }
+        assertTrue(text.contains("If you get a Beach Pop emblem: Put it on Taric"))
+        assertTrue(text.contains("from 3 to 4"))
+        assertTrue(text.contains("If an artifact choice offers Fishbones"))
+        assertTrue(text.contains("If your opener is Annie, Ashe"))
+        assertTrue(text.contains("hold Deathblade and Last Whisper on Annie"))
+        assertTrue(text.contains("If offered Trade Sector, Prismatic Ticket"))
+        assertTrue(text.contains("No augment win-rates"))
+        assertFalse(text.contains("win rate of"))
     }
 }

@@ -1572,6 +1572,73 @@ function honestNumbersHtml(c) {
     <p class="kv"><span class="pill">Riot fact</span> Unlock quests, level gates and patch changes are Riot's stated facts.</p>
     <p class="kv">Augments carry no win-rates here — that data does not exist in the feed, so none is invented.</p></div>`;
 }
+/* B: conditional comp logic (21 Dec 2026), parity with the app.
+   "If you get X, do Y" from this comp's own listed traits, board items,
+   opener and augments plus catalogue trait/artifact facts. No augment
+   win-rates, nothing invented. */
+function conditionalLogicLines(c) {
+  const lines = [];
+  const hex = (c.hex || []).filter(h => h && h.unit);
+  const carry = hex.find(h => h.carry) || hex.find(h => h.unit === c.carryName) || null;
+  const unitTraits = name => {
+    const d = champDetails19(name);
+    return (d && d.traits) || [];
+  };
+  const isArtifact = name => {
+    const it = (D19.items || []).find(x => x.name === name);
+    return !!(it && it.artifact);
+  };
+  let traitMatch = null;
+  for (const raw of c.traits || []) {
+    const m = String(raw).trim().match(/^(\d+)\s+(.+)$/);
+    if (m) { traitMatch = { count: Number(m[1]), trait: m[2].trim() }; break; }
+  }
+  if (traitMatch && hex.length) {
+    const { count, trait } = traitMatch;
+    const holder = hex
+      .filter(h => !unitTraits(h.unit).some(t => t.toLowerCase() === trait.toLowerCase()))
+      .sort((a, b) =>
+        ((b.unit === (carry && carry.unit)) - (a.unit === (carry && carry.unit))) ||
+        (((b.items || []).length > 0) - ((a.items || []).length > 0)) ||
+        ((b.cost || 0) - (a.cost || 0)))[0];
+    lines.push(holder
+      ? [`If you get a ${trait} emblem`,
+        `Put it on ${holder.unit} — ${holder.unit} does not already count for ${trait}, so the emblem takes the trait from ${count} to ${count + 1} on this board. If ${holder.unit}'s item slots are full, drop the weakest listed item for it. [Calculated]`]
+      : [`If you get a ${trait} emblem`,
+        `Every unit on this board already counts for ${trait} or the trait list is full, so it adds nothing here — hold it for a splash unit instead of forcing it on. [Calculated]`]);
+  }
+  const artifactHolder = hex.find(h => (h.items || []).some(isArtifact));
+  if (artifactHolder) {
+    const artifact = artifactHolder.items.find(isArtifact);
+    lines.push([`If an artifact choice offers ${artifact}`,
+      `Take it for ${artifactHolder.unit} — it is already the listed item on ${artifactHolder.unit} in this comp, ahead of a generic completed item. [Curated]`]);
+  } else if (carry && (carry.items || []).length) {
+    lines.push(["If an artifact choice offers something else",
+      `No artifact is listed on this board, so do not force one onto ${carry.unit} — finish the listed items (${carry.items.join(", ")}) first. [Curated]`]);
+  }
+  const opener = [...new Set((c.early || []).map(u => u && u.unit).filter(Boolean))].slice(0, 5);
+  if (opener.length) {
+    const holder = ((c.early || []).find(u => (u.items || []).length) || {}).unit || opener[0];
+    const carryItems = carry ? (carry.items || []).slice(0, 2) : [];
+    lines.push([`If your opener is ${opener.join(", ")}`,
+      `Field it and hold ${carryItems.length ? carryItems.join(" and ") : "completed items"} on ${holder}, then swap the items across when ${carry ? carry.unit : "the carry"} is upgraded. Bench pairs of the opener instead of chasing a perfect trait board early. [Curated]`]);
+  }
+  const augments = [...new Set(c.augments || [])].slice(0, 3);
+  if (augments.length) {
+    lines.push([`If offered ${augments.join(", ")}`,
+      "These are this comp's listed augments — pick the one that matches the items and units you actually have, not just the rarest colour. No augment win-rates are shown: that data does not exist in the feed. [Curated]"]);
+  }
+  return lines;
+}
+function conditionalLogicHtml(c) {
+  const lines = conditionalLogicLines(c);
+  if (!lines.length) return "";
+  return `<section class="conditional-logic" aria-label="Conditional calls">
+    <h2>If you get it — conditional calls</h2>
+    <p class="muted small">Decisions for the emblem, artifact, opener and augment choices this comp actually lists. Built from the board above — nothing invented.</p>
+    ${lines.map(([cond, action]) => `<div class="stage cond-row"><p class="kv"><b>${esc(cond)}:</b> ${esc(action)}</p></div>`).join("")}
+  </section>`;
+}
 /* Plain-English hex reasons from the board itself: row = role band,
    carry/items = why protected, neighbours = adjacency. Deterministic. */
 function hexWhyHtml(c, mirrored) {
@@ -2360,6 +2427,7 @@ function renderCompDetail(id) {
         <p class="muted small">Mirror / carry-side variants swap left and right only — same units, same rows. Use the side that puts your carry away from the enemy carry. <span class="pill">Calculated</span></p>
         ${hexBoardHtml(c, hexMirroredFor(c))}
         ${hexWhyHtml(c, hexMirroredFor(c))}
+        ${conditionalLogicHtml(c)}
         ${unlockPathHtml(c)}
         ${honestNumbersHtml(c)}
         ${hasRealStats(c) ? statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["PICK", String(c.pickRate) + "%", ""], ["GAMES", fmtNum(c.games), ""], ["TREND", trendText(c), ""]])

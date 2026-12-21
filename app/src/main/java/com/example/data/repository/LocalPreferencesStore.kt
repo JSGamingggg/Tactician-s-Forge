@@ -374,8 +374,16 @@ class LocalPreferencesStore(context: Context) {
         sharedPrefs.edit().putFloat(KEY_OVERLAY_OPACITY, clamped).apply()
     }
 
+    fun readOverlayAutoHide(): Boolean =
+        sharedPrefs.getBoolean(KEY_OVERLAY_AUTO_HIDE, false)
+
+    fun saveOverlayAutoHide(enabled: Boolean) {
+        sharedPrefs.edit().putBoolean(KEY_OVERLAY_AUTO_HIDE, enabled).apply()
+    }
+
     companion object {
         const val KEY_OVERLAY_OPACITY = "overlay_opacity_float"
+        const val KEY_OVERLAY_AUTO_HIDE = "overlay_auto_hide"
         const val MIN_OVERLAY_OPACITY = 0.25f
         const val MAX_OVERLAY_OPACITY = 1.0f
         const val DEFAULT_OVERLAY_OPACITY = 0.96f

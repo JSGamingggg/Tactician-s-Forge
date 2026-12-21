@@ -1497,6 +1497,8 @@ fun CompDetailSheetContent(
             onChampionClick = onChampionClick
         )
 
+        ConditionalLogicSection(comp, rememberNativeCatalog())
+
         run {
             val shareContext = androidx.compose.ui.platform.LocalContext.current
             val shareClipboard = androidx.compose.ui.platform.LocalClipboardManager.current

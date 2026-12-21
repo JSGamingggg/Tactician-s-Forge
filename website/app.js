@@ -548,6 +548,65 @@ document.addEventListener("click", e => {
 });
 
 /* ---------- copy Team Planner code (same code as the app's Code button) ---------- */
+/* B: conditional comp logic (21 Dec 2026), parity with the app.
+   "If you get X, do Y" from this comp's own listed traits, board items,
+   opener and augments plus catalogue trait/artifact facts. No augment
+   win-rates, nothing invented. */
+function conditionalLogicLines(c) {
+  const lines = [];
+  const hex = (c.hex || []).filter(h => h && h.unit);
+  const carry = hex.find(h => h.carry) || hex.find(h => h.unit === c.carryName) || null;
+  const unitTraits = name => {
+    const d = champDetails19(name);
+    return (d && d.traits) || [];
+  };
+  const isArtifact = name => {
+    const it = (D19.items || []).find(x => x.name === name);
+    return !!(it && it.artifact);
+  };
+  let traitMatch = null;
+  for (const raw of c.traits || []) {
+    const m = String(raw).trim().match(/^(\d+)\s+(.+)$/);
+    if (m) { traitMatch = { count: Number(m[1]), trait: m[2].trim() }; break; }
+  }
+  if (traitMatch && hex.length) {
+    const { count, trait } = traitMatch;
+    const holder = hex
+      .filter(h => !unitTraits(h.unit).some(t => t.toLowerCase() === trait.toLowerCase()))
+      .sort((a, b) =>
+        ((b.unit === (carry && carry.unit)) - (a.unit === (carry && carry.unit))) ||
+        (((b.items || []).length > 0) - ((a.items || []).length > 0)) ||
+        ((b.cost || 0) - (a.cost || 0)))[0];
+    lines.push(holder
+      ? [`If you get a ${trait} emblem`,
+        `Put it on ${holder.unit} — ${holder.unit} does not already count for ${trait}, so the emblem takes the trait from ${count} to ${count + 1} on this board. If ${holder.unit}'s item slots are full, drop the weakest listed item for it. [Calculated]`]
+      : [`If you get a ${trait} emblem`,
+        `Every unit on this board already counts for ${trait} or the trait list is full, so it adds nothing here — hold it for a splash unit instead of forcing it on. [Calculated]`]);
+  }
+  const artifactHolder = hex.find(h => (h.items || []).some(isArtifact));
+  if (artifactHolder) {
+    const artifact = artifactHolder.items.find(isArtifact);
+    lines.push([`If an artifact choice offers ${artifact}`,
+      `Take it for ${artifactHolder.unit} — it is already the listed item on ${artifactHolder.unit} in this comp, ahead of a generic completed item. [Curated]`]);
+  } else if (carry && (carry.items || []).length) {
+    lines.push(["If an artifact choice offers something else",
+      `No artifact is listed on this board, so do not force one onto ${carry.unit} — finish the listed items (${carry.items.join(", ")}) first. [Curated]`]);
+  }
+  const opener = [...new Set((c.early || []).map(u => u && u.unit).filter(Boolean))].slice(0, 5);
+  if (opener.length) {
+    const holder = ((c.early || []).find(u => (u.items || []).length) || {}).unit || opener[0];
+    const carryItems = carry ? (carry.items || []).slice(0, 2) : [];
+    lines.push([`If your opener is ${opener.join(", ")}`,
+      `Field it and hold ${carryItems.length ? carryItems.join(" and ") : "completed items"} on ${holder}, then swap the items across when ${carry ? carry.unit : "the carry"} is upgraded. Bench pairs of the opener instead of chasing a perfect trait board early. [Curated]`]);
+  }
+  const augments = [...new Set(c.augments || [])].slice(0, 3);
+  if (augments.length) {
+    lines.push([`If offered ${augments.join(", ")}`,
+      "These are this comp's listed augments — pick the one that matches the items and units you actually have, not just the rarest colour. No augment win-rates are shown: that data does not exist in the feed. [Curated]"]);
+  }
+  return lines;
+}
+
 function fallbackCopy(text, done, fail) {
   try {
     const ta = document.createElement("textarea");
@@ -568,20 +627,74 @@ document.addEventListener("click", e => {
     navigator.clipboard.writeText(url).then(done, () => fallbackCopy(url, done, fail));
   } else fallbackCopy(url, done, fail);
 });
+/* One-tap comp code (A, 21 Dec 2026). Use the comp's listed code only
+   when it is a well-formed code for this set whose filled slots match
+   its stated unit count; otherwise generate one honestly from the
+   comp's core units (hex board as fallback) through
+   data/teamplanner_codes.json — same "02" + 10 x 3-hex + TFTSetN format
+   the builder uses. Units with no code-table entry are named as
+   skipped, never silently dropped, and no code is shown at all when
+   nothing can be encoded. Codes carry champions only. */
+function compCodeFor(c) {
+  if (!c) return null;
+  const listed = String(c.teamPlannerCode || "").trim();
+  const m = new RegExp("^02([0-9a-f]{30})TFTSet" + LIVE_SET_NUM + "$", "i").exec(listed);
+  if (m) {
+    const filled = (m[1].toLowerCase().match(/.{3}/g) || []).filter(x => x !== "000").length;
+    if (filled > 0 && (!c.teamPlannerUnits || filled === c.teamPlannerUnits)) {
+      return { code: listed, units: filled, skipped: (c.teamPlannerSkipped || []).slice(), generated: false };
+    }
+  }
+  const names = [];
+  const seen = new Set();
+  ((c.coreUnits && c.coreUnits.length ? c.coreUnits : (c.hex || []).map(h => h.unit)) || [])
+    .forEach(n => { const k = normKey(n); if (n && k && !seen.has(k)) { seen.add(k); names.push(n); } });
+  const slots = [], skipped = [];
+  names.forEach(n => {
+    const hx = teamCodeFor(n, c.env || env);
+    if (hx && /^[0-9a-f]{3}$/i.test(hx) && slots.length < 10) slots.push(hx.toLowerCase());
+    else skipped.push(n);
+  });
+  if (!slots.length) return null;
+  return {
+    code: "02" + slots.join("") + "000".repeat(10 - slots.length) + "TFTSet" + LIVE_SET_NUM,
+    units: slots.length, skipped, generated: true
+  };
+}
+function copyCodeBtnHtml(c, cls) {
+  const cc = compCodeFor(c);
+  if (!cc) return "";
+  return `<button type="button" class="btn gold copy-code-btn ${cls || ""}" data-copycode="${esc(c.id)}" aria-label="Copy Team Planner code for ${esc(c.title)}">⧉ Copy comp code · ${cc.units} units</button>`;
+}
+function compCodePanelHtml(c) {
+  const cc = compCodeFor(c);
+  if (!cc) return `<div class="card comp-code-panel"><h2>Comp code</h2><p class="muted small">No Team Planner code can be built for this comp yet — its units have no code-table entries, so none is invented.</p></div>`;
+  return `<div class="card comp-code-panel">
+    <div class="comp-code-head"><h2>Comp code</h2><span class="pill">${cc.generated ? "Built from core units" : "Listed code"}</span></div>
+    ${copyCodeBtnHtml(c, "block")}
+    <code class="comp-code-text" aria-label="Team Planner code">${esc(cc.code)}</code>
+    <p class="muted small">One tap copies it — paste into TFT's Team Planner. Champions only: no items, stars or positions.${cc.skipped.length ? " Skips " + esc(cc.skipped.join(", ")) + " (no code-table entry)." : ""}</p>
+  </div>`;
+}
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-copycode]");
   if (!b) return;
   const c = compById(decodeURIComponent(b.dataset.copycode));
-  if (!c || !c.teamPlannerCode) { toast("No Team Planner code for this comp yet."); return; }
+  const cc = c && compCodeFor(c);
+  if (!cc) { toast("No Team Planner code for this comp yet."); return; }
   const envLabel = c.env === "pbe" ? "PBE" : "LIVE";
-  const units = c.teamPlannerUnits || (c.hex || []).length;
-  const skipped = (c.teamPlannerSkipped || []).length
-    ? " • Skipped: " + c.teamPlannerSkipped.join(", ") : "";
-  const done = () => toast(`Copied ${envLabel} (TFTSet19) code • ${units} units${skipped} • Paste in TFT`);
-  const fail = () => toast("Copy failed — your browser blocked it.");
+  const skipped = cc.skipped.length ? " • Skipped: " + cc.skipped.join(", ") : "";
+  const original = b.textContent;
+  const done = () => {
+    toast(`Copied ${envLabel} (TFTSet${LIVE_SET_NUM}) code • ${cc.units} units${skipped} • Paste in TFT`);
+    b.textContent = "✓ Copied — paste in TFT";
+    b.classList.add("copied");
+    setTimeout(() => { b.textContent = original; b.classList.remove("copied"); }, 2200);
+  };
+  const fail = () => toast("Copy failed — your browser blocked it. The code is shown on the comp page to copy by hand.");
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(c.teamPlannerCode).then(done, () => fallbackCopy(c.teamPlannerCode, done, fail));
-  } else fallbackCopy(c.teamPlannerCode, done, fail);
+    navigator.clipboard.writeText(cc.code).then(done, () => fallbackCopy(cc.code, done, fail));
+  } else fallbackCopy(cc.code, done, fail);
 });
 
 /* ---------- champion hover popup ----------
@@ -1572,73 +1685,6 @@ function honestNumbersHtml(c) {
     <p class="kv"><span class="pill">Riot fact</span> Unlock quests, level gates and patch changes are Riot's stated facts.</p>
     <p class="kv">Augments carry no win-rates here — that data does not exist in the feed, so none is invented.</p></div>`;
 }
-/* B: conditional comp logic (21 Dec 2026), parity with the app.
-   "If you get X, do Y" from this comp's own listed traits, board items,
-   opener and augments plus catalogue trait/artifact facts. No augment
-   win-rates, nothing invented. */
-function conditionalLogicLines(c) {
-  const lines = [];
-  const hex = (c.hex || []).filter(h => h && h.unit);
-  const carry = hex.find(h => h.carry) || hex.find(h => h.unit === c.carryName) || null;
-  const unitTraits = name => {
-    const d = champDetails19(name);
-    return (d && d.traits) || [];
-  };
-  const isArtifact = name => {
-    const it = (D19.items || []).find(x => x.name === name);
-    return !!(it && it.artifact);
-  };
-  let traitMatch = null;
-  for (const raw of c.traits || []) {
-    const m = String(raw).trim().match(/^(\d+)\s+(.+)$/);
-    if (m) { traitMatch = { count: Number(m[1]), trait: m[2].trim() }; break; }
-  }
-  if (traitMatch && hex.length) {
-    const { count, trait } = traitMatch;
-    const holder = hex
-      .filter(h => !unitTraits(h.unit).some(t => t.toLowerCase() === trait.toLowerCase()))
-      .sort((a, b) =>
-        ((b.unit === (carry && carry.unit)) - (a.unit === (carry && carry.unit))) ||
-        (((b.items || []).length > 0) - ((a.items || []).length > 0)) ||
-        ((b.cost || 0) - (a.cost || 0)))[0];
-    lines.push(holder
-      ? [`If you get a ${trait} emblem`,
-        `Put it on ${holder.unit} — ${holder.unit} does not already count for ${trait}, so the emblem takes the trait from ${count} to ${count + 1} on this board. If ${holder.unit}'s item slots are full, drop the weakest listed item for it. [Calculated]`]
-      : [`If you get a ${trait} emblem`,
-        `Every unit on this board already counts for ${trait} or the trait list is full, so it adds nothing here — hold it for a splash unit instead of forcing it on. [Calculated]`]);
-  }
-  const artifactHolder = hex.find(h => (h.items || []).some(isArtifact));
-  if (artifactHolder) {
-    const artifact = artifactHolder.items.find(isArtifact);
-    lines.push([`If an artifact choice offers ${artifact}`,
-      `Take it for ${artifactHolder.unit} — it is already the listed item on ${artifactHolder.unit} in this comp, ahead of a generic completed item. [Curated]`]);
-  } else if (carry && (carry.items || []).length) {
-    lines.push(["If an artifact choice offers something else",
-      `No artifact is listed on this board, so do not force one onto ${carry.unit} — finish the listed items (${carry.items.join(", ")}) first. [Curated]`]);
-  }
-  const opener = [...new Set((c.early || []).map(u => u && u.unit).filter(Boolean))].slice(0, 5);
-  if (opener.length) {
-    const holder = ((c.early || []).find(u => (u.items || []).length) || {}).unit || opener[0];
-    const carryItems = carry ? (carry.items || []).slice(0, 2) : [];
-    lines.push([`If your opener is ${opener.join(", ")}`,
-      `Field it and hold ${carryItems.length ? carryItems.join(" and ") : "completed items"} on ${holder}, then swap the items across when ${carry ? carry.unit : "the carry"} is upgraded. Bench pairs of the opener instead of chasing a perfect trait board early. [Curated]`]);
-  }
-  const augments = [...new Set(c.augments || [])].slice(0, 3);
-  if (augments.length) {
-    lines.push([`If offered ${augments.join(", ")}`,
-      "These are this comp's listed augments — pick the one that matches the items and units you actually have, not just the rarest colour. No augment win-rates are shown: that data does not exist in the feed. [Curated]"]);
-  }
-  return lines;
-}
-function conditionalLogicHtml(c) {
-  const lines = conditionalLogicLines(c);
-  if (!lines.length) return "";
-  return `<section class="conditional-logic" aria-label="Conditional calls">
-    <h2>If you get it — conditional calls</h2>
-    <p class="muted small">Decisions for the emblem, artifact, opener and augment choices this comp actually lists. Built from the board above — nothing invented.</p>
-    ${lines.map(([cond, action]) => `<div class="stage cond-row"><p class="kv"><b>${esc(cond)}:</b> ${esc(action)}</p></div>`).join("")}
-  </section>`;
-}
 /* Plain-English hex reasons from the board itself: row = role band,
    carry/items = why protected, neighbours = adjacency. Deterministic. */
 function hexWhyHtml(c, mirrored) {
@@ -1759,7 +1805,7 @@ function shareCardFromComp(c) {
       .filter(Boolean).join(" · "),
     units: (c.hex || []).map(h => h.unit + ((h.items || []).length ? " (" + h.items.join(", ") + ")" : "")),
     traits: (c.traits || []).slice(),
-    code: c.teamPlannerCode || "",
+    code: (compCodeFor(c) || {}).code || "",
     url: "https://js-tft.co.uk/#/comp/" + encodeURIComponent(c.id)
   };
 }
@@ -2110,7 +2156,7 @@ function renderCompList(scope) {
         <div class="comp-traits">${(c.traits || []).slice(0, 4).map(t => { const name = t.replace(/^\d+\s+/, ""); const count = (t.match(/^\d+\s+/) || [""])[0]; return `<span class="pill">${esc(count + traitDisplayName(name))}</span>`; }).join("")}</div>
         ${compRosterHtml(c)}
         <div class="comp-src">${isFav("comps", c.id) ? "★ Saved" : ""}</div>
-      </a></div>`;
+      </a>${copyCodeBtnHtml(c, "comp-card-copy")}</div>`;
   if (compUI.sort !== "tier") {
     const key = { avg: c => c.avgPlacement ?? 99, win: c => -(c.winRate ?? -1), top4: c => -(c.top4Rate ?? -1), pick: c => -(c.pickRate ?? -1), games: c => -(c.games || 0) }[compUI.sort] || (c => c.avgPlacement ?? 99);
     list = list.slice().sort((a, b) => key(a) - key(b));
@@ -2406,6 +2452,7 @@ function renderCompDetail(id) {
   const stageHtml = progression.map(s => `
     <div class="stage">
       <div class="stage-head"><b>${esc(s.label)}</b><span class="muted small">${esc(s.timing || "")} · Board ${s.board.length}/${s.level}</span></div>
+      ${lvlRow("Board", s.board, "board", "")}
       ${lvlRow("Keep", s.keep, "keep", "✓")}
       ${lvlRow("Add", s.add, "add", "+")}
       ${lvlRow("Remove", s.remove, "remove", "−")}
@@ -2418,6 +2465,7 @@ function renderCompDetail(id) {
     <h1>${esc(c.title)}</h1>
     <p class="sub">${esc(c.metaTitle || "")}</p>
     <div class="tag-row">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE · " + pbePatchLabel() : "LIVE · " + livePatchLabel())}</span><span class="pill">${esc(c.playstyle || "")}</span>${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
+    ${compCodePanelHtml(c)}
     <div class="comp-layout">
       <div>
         <h2>Hex board — frontline top, backline bottom${hexMirroredFor(c) ? " (mirrored)" : ""}</h2>
@@ -2428,6 +2476,11 @@ function renderCompDetail(id) {
         ${hexBoardHtml(c, hexMirroredFor(c))}
         ${hexWhyHtml(c, hexMirroredFor(c))}
         ${conditionalLogicHtml(c)}
+        <section class="stage-boards" aria-label="Stage by stage boards">
+          <h2>Stage-by-stage boards</h2>
+          <p class="muted small">The board to aim for at each level — keep, add and remove from the level before. Built from this comp's own opener, final board and level-up units. <span class="pill">Calculated</span></p>
+          ${stageHtml || `<p class="muted">No level guide for this comp yet.</p>`}
+        </section>
         ${unlockPathHtml(c)}
         ${honestNumbersHtml(c)}
         ${hasRealStats(c) ? statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["PICK", String(c.pickRate) + "%", ""], ["GAMES", fmtNum(c.games), ""], ["TREND", trendText(c), ""]])
@@ -2435,7 +2488,6 @@ function renderCompDetail(id) {
         <p class="muted small trust-line" style="margin-bottom:6px">${esc(compTrustText(c))}. ${hasRealStats(c) ? "Trend is avg-place change vs the last update (lower avg place is better)." : "Stats will appear here once ranked games back this comp."} The data does not carry a rank band, so none is shown.</p>
         <p class="muted small" style="margin-bottom:10px">Contested: <b>${esc(contestedBand(c))}</b>${hasRealStats(c) ? " (from pick rate " + esc(String(c.pickRate)) + "%)" : ""} · Difficulty: <b>${esc(c.difficulty || "Not stated")}</b></p>
         <p class="comp-actions"><button class="btn ${favd ? "gold" : "ghost"}" data-fav="comps:${esc(c.id)}">${favd ? "★ Saved" : "☆ Save comp"}</button> <button class="btn ghost" data-comp-overlay="${esc(c.id)}">📌 Pin to Overlay</button></p>
-        ${c.teamPlannerCode ? `<button class="btn gold block" data-copycode="${esc(c.id)}" style="margin-bottom:8px">⧉ Copy Team Planner Code</button>` : ""}
         <h2>Active Synergies & Traits</h2>
         <div class="tag-row">${(c.traits || []).map(t => {
           const name = t.replace(/^\d+\s+/, "");
@@ -2448,7 +2500,6 @@ function renderCompDetail(id) {
       <div>
         ${gamePlanHtml(c, progression)}
         ${pivotOptions(c)}
-        ${collapsibleHtml("Levelling guide — keep / add / remove each level", progression.length + " levels", stageHtml || `<p class="muted">No level guide for this comp yet.</p>`)}
         <h2>Opener — temporary units</h2>
         <p class="muted small" style="margin-bottom:6px">Early holders only — these are swapped out for the final board above, they are not part of the finished army.</p>
         <div class="roster">${(c.early || []).filter(u => unlockLevel(u.unit) <= 5).map(u => faceHtml(champIcon19(u.unit), u.unit, COST[(D19.championCosts && D19.championCosts[u.unit]) || 3] || "c1", u.items)).join("") || `<span class="muted">—</span>`}</div>
@@ -2460,7 +2511,7 @@ function renderCompDetail(id) {
         <div class="card share-card">
           <h3 style="margin-bottom:6px">Share this comp</h3>
           <p class="meta" style="margin-bottom:10px">Copy the Team Planner code to paste in TFT, share the board as an image, or copy a ready-made Discord post with the code and link. Codes carry champions only — no items, stars or positions.</p>
-          ${c.teamPlannerCode ? `<button class="btn gold block" data-copycode="${esc(c.id)}" style="margin-bottom:8px">⧉ Copy Team Planner code (${esc(String(c.teamPlannerUnits || (c.hex || []).length))} units${(c.teamPlannerSkipped || []).length ? " · skips " + esc(c.teamPlannerSkipped.join(", ")) : ""})</button>` : ""}
+          ${copyCodeBtnHtml(c)}
           <button class="btn teal-o block" data-sharelink="${esc(c.id)}" style="margin-bottom:8px">🔗 Copy share link</button>
           <button class="btn teal-o block" data-shareimage="${esc(c.id)}" style="margin-bottom:8px">🖼️ Share board image</button>
           <button class="btn ghost block" data-discordcopy="${esc(c.id)}">💬 Copy for Discord</button>
@@ -3523,9 +3574,9 @@ const TEAM_CODE_ALIASES = {
   nunuwillump: ["nunu", "nunuwillump"], wukong: ["monkeyking", "wukong"],
   monkeyking: ["wukong", "monkeyking"]
 };
-function teamCodeLookup() { return (TEAM_CODES && TEAM_CODES[env]) || null; }
-function teamCodeFor(name) {
-  const lookup = teamCodeLookup();
+function teamCodeLookup(forEnv) { return (TEAM_CODES && TEAM_CODES[forEnv || env]) || null; }
+function teamCodeFor(name, forEnv) {
+  const lookup = teamCodeLookup(forEnv);
   if (!lookup) return "";
   const n = normKey(name);
   if (lookup[n]) return lookup[n];
@@ -4071,6 +4122,200 @@ document.addEventListener("input", e => {
   }
 });
 
+/* ---------- CONDITIONAL LOGIC (B, 21 Dec 2026) ----------
+   "I got X — what do I play?" Tap an emblem, artifact, opener unit,
+   augment, or the comp that is contested in your lobby, and get the
+   comps that fit, with the reason on every card. Everything is derived
+   from real comp/catalogue data only: board and carousel items, listed
+   traits and augments, early boards, playstyle, pick rate, and the
+   catalogue's item stat lines. No invented stats, no augment
+   win-rates (that data does not exist), no hidden score — cards are
+   ordered by match strength, then the comp's real average placement. */
+const COND_KINDS = [
+  ["emblem", "🏅 Emblem", "Tap the emblem you got. Comps that already run it come first, then comps listing its trait, then boards with several units of that trait. An emblem holder counts towards the trait."],
+  ["artifact", "🗡️ Artifact", "Tap the artifact you got. Artifacts are not listed on comp boards, so matches are calculated from the catalogue stat lines: comps whose carry (or tank) items share the artifact's stats. That is a fit signal, not a measured result."],
+  ["opener", "🌱 Opener", "Tap a unit your opener is built around. Comps listing it on their early board come first, then comps that only field it on the final board."],
+  ["augment", "✨ Augment", "Tap an augment you were offered. Only comps that list that augment are shown — no augment win-rates are shown, because that data does not exist here."],
+  ["contested", "⚠️ Contested", "Tap the comp someone else is forcing. You get pivot lines that share its carry or most of its board, so switching costs the fewest units — and a warning when a pivot is contested too."]
+];
+let condUI = { kind: "emblem", value: "", q: "" };
+const COND_STAT_LABEL = { ad: "Attack Damage", ap: "Ability Power", as: "Attack Speed", cr: "Crit Chance", hp: "Health", ar: "Armour", mr: "Magic Resist", mana: "Mana", sv: "Omnivamp", da: "Damage Amp", dr: "Durability" };
+function condOptions(kind) {
+  const comps = compsForEnv();
+  if (kind === "emblem") return (D19.items || []).filter(i => / Emblem$/.test(i.name || ""))
+    .map(i => ({ value: i.name, label: i.name, sub: traitDisplayName(resolveTraitName(i.name.replace(/ Emblem$/, ""))) + " trait", icon: itemIcon19(i.name) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  /* No stat lines = no honest fit signal, so those catalogue entries
+     are not offered here rather than matched by guessing. */
+  if (kind === "artifact") return (D19.items || []).filter(i => itemCategory19(i) === "artifact" && (i.stats || []).length)
+    .map(i => ({ value: i.name, label: i.name, sub: (i.stats || []).map(s => COND_STAT_LABEL[s.name] || s.name).join(" · "), icon: itemIcon19(i.name) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  if (kind === "opener") {
+    const counts = {};
+    comps.forEach(c => [...new Set((c.early || []).map(u => u.unit).filter(Boolean))].forEach(u => { counts[u] = (counts[u] || 0) + 1; }));
+    return Object.keys(counts).map(u => ({ value: u, label: u, sub: "opener in " + counts[u] + " comp" + (counts[u] === 1 ? "" : "s"), icon: champIcon19(u), n: counts[u] }))
+      .sort((a, b) => (b.n - a.n) || a.label.localeCompare(b.label));
+  }
+  if (kind === "augment") {
+    const counts = {};
+    comps.forEach(c => [...new Set(c.augments || [])].forEach(a => { counts[a] = (counts[a] || 0) + 1; }));
+    return Object.keys(counts).map(a => ({ value: a, label: a, sub: (augTier19(a) ? augTier19(a) + " · " : "") + "listed by " + counts[a] + " comp" + (counts[a] === 1 ? "" : "s"), aug: true, n: counts[a] }))
+      .sort((a, b) => (b.n - a.n) || a.label.localeCompare(b.label));
+  }
+  return comps.slice()
+    .sort((a, b) => ((b.pickRate ?? -1) - (a.pickRate ?? -1)) || a.title.localeCompare(b.title))
+    .map(c => ({ value: c.id, label: c.title, sub: hasRealStats(c) ? "pick " + c.pickRate + "% · " + contestedBand(c) : "stats forming", icon: champIcon19(c.carryName || ((c.hex || [])[0] || {}).unit || "") }));
+}
+function condBoardItems(c) { return [...new Set((c.hex || []).flatMap(h => h.items || []))]; }
+function condResults(kind, value) {
+  const comps = compsForEnv();
+  const out = [];
+  if (kind === "contested") {
+    const target = comps.find(c => c.id === value) || compById(value);
+    if (!target) return out;
+    let pivots = pivotCompList(target);
+    if (!pivots.length) {
+      const mine = new Set(target.coreUnits || []);
+      pivots = comps.filter(o => o.id !== target.id)
+        .map(o => ({ o, shared: (o.coreUnits || []).filter(u => mine.has(u)).length, sameCarry: !!(o.carryName && o.carryName === target.carryName) }))
+        .filter(x => x.shared >= 2)
+        .sort((a, b) => (b.shared - a.shared) || ((a.o.avgPlacement ?? 99) - (b.o.avgPlacement ?? 99)))
+        .slice(0, 6);
+    }
+    pivots.forEach(({ o, shared, sameCarry }) => out.push({
+      c: o, strength: shared + (sameCarry ? 3 : 0),
+      reasons: [sameCarry ? "same carry (" + o.carryName + ") — your items still fit" : shared + " shared core units with " + target.title]
+    }));
+    return out.sort((a, b) => (b.strength - a.strength) || ((a.c.avgPlacement ?? 99) - (b.c.avgPlacement ?? 99)));
+  }
+  comps.forEach(c => {
+    const boardItems = condBoardItems(c);
+    const reasons = [];
+    let strength = 0;
+    if (kind === "emblem") {
+      const trait = resolveTraitName(value.replace(/ Emblem$/, ""));
+      const listed = (c.traits || []).find(t => normKey(t.replace(/^\d+\s+/, "")) === normKey(trait));
+      const traitUnits = (c.hex || []).filter(h => ((champDetails19(h.unit) || {}).traits || []).some(t => normKey(t) === normKey(trait))).map(h => h.unit);
+      if (boardItems.includes(value)) { strength = 4; reasons.push(value + " is already on this board"); }
+      else if ((c.carousel || []).includes(value)) { strength = 3; reasons.push(value + " is in its carousel priority"); }
+      else if (listed) { strength = 2; reasons.push("lists " + listed.replace(/^\d+\s+/, m => m) + " — an emblem holder counts towards it"); }
+      else if (traitUnits.length >= 2) { strength = 1; reasons.push(traitUnits.length + " board units have " + traitDisplayName(trait) + " (" + traitUnits.join(", ") + ")"); }
+      if (strength && traitUnits.length) reasons.push(traitUnits.length + " " + traitDisplayName(trait) + " unit" + (traitUnits.length === 1 ? "" : "s") + " on the board");
+    } else if (kind === "artifact") {
+      const art = (D19.items || []).find(i => i.name === value);
+      const artStats = new Set(((art && art.stats) || []).map(s => s.name));
+      if (boardItems.includes(value)) { strength = 99; reasons.push(value + " is on this board"); }
+      else if ((c.carousel || []).includes(value)) { strength = 98; reasons.push(value + " is in its carousel priority"); }
+      else if (artStats.size) {
+        const offensive = ["ad", "ap", "as", "cr", "mana"].some(s => artStats.has(s));
+        const defensive = ["hp", "ar", "mr", "dr"].some(s => artStats.has(s));
+        const holders = (c.hex || []).filter(h => (h.items || []).length)
+          .map(h => {
+            const stats = new Set((h.items || []).flatMap(n => (((D19.items || []).find(i => i.name === n) || {}).stats || []).map(s => s.name)));
+            const shared = [...artStats].filter(s => stats.has(s));
+            const isCarry = !!(h.carry || h.unit === c.carryName);
+            const isTank = !isCarry && (h.row ?? 9) <= 1;
+            return { h, shared, isCarry, holderStats: stats.size, fitsRole: (offensive && isCarry) || (defensive && isTank) };
+          })
+          .filter(x => x.shared.length && x.fitsRole)
+          .sort((a, b) => ((b.isCarry - a.isCarry) || (b.shared.length - a.shared.length) || ((b.shared.length / b.holderStats) - (a.shared.length / a.holderStats))));
+        const best = holders[0];
+        if (best) {
+          /* Ordering only (never shown as a score): more shared stats,
+             on the carry, covering more of that holder's item profile. */
+          strength = best.shared.length * 10 + (best.isCarry ? 5 : 0) + Math.round(10 * best.shared.length / Math.max(1, best.holderStats));
+          reasons.push("shares " + best.shared.map(s => COND_STAT_LABEL[s] || s).join(" + ") + " with " + best.h.unit + "'s board items (" + (best.h.items || []).join(", ") + ")");
+        }
+      }
+    } else if (kind === "opener") {
+      const early = (c.early || []).map(u => u.unit);
+      if (early.includes(value)) { strength = 3; reasons.push("listed opener — early board: " + [...new Set(early)].join(", ")); }
+      else if ((c.coreUnits || []).includes(value) || (c.hex || []).some(h => h.unit === value)) { strength = 1; reasons.push("fields " + value + " on the final board (not a listed opener)"); }
+      if (strength) reasons.push(c.playstyle || "playstyle not stated");
+    } else if (kind === "augment") {
+      if ((c.augments || []).includes(value)) { strength = 1; reasons.push("lists " + value + " among its augments"); }
+    }
+    if (strength > 0) out.push({ c, strength, reasons });
+  });
+  return out.sort((a, b) => (b.strength - a.strength) || ((a.c.avgPlacement ?? 99) - (b.c.avgPlacement ?? 99)) || a.c.title.localeCompare(b.c.title));
+}
+function condCardHtml({ c, reasons }) {
+  const band = contestedBand(c);
+  const pivots = (band === "Very contested" || band === "Contested") ? pivotCompList(c) : [];
+  return `<div class="comp-card cond-card">
+    <div class="comp-top"><b><a href="#/comp/${encodeURIComponent(c.id)}" style="color:var(--text)">${esc(c.title)}</a></b>${tierPill(c.tier)}</div>
+    <div class="comp-meta">${esc(c.playstyle || "")} · ${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) + " · top 4 " + esc(String(c.top4Rate)) + "% · pick " + esc(String(c.pickRate)) + "% · " + esc(fmtNum(c.games)) + " games" : "stats forming"}</div>
+    <div class="comp-meta"><b>Why:</b> ${esc(reasons.join(" · "))} <span class="pill">Calculated</span></div>
+    ${band === "Very contested" || band === "Contested"
+      ? `<div class="comp-meta cond-warn">⚠️ ${esc(band)} (from pick rate)${pivots.length ? " — avoid forcing it; pivot: " + esc(pivots.map(x => x.o.title).join(" · ")) : " — no close pivot listed; play for top four rather than rolling to zero"}</div>`
+      : `<div class="comp-meta">Contested: ${esc(band)}</div>`}
+    ${compRosterHtml(c)}
+    <div class="btn-row" style="margin-bottom:0"><a class="btn teal-o" href="#/comp/${encodeURIComponent(c.id)}">Open comp</a></div>
+    ${copyCodeBtnHtml(c, "finder-copy")}
+  </div>`;
+}
+function condResultsHtml() {
+  const { kind, value } = condUI;
+  if (!value) return `<p class="muted small">Tap one above and the fitting comps appear here, best fit first.</p>`;
+  const label = kind === "contested" ? ((compById(value) || {}).title || value) : value;
+  const results = condResults(kind, value);
+  let head = "";
+  if (kind === "contested") {
+    const t = compById(value);
+    head = `<div class="notice cond-avoid">⚠️ Avoid forcing <b>${esc(label)}</b>${t && hasRealStats(t) ? " — " + esc(contestedBand(t).toLowerCase()) + " at " + esc(String(t.pickRate)) + "% pick rate" : ""}. Pivot to a line below instead; they share its carry or most of its board.</div>`;
+  }
+  if (!results.length) {
+    return head + `<div class="empty">No ${env === "pbe" ? "PBE" : "LIVE"} comp in the data fits ${esc(label)} yet${kind === "augment" && env === "pbe" ? " — PBE comps carry no augment lists, so augment matches cannot show here" : ""}. Nothing is invented to fill the gap — try another tab, or tick everything you have below.</div>`;
+  }
+  const shown = results.slice(0, 12);
+  return head + `<p class="muted small" style="margin-bottom:10px">${kind === "artifact" ? "Best fits for" : results.length + " comp" + (results.length === 1 ? "" : "s") + " fit"} <b>${esc(label)}</b>${results.length > shown.length ? " — showing the best " + shown.length : ""}, ordered by match strength then real average placement (${env === "pbe" ? "PBE" : "LIVE"}).</p>
+  <div class="comp-grid">${shown.map(condCardHtml).join("")}</div>`;
+}
+function condOptionsHtml() {
+  const q = condUI.q.trim().toLowerCase();
+  let list = condOptions(condUI.kind);
+  if (q) list = list.filter(o => o.label.toLowerCase().includes(q) || (o.sub || "").toLowerCase().includes(q));
+  list = list.slice().sort((a, b) => ((b.value === condUI.value) - (a.value === condUI.value)));
+  const shown = list.slice(0, 60);
+  if (!shown.length) return `<p class="muted small">${condUI.kind === "augment" && env === "pbe" ? "PBE comps carry no augment lists, so there is nothing to tap here yet." : "Nothing matches that search."}</p>`;
+  return `<div class="tag-row finder-chips cond-chips">${shown.map(o => `<button type="button" class="item-chip${o.value === condUI.value ? " have-on" : ""}" data-condvalue="${esc(o.value)}" aria-pressed="${o.value === condUI.value}" title="${esc(o.label)}${o.sub ? " · " + esc(o.sub) : ""}">${o.aug ? augThumbHtml(o.label) : thumbHtml(o.icon, o.label)}${esc(o.label)}${o.sub ? `<span class="cond-sub">${esc(o.sub)}</span>` : ""}</button>`).join("")}</div>
+  ${list.length > shown.length ? `<p class="muted small">Showing ${shown.length} of ${list.length} — search to narrow the list.</p>` : ""}`;
+}
+function condHtml() {
+  const kindMeta = COND_KINDS.find(k => k[0] === condUI.kind) || COND_KINDS[0];
+  return `<section class="card cond-box" id="condBox" aria-label="Conditional comp logic">
+    <h2 style="margin-top:0">🎯 I got… what do I play?</h2>
+    <div class="chips cond-tabs" role="tablist" aria-label="What did you get?">
+      ${COND_KINDS.map(([k, label]) => `<button type="button" class="chip${condUI.kind === k ? " on" : ""}" data-condkind="${k}" aria-pressed="${condUI.kind === k}">${label}</button>`).join("")}
+    </div>
+    <p class="muted small">${esc(kindMeta[2])}</p>
+    <input class="search" type="search" id="condQ" placeholder="Search…" value="${esc(condUI.q)}" autocomplete="off" aria-label="Search options">
+    <div id="condOptions">${condOptionsHtml()}</div>
+    <div id="condResults">${condResultsHtml()}</div>
+  </section>`;
+}
+function condPaint() {
+  const box = $("#condBox");
+  if (!box) return;
+  box.outerHTML = condHtml();
+  condBindSearch();
+}
+function condBindSearch() {
+  const input = $("#condQ");
+  if (!input) return;
+  input.addEventListener("input", e => {
+    condUI.q = e.target.value;
+    const list = $("#condOptions");
+    if (list) list.innerHTML = condOptionsHtml();
+  });
+}
+document.addEventListener("click", e => {
+  const tab = e.target && e.target.closest ? e.target.closest("[data-condkind]") : null;
+  if (tab) { condUI.kind = tab.dataset.condkind; condUI.value = ""; condUI.q = ""; condPaint(); return; }
+  const chip = e.target && e.target.closest ? e.target.closest("[data-condvalue]") : null;
+  if (chip) { condUI.value = condUI.value === chip.dataset.condvalue ? "" : chip.dataset.condvalue; condPaint(); }
+});
+
 /* ---------- COMP FINDER ---------- */
 let finderUI = { units: [], items: [], augs: [], traits: [], comps: [], contested: false, q: { units: "", items: "", augs: "", traits: "", comps: "" } };
 try {
@@ -4175,6 +4420,7 @@ function finderResultsHtml() {
         <a class="btn teal-o" href="#/comp/${encodeURIComponent(c.id)}">Open comp</a>
         <a class="btn ghost" href="#/builder/comp/${encodeURIComponent(c.id)}">🧩 Builder</a>
       </div>
+      ${copyCodeBtnHtml(c, "finder-copy")}
     </div>`).join("")}</div>`;
 }
 function finderPaint() {
@@ -4195,6 +4441,9 @@ function renderFinder() {
     <h1>What do I play? — Comp finder, Set ${LIVE_SET_NUM}</h1>
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · Tick your early units, components, items and augments and several lines are ranked by plain overlap — units first, then components that build into the board. You choose; nothing here reads your live game.${compsUpdatedLine() ? " " + esc(compsUpdatedLine()) + "." : ""}</p>
     ${envToggleHtml()}
+    ${condHtml()}
+    <h2>Fine-tune with everything you have</h2>
+    <p class="muted small">Tick units, components, items, augments and traits together for a full overlap ranking.</p>
     <p><button type="button" class="fav-toggle" id="finderClear">✕ Clear selection</button>
     <button type="button" class="fav-toggle${finderUI.contested ? " on" : ""}" id="finderContested" aria-pressed="${!!finderUI.contested}">${finderUI.contested ? "✓ " : ""}Someone else is playing my line</button></p>
     <div class="builder-layout">
@@ -4217,6 +4466,7 @@ function renderFinder() {
     const list = $("#finderList-" + kind);
     if (list) list.innerHTML = finderListHtml(kind);
   }));
+  condBindSearch();
   $("#finderClear").addEventListener("click", () => {
     finderUI.units = []; finderUI.items = []; finderUI.augs = []; finderUI.traits = []; finderUI.comps = []; finderUI.contested = false;
     renderFinder();

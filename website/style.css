@@ -378,9 +378,6 @@ select option{background:var(--bg2); color:var(--text)}
 .urow .uitems{display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; max-width:46%}
 .stage{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:10px}
 .stage-head{display:flex; justify-content:space-between; gap:8px; align-items:baseline; margin-bottom:8px}
-.conditional-logic{margin:14px 0}
-.cond-row{padding:10px 14px}
-.cond-row .kv{margin:0}
 
 /* Champion hover popup — small card near the hovered/tapped champion,
    dark navy + gold/teal like the rest of the site. */
@@ -1190,3 +1187,30 @@ body.overlay-page main{max-width:none; margin:0; padding:0}
 /* Pill clearance inside internal scroll panes (21 Dec 2026) */
 .browse-wrap.split .browse-nav,.browse-content{padding-bottom:var(--pill-clear)}
 @media (min-width:900px){.comp-layout>div{padding-bottom:76px}}
+
+/* A+B (21 Dec 2026): one-tap comp code, prominent stage boards,
+   conditional logic ("I got… what do I play?"). */
+.comp-code-panel{border-color:var(--gold-dim);margin:12px 0}
+.comp-code-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.comp-code-head h2{margin:0}
+.copy-code-btn{min-height:56px;font-size:16px}
+.copy-code-btn.copied{background:var(--teal);color:#04211d}
+.comp-code-text{display:block;margin-top:10px;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;font-size:13px;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all;background:rgba(255,255,255,.025)}
+.comp-code-panel p{margin:8px 0 0}
+.comp-card-copy{margin-top:8px;min-height:48px;font-size:14px}
+.finder-copy{margin-top:8px;min-height:48px;font-size:14px}
+.stage-boards{margin-top:18px}
+.stage-boards .stage{border-color:var(--gold-dim)}
+.lvl-row-label.board{color:var(--gold)}
+.lvl-unit.board{border-color:rgba(242,176,30,.45)}
+.cond-box{margin-bottom:16px}
+.cond-tabs{flex-wrap:wrap;overflow-x:visible}
+.cond-chips{max-height:264px}
+.cond-sub{color:var(--muted);font-size:11px}
+.cond-warn{color:#fbbf24}
+.cond-avoid{margin-bottom:10px}
+.cond-card .btn-row .btn{width:100%}
+
+.conditional-logic{margin:14px 0}
+.cond-row{padding:10px 14px}
+.cond-row .kv{margin:0}

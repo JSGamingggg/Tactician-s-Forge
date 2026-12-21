@@ -364,6 +364,62 @@ internal fun ConditionalLogicSection(comp: MetaComp, data: NativeCatalog?) {
     }
 }
 
+/* ---- Reborn: items by role (21 Dec 2026), native parity with web ----
+   The comp data always carried tank items (e.g. Ashe Lulu: Taric with
+   Gargoyle Stoneplate / Spirit Visage / Warmog's Armor, Annie with
+   Gargoyle Stoneplate / Crownguard) but only the carry was headlined,
+   so tanks looked itemless. Group every item holder by role: carry,
+   tank & frontline (frontmost non-carry holders), other holders.
+   Data only — an empty group is not shown. Pure function for tests. */
+internal data class ItemRoleGroup(val label: String, val holders: List<Pair<String, List<String>>>)
+
+internal fun itemRoleLines(comp: MetaComp): List<ItemRoleGroup> {
+    val hex = comp.hexPlacements
+    val carry = hex.firstOrNull { it.isCarry }
+        ?: hex.firstOrNull { it.unitName.equals(comp.carryName, ignoreCase = true) }
+    val holders = hex.filter { it.items.isNotEmpty() }
+    val nonCarry = holders.filter { it !== carry }
+    val frontRow = nonCarry.minOfOrNull { it.row } ?: 99
+    val tank = if (frontRow <= 1) nonCarry.filter { it.row == frontRow } else emptyList()
+    val other = nonCarry.filter { it !in tank }
+    val groups = mutableListOf<ItemRoleGroup>()
+    if (carry != null && carry.items.isNotEmpty()) {
+        groups += ItemRoleGroup("⚔ Carry items", listOf(carry.unitName to carry.items))
+    }
+    if (tank.isNotEmpty()) {
+        groups += ItemRoleGroup("🛡 Tank & frontline items", tank.map { it.unitName to it.items })
+    }
+    if (other.isNotEmpty()) {
+        groups += ItemRoleGroup("✦ Other item holders", other.map { it.unitName to it.items })
+    }
+    return groups
+}
+
+@Composable
+internal fun ItemsByRoleSection(comp: MetaComp) {
+    val groups = itemRoleLines(comp)
+    if (groups.isEmpty()) return
+    ProofCard("Items by role — carry, tank & holders") {
+        WebMutedText(
+            "Every item on this board, grouped by who holds it. Tank items are part of " +
+                "the comp — slam them on the frontline holders, do not leave them on the bench. [Curated]"
+        )
+        groups.forEach { g ->
+            Text(
+                text = g.label,
+                color = WebGold, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            g.holders.forEach { (unit, items) ->
+                Text(
+                    text = "$unit: ${items.joinToString(", ")}",
+                    color = WebText, fontSize = 14.sp, lineHeight = 20.sp
+                )
+            }
+        }
+    }
+}
+
 internal fun JSONObject?.optUnlockLevel(): Int? =
     if (this == null || isNull("level")) null else optInt("level").takeIf { it > 0 }
 

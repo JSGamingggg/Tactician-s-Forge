@@ -894,6 +894,57 @@ function traitDetailsHtml(name) {
    the category chooser; COMPOSITIONS opens the comp list. Art is
    self-hosted League of Legends splash art (assets/home/, downloaded
    at build time) — never hotlinked. */
+/* ---------- Home Reborn (21 Dec 2026) ----------
+   Home = today's game, not a menu: a deterministic Comp of the Day
+   (same pick all day, from the LIVE S/A comps with real stats), a
+   Play Tonight rail (solver / overlay / daily game / beginner path)
+   and a patch-diff rail for saved comps. Nothing is personalised or
+   tracked — the pick is derived from the date and the public comp
+   list only, favourites never leave this device. */
+function compOfTheDay() {
+  const live = ((COMPS && COMPS.live) || []).filter(c => hasRealStats(c));
+  const pool = live.filter(c => c.tier === "S").concat(live.filter(c => c.tier === "A"));
+  const list = pool.length ? pool : live;
+  if (!list.length) return null;
+  const day = Math.floor(Date.now() / 86400000);
+  return list[day % list.length];
+}
+function homeCotdHtml() {
+  const c = compOfTheDay();
+  if (!c) return "";
+  const r = itemRolesFor(c);
+  const line = (label, list) => list.length ? `<p class="kv" style="margin:2px 0"><b>${label}:</b> ${list.map(h => esc(h.unit) + " — " + esc((h.items || []).join(", "))).join(" · ")}</p>` : "";
+  return `<div class="card cotd-card">
+    <div class="comp-top"><b>⭐ Comp of the Day — ${esc(c.title)}</b>${tierPill(c.tier)}</div>
+    <div class="comp-meta">${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) + " · top 4 " + esc(String(c.top4Rate)) + "% · win " + esc(String(c.winRate)) + "% · " + esc(fmtNum(c.games)) + " games" : "stats forming"} · ${esc(c.playstyle || "")} · same pick all day, from today's LIVE data</div>
+    ${compRosterHtml(c)}
+    ${line("⚔ Carry items", r.carry)}
+    ${line("🛡 Tank items", r.tank)}
+    <div class="btn-row" style="margin-top:10px">
+      <a class="btn gold" href="#/comp/${encodeURIComponent(c.id)}">Open the comp</a>
+      ${copyCodeBtnHtml(c)}
+      <button type="button" class="btn ghost" data-comp-overlay="${esc(c.id)}">📌 Play in overlay</button>
+      <button type="button" class="btn ghost" data-discordcopy="${esc(c.id)}">💬 Copy for Discord</button>
+    </div>
+  </div>`;
+}
+function homePlayTonightHtml() {
+  const cotd = compOfTheDay();
+  return `<h2 class="home-h">Play tonight</h2>
+  <div class="home-tools play-tonight">
+    <a class="home-tool" href="#/finder"><b>🎯 I got… what do I play?</b><span>Tick what you hit — emblem, items, opener — get the line, the reason and what to avoid</span></a>
+    ${cotd ? `<button type="button" class="home-tool as-btn" data-comp-overlay="${esc(cotd.id)}"><b>📌 Overlay — ${esc(cotd.title)}</b><span>Board, carry + tank items and stage plan prefilled in a floating window</span></button>` : ""}
+    <a class="home-tool" href="#/daily"><b>🎲 Daily game</b><span>Six guesses, local streak — no account, nothing uploaded</span></a>
+    <a class="home-tool" href="#/beginner"><b>🔰 Beginner path</b><span>Your first-10-games path with a tick-off list, plus the econ and positioning basics</span></a>
+  </div>`;
+}
+function homeFavPatchHtml() {
+  const ids = (favs.comps || []).slice(0, 3);
+  const comps = ids.map(id => compById(id)).filter(Boolean);
+  if (!comps.length) return "";
+  return `<h2 class="home-h">Your saved comps — what the latest patch did</h2>
+  ${comps.map(c => `<a class="comp-card" href="#/comp/${encodeURIComponent(c.id)}"><div class="comp-top"><b>${esc(c.title)}</b>${tierPill(c.tier)}</div>${patchChangeChipsHtml(c) || `<div class="comp-meta">No listed change for this comp's units or items in the latest patch diff.</div>`}${compRosterHtml(c)}</a>`).join("")}`;
+}
 function renderHome() {
   const liveN = (COMPS && COMPS.live || []).length, pbeN = (COMPS && COMPS.pbe || []).length;
   const topComp = ((COMPS && COMPS.live) || []).find(c => c.tier === "S") || ((COMPS && COMPS.live) || [])[0];
@@ -933,6 +984,9 @@ function renderHome() {
       <a class="home-tool" href="#/unlocks"><b>🔓 Unlocks</b><span>Every locked champion's exact quest</span></a>
       <a class="home-tool" href="#/patches"><b>▤ Patch</b><span>Patch notes and what changed</span></a>
     </div>
+    ${homeCotdHtml()}
+    ${homePlayTonightHtml()}
+    ${homeFavPatchHtml()}
     ${topComp ? `<a class="comp-card home-top-comp" href="#/comp/${encodeURIComponent(topComp.id)}"><div class="comp-top"><b>Top comp: ${esc(topComp.title)}</b>${tierPill(topComp.tier)}</div><div class="comp-meta">${hasRealStats(topComp) ? "avg " + esc(String(topComp.avgPlacement)) + " · top 4 " + esc(String(topComp.top4Rate)) + "% · win " + esc(String(topComp.winRate)) + "% · " + esc(fmtNum(topComp.games)) + " games" : "stats forming"}</div><div class="comp-meta trust-line">Match sample · ${hasRealStats(topComp) ? esc(fmtNum(topComp.games)) + " games (" + esc(sampleBand(topComp)) + ")" : "no games yet"} · Tier: Calculated from avg place</div>${patchChangeChipsHtml(topComp)}${compRosterHtml(topComp)}</a>` : ""}
     <p class="home-foot">Unofficial companion — not endorsed by Riot Games. No ads · no account · works offline once installed. <a href="#/about">Full legal notice</a></p>
   </section>`;
@@ -2183,11 +2237,52 @@ function hexBoardHtml(comp, mirrored) {
     return `<div class="cell filled ${COST[cost] || "c1"}" title="${esc(h.unit)} · ${cost} cost${h.carry ? " · carry" : ""}${items.length ? " · " + esc(items.join(", ")) : ""}">${faceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items, h.carry)}${h.stars >= 3 ? `<span class="hex-stars">★★★</span>` : ""}${items.length ? `<span class="cell-items">${items.map(n => `<img src="${esc(safeUrl(itemIcon19(n)))}" alt="${esc(n)}" title="${esc(n)}" loading="lazy" decoding="async" onerror="this.remove()">`).join("")}</span>` : ""}<span class="cell-name">${esc(h.unit)}</span></div>`;
   }).join("")}</div>`;
 }
-function unitRowHtml(h) {
+/* ---------- Items by role (Reborn, 21 Dec 2026) ----------
+   The comp data always carried tank items (e.g. Ashe Lulu: Taric with
+   Gargoyle Stoneplate / Spirit Visage / Warmog's Armor, Annie with
+   Gargoyle Stoneplate / Crownguard) but the page only headlined the
+   carry, so tanks looked itemless. Group every item holder by role:
+   carry (flagged / carryName), tank & frontline (front row, row 0,
+   non-carry holders), other holders (backline non-carry holders).
+   Data only — a group with no holders is not shown. */
+function itemRolesFor(c) {
+  const hex = (c.hex || []).filter(h => h && h.unit);
+  const carry = hex.find(h => h.carry) || hex.find(h => h.unit === c.carryName) || null;
+  const holders = hex.filter(h => (h.items || []).length);
+  const nonCarry = holders.filter(h => h !== carry);
+  /* Tank = the frontmost non-carry holders (row 0, or row 1 when a
+     comp fields its front line there) — never a backline holder. */
+  const frontRow = nonCarry.length ? Math.min(...nonCarry.map(h => h.row || 0)) : 99;
+  const tank = frontRow <= 1 ? nonCarry.filter(h => (h.row || 0) === frontRow) : [];
+  return {
+    carry: carry && (carry.items || []).length ? [carry] : [],
+    tank,
+    other: nonCarry.filter(h => !tank.includes(h))
+  };
+}
+function itemsByRoleHtml(c) {
+  const r = itemRolesFor(c);
+  const group = (label, cls, list, note) => list.length ? `
+    <div class="role-group">
+      <h3><span class="pill ${cls}">${label}</span> ${note}</h3>
+      ${list.map(h => unitRowHtml(h, c)).join("")}
+    </div>` : "";
+  const body = group("⚔ Carry items", "gold", r.carry, "— your damage dealer, finish these first")
+    + group("🛡 Tank & frontline items", "teal", r.tank, "— front row holders; these keep the carry alive")
+    + group("✦ Other item holders", "", r.other, "— spare completed items sit here, never split them");
+  if (!body) return "";
+  return `<section class="items-by-role" aria-label="Items by role">
+    <h2>Items by role — carry, tank &amp; holders</h2>
+    <p class="muted small" style="margin-bottom:8px">Every item on this board, grouped by who holds it. Tank items are part of the comp — slam them on the frontline holders, do not leave them on the bench. <span class="pill">Curated</span></p>
+    ${body}
+  </section>`;
+}
+function unitRowHtml(h, comp) {
   const cost = (D19.championCosts && D19.championCosts[h.unit]) || h.cost || 3;
+  const isTank = comp && !h.carry && h.unit !== comp.carryName && h.row === 0 && (h.items || []).length;
   return `<div class="urow">
     <button type="button" class="face-btn" data-pop="champ:${esc(h.unit)}" aria-label="${esc(h.unit)}">${ufaceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items, h.carry)}</button>
-    <div class="ubody"><b><button type="button" class="linklike" data-pop="champ:${esc(h.unit)}">${esc(h.unit)}</button>${h.carry ? ` <span class="pill gold">Carry</span>` : ""}${h.stars >= 3 ? ` <span class="pill">3★</span>` : ""}</b>
+    <div class="ubody"><b><button type="button" class="linklike" data-pop="champ:${esc(h.unit)}">${esc(h.unit)}</button>${h.carry ? ` <span class="pill gold">Carry</span>` : ""}${isTank ? ` <span class="pill teal">Tank</span>` : ""}${h.stars >= 3 ? ` <span class="pill">3★</span>` : ""}</b>
     <span>${cost} cost${(h.items || []).length ? " · " + esc(h.items.join(" · ")) : " · no items"}</span></div>
     <div class="uitems">${(h.items || []).map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}" title="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>
   </div>`;
@@ -2475,6 +2570,7 @@ function renderCompDetail(id) {
         <p class="muted small">Mirror / carry-side variants swap left and right only — same units, same rows. Use the side that puts your carry away from the enemy carry. <span class="pill">Calculated</span></p>
         ${hexBoardHtml(c, hexMirroredFor(c))}
         ${hexWhyHtml(c, hexMirroredFor(c))}
+        ${itemsByRoleHtml(c)}
         ${conditionalLogicHtml(c)}
         <section class="stage-boards" aria-label="Stage by stage boards">
           <h2>Stage-by-stage boards</h2>
@@ -2494,8 +2590,8 @@ function renderCompDetail(id) {
           const count = (t.match(/^\d+\s+/) || [""])[0];
           return `<button type="button" class="item-chip" data-pop="trait:${esc(name)}">${thumbHtml(traitIcon19(name), traitDisplayName(name))}${esc(count + traitDisplayName(name))}</button>`;
         }).join("") || `<span class="muted">—</span>`}</div>
-        ${carries.length ? `<h2>Carry</h2>${carries.map(unitRowHtml).join("")}` : ""}
-        ${collapsibleHtml("Units & items", (c.hex || []).length + " units", (c.hex || []).map(unitRowHtml).join(""))}
+        ${carries.length ? `<h2>Carry</h2>${carries.map(h => unitRowHtml(h, c)).join("")}` : ""}
+        ${collapsibleHtml("Units & items", (c.hex || []).length + " units", (c.hex || []).map(h => unitRowHtml(h, c)).join(""))}
       </div>
       <div>
         ${gamePlanHtml(c, progression)}
@@ -5511,6 +5607,26 @@ function compPopoutGeom() {
   const y = (g && Number.isFinite(g.y)) ? g.y : 40;
   return { x, y, w: Math.min(w, aw), h: Math.min(h, ah) };
 }
+/* Overlay stage coach (Reborn, 21 Dec 2026): the pinned comp prefills
+   everything — board, every item by role (carry AND tank), and a
+   NOW / SLAM / NEXT stage line from the comp's own level progression.
+   Manual only: nothing reads the live game (Riot-safe). */
+function overlayCoachHtml(c) {
+  const r = itemRolesFor(c);
+  const slam = [];
+  if (r.carry.length) slam.push(r.carry[0].unit + ": " + (r.carry[0].items || []).slice(0, 2).join(" + "));
+  if (r.tank.length) slam.push(r.tank[0].unit + ": " + (r.tank[0].items || []).slice(0, 2).join(" + "));
+  let steps = [];
+  try { steps = levelProgressionFor(c) || []; } catch (e) { steps = []; }
+  const now = steps[0], next = steps.find(s => (s.add || []).length) || steps[1];
+  const lines = [];
+  if (now) lines.push(`<p class="ov-tip"><b>NOW · ${esc(now.label)}:</b> ${esc((now.board || []).join(", "))}</p>`);
+  if (slam.length) lines.push(`<p class="ov-tip"><b>SLAM:</b> ${esc(slam.join(" · "))}</p>`);
+  if (r.tank.length) lines.push(`<p class="ov-tip"><b>TANK:</b> ${r.tank.map(h => esc(h.unit) + " — " + esc((h.items || []).join(", "))).join(" · ")}</p>`);
+  if (next && next !== now) lines.push(`<p class="ov-tip"><b>NEXT · ${esc(next.label)}:</b> add ${esc((next.add || []).join(", ") || "the next unit")}${next.tip ? " — " + esc(next.tip) : ""}</p>`);
+  if (!lines.length) return "";
+  return `<h3 class="ov-h">Stage coach — prefilled from this comp</h3>${lines.join("")}`;
+}
 function compOverlayHtml(c) {
   const units = (c.hex || []).map(h => {
     const cost = (D19.championCosts && D19.championCosts[h.unit]) || h.cost || 3;
@@ -5524,6 +5640,7 @@ function compOverlayHtml(c) {
     <div class="ov-meta">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(compPatchLabel(c))}</span>${c.playstyle ? `<span class="pill">${esc(c.playstyle)}</span>` : ""}${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
     ${hasRealStats(c) ? `<p class="ov-stats">Avg ${esc(String(c.avgPlacement))} · Top 4 ${esc(String(c.top4Rate))}% · Win ${esc(String(c.winRate))}% · Pick ${esc(String(c.pickRate))}%</p>` : `<p class="ov-stats">Stats forming</p>`}
     <p class="ov-stats trust-line">${esc(compTrustText(c))}</p>
+    ${overlayCoachHtml(c)}
     ${hexBoardHtml(c)}
     ${(c.traits || []).length ? `<h3 class="ov-h">Traits</h3><div class="tag-row">${c.traits.map(t => {
       const name = t.replace(/^\d+\s+/, "");

@@ -1312,6 +1312,7 @@ fun CompDetailSheetContent(
             compact = false
         )
         HexWhySection(comp, mirrored)
+        ItemsByRoleSection(comp)
         UnlockPathSection(comp, rememberNativeCatalog())
         HonestNumbersSection(comp)
 

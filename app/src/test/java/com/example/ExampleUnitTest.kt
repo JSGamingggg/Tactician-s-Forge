@@ -1490,7 +1490,42 @@ class ExampleUnitTest {
         assertEquals(null, resolvePeekComp(listOf(a, b), emptyList(), null)?.id)
         val peek = overlayPeekContent(a)
         assertEquals(listOf("Taric", "Ashe"), peek.boardUnits)
-        assertEquals("Ashe: Deathblade", peek.carryLine)
+        assertEquals("⚔ Ashe: Deathblade", peek.carryLine)
+        assertEquals(null, peek.tankLine)
+    }
+
+    @Test
+    fun `peek prefill carries tank items and stage line`() {
+        val comp = MetaComp(
+            id = "ashe-lulu", environment = TftEnvironment.LIVE, title = "Ashe Lulu",
+            tier = TierRank.S, playstyle = "2-Cost Reroll", avgPlacement = 4.01,
+            top4Rate = 60.9, winRate = 11.8, pickRate = 3.52, trendDelta = "",
+            isTrending = false, patchTag = "19.2", carryName = "Ashe",
+            traits = listOf("3 Beach Pop"), coreUnits = listOf("Taric", "Annie", "Ashe", "Lulu"),
+            hexPlacements = listOf(
+                HexUnitPlacement("Taric", 0, 2, 1, listOf("Gargoyle Stoneplate", "Spirit Visage", "Warmog's Armor")),
+                HexUnitPlacement("Annie", 0, 3, 2, listOf("Gargoyle Stoneplate", "Crownguard")),
+                HexUnitPlacement("Ashe", 3, 0, 2, listOf("Deathblade", "Last Whisper", "Infinity Edge"), isCarry = true),
+                HexUnitPlacement("Lulu", 3, 1, 2, listOf("Spear of Shojin"))
+            ),
+            augmentPriorities = listOf("Trade Sector"), levelingGuide = "", notes = "",
+            levelGuideStages = listOf(
+                com.example.data.model.LevelTransitionStage(
+                    levelLabel = "Level 4–5 • Early", stageTiming = "Stage 2-1 → 2-6",
+                    units = listOf("Annie", "Ashe", "Lulu"), actionTip = ""
+                )
+            ),
+            earlyUnits = listOf("Annie", "Ashe"), earlyItemHolder = "Annie")
+        val peek = overlayPeekContent(comp)
+        assertEquals("⚔ Ashe: Deathblade, Last Whisper, Infinity Edge", peek.carryLine)
+        assertTrue(peek.tankLine!!.contains("Taric: Gargoyle Stoneplate"))
+        assertTrue(peek.tankLine!!.contains("Annie: Gargoyle Stoneplate, Crownguard"))
+        assertFalse(peek.tankLine!!.contains("Lulu"))
+        assertTrue(peek.stageLine!!.startsWith("NOW · Level 4–5"))
+        val roles = com.example.ui.screens.itemRoleLines(comp)
+        assertEquals(listOf("⚔ Carry items", "🛡 Tank & frontline items", "✦ Other item holders"), roles.map { it.label })
+        assertEquals(listOf("Taric", "Annie"), roles[1].holders.map { it.first })
+        assertEquals(listOf("Lulu"), roles[2].holders.map { it.first })
     }
 
     @Test

@@ -1214,3 +1214,12 @@ body.overlay-page main{max-width:none; margin:0; padding:0}
 .conditional-logic{margin:14px 0}
 .cond-row{padding:10px 14px}
 .cond-row .kv{margin:0}
+
+/* Reborn (21 Dec 2026): items by role, Comp of the Day, Play Tonight */
+.items-by-role{margin:18px 0}
+.items-by-role .role-group{margin:10px 0 14px}
+.items-by-role .role-group h3{font-size:14px;margin:0 0 6px;color:var(--muted);font-weight:600}
+.home-h{font-size:19px;margin:20px 0 10px}
+.cotd-card{margin-top:16px;border-color:var(--gold-dim)}
+.play-tonight .home-tool.as-btn{font:inherit;text-align:left;cursor:pointer;width:100%}
+.play-tonight .home-tool.as-btn:hover{border-color:var(--gold)}

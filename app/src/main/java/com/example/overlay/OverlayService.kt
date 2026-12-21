@@ -450,9 +450,15 @@ internal fun resolvePeekComp(
 data class OverlayPeekContent(
     val title: String,
     val boardUnits: List<String>,
-    val carryLine: String?
+    val carryLine: String?,
+    val tankLine: String? = null,
+    val stageLine: String? = null
 )
 
+/* Reborn prefill (21 Dec 2026): selecting/pinning a comp prefills the
+   whole peek — board, carry items, TANK items (frontmost non-carry
+   holders; they were missing, so tanks looked itemless) and the first
+   stage-plan line. Manual only: nothing reads the live game. */
 internal fun overlayPeekContent(comp: MetaComp): OverlayPeekContent {
     val board = comp.hexPlacements
         .sortedWith(compareBy({ it.row }, { it.col }))
@@ -461,11 +467,24 @@ internal fun overlayPeekContent(comp: MetaComp): OverlayPeekContent {
         .ifEmpty { comp.coreUnits.distinct() }
     val carry = comp.hexPlacements.firstOrNull { it.isCarry }
         ?: comp.hexPlacements.firstOrNull { it.unitName.equals(comp.carryName, ignoreCase = true) }
+    val nonCarryHolders = comp.hexPlacements.filter { it !== carry && it.items.isNotEmpty() }
+    val frontRow = nonCarryHolders.minOfOrNull { it.row } ?: 99
+    val tanks = if (frontRow <= 1) nonCarryHolders.filter { it.row == frontRow } else emptyList()
+    val stage = comp.levelGuideStages.firstOrNull()
     return OverlayPeekContent(
         title = comp.title,
         boardUnits = board.take(10),
         carryLine = carry?.takeIf { it.items.isNotEmpty() }?.let {
-            "${it.unitName}: ${it.items.joinToString(", ")}"
+            "⚔ ${it.unitName}: ${it.items.joinToString(", ")}"
+        },
+        tankLine = tanks.takeIf { it.isNotEmpty() }?.let { list ->
+            "🛡 " + list.joinToString(" · ") { "${it.unitName}: ${it.items.joinToString(", ")}" }
+        },
+        stageLine = stage?.let {
+            val label = it.levelLabel.ifBlank { "Stage plan" }
+            val units = it.units.takeIf { u -> u.isNotEmpty() }
+                ?.joinToString(", ") ?: board.take(4).joinToString(", ")
+            "NOW · $label: $units"
         }
     )
 }
@@ -1946,6 +1965,24 @@ private fun OverlayFloatingBauble(
                         fontSize = 11.sp,
                         color = ArcaneCyan,
                         maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                peek.tankLine?.let { line ->
+                    Text(
+                        text = line,
+                        fontSize = 11.sp,
+                        color = MistText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                peek.stageLine?.let { line ->
+                    Text(
+                        text = line,
+                        fontSize = 11.sp,
+                        color = MistText,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

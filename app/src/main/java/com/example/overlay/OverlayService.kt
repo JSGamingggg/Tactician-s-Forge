@@ -830,10 +830,43 @@ internal fun clampBubbleWindowPosition(
     return desiredX.coerceIn(minX, maxX) to desiredY.coerceIn(minY, maxY)
 }
 
+/** Window-local tap-region match: true when the point (localX,
+ *  localY) — coordinates inside the bubble window, the same space
+ *  the Compose controls report via positionInWindow() — falls inside
+ *  the [l, t, r, b] region. Pure and JVM-testable. */
+internal fun overlayPointInTapRegion(localX: Float, localY: Float, region: IntArray?): Boolean =
+    region != null && region.size == 4 &&
+        localX >= region[0] && localX < region[2] &&
+        localY >= region[1] && localY < region[3]
+
+/** First named window-local tap region containing the point, or
+ *  null. Pure and JVM-testable. */
+internal fun overlayNamedTapRegionAt(
+    localX: Float,
+    localY: Float,
+    regions: List<Pair<String, IntArray>>
+): String? = regions.firstOrNull { (_, r) -> overlayPointInTapRegion(localX, localY, r) }?.first
+
 /**
  * Unified root touch state machine for the floating overlay bauble.
  * Handles touches starting from ANY point on the bauble (center, icon, badge, or edge),
  * cleanly separating taps (open/close drawer) from drags (reposition bauble anywhere).
+ *
+ * Coordinate spaces (dead-tap fix #2, Jordon 22 Dec 15:56 — the
+ * "☰ Open overlay" pill rendered but taps on it did nothing):
+ * drag maths uses RAW (screen) coordinates, which are unaffected by
+ * the window moving mid-gesture. Tap-region routing uses LOCAL
+ * coordinates (the event's position inside the bubble window) tested
+ * against the bounds the Compose controls report via
+ * positionInWindow() — the SAME space by construction. The previous
+ * code instead added the window's LayoutParams x/y to the reported
+ * bounds and compared against raw screen coordinates: two different
+ * coordinate frames glued together by hand, so any divergence
+ * between the LayoutParams bookkeeping and the window's real
+ * on-screen origin (system-bar inset frame, cutout mode, system
+ * repositioning) displaced every tap region from the control it
+ * belonged to and taps fell through to the plain bubble tap — with
+ * no peek comp that resolves to NONE, i.e. a visibly dead overlay.
  */
 internal class OverlayBaubleGestureController(
     private val touchSlopPx: Int,
@@ -860,10 +893,27 @@ internal class OverlayBaubleGestureController(
     private var moved = false
     private var tracking = false
     private var overCloseZone = false
+    // Window bounds are resolved once per gesture (at ACTION_DOWN)
+    // instead of on every event: resolving them queries the window
+    // metrics/insets over IPC, and doing that per MOVE event can
+    // stall the drag on a loaded device (part of the "locks for a
+    // second, then moves" drag feel, Jordon 22 Dec 15:58). Bounds
+    // cannot meaningfully change mid-gesture.
+    private var gestureBounds: OverlayWindowBounds? = null
 
-    fun onTouchEvent(actionMasked: Int, rawX: Float, rawY: Float): Boolean {
+    fun onTouchEvent(
+        actionMasked: Int,
+        rawX: Float,
+        rawY: Float,
+        localX: Float,
+        localY: Float
+    ): Boolean {
         val (viewW, viewH) = viewSizeProvider()
-        val bounds = boundsProvider()
+        val bounds = if (actionMasked == MotionEvent.ACTION_DOWN) {
+            boundsProvider().also { gestureBounds = it }
+        } else {
+            gestureBounds ?: boundsProvider()
+        }
 
         return when (actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -914,6 +964,7 @@ internal class OverlayBaubleGestureController(
                 onDraggingChanged(false)
                 if (droppedInCloseZone) {
                     moved = false
+                    gestureBounds = null
                     onDropInCloseZone()
                     return true
                 }
@@ -932,32 +983,38 @@ internal class OverlayBaubleGestureController(
                     // A tap inside the secondary region (the peek
                     // card's minimise control) is a secondary tap,
                     // not a bubble tap — children never see touches,
-                    // so the region is checked here in raw coords.
-                    // Named extra regions (the peek card's explicit
-                    // expand control and its locked-unit rows) win
-                    // over the secondary region and the plain tap.
-                    val extraRegion = extraTapRegionsProvider().firstOrNull { (_, r) ->
-                        r.size == 4 && rawX >= r[0] && rawX < r[2] &&
-                            rawY >= r[1] && rawY < r[3]
-                    }
+                    // so the region is checked here. The check uses
+                    // LOCAL (in-window) coordinates against the
+                    // bounds the controls report via
+                    // positionInWindow(): the same coordinate space
+                    // by construction, so the tested region always
+                    // sits exactly on the drawn control (dead-tap
+                    // fix #2 — see the class doc). Named extra
+                    // regions (the peek card's explicit expand
+                    // control and its locked-unit rows) win over
+                    // the secondary region and the plain tap.
+                    val extraRegionId = overlayNamedTapRegionAt(
+                        localX,
+                        localY,
+                        extraTapRegionsProvider()
+                    )
                     val region = secondaryTapRegionProvider()
-                    if (extraRegion != null) {
-                        onExtraTapRegion(extraRegion.first)
-                    } else if (region != null && region.size == 4 &&
-                        rawX >= region[0] && rawX < region[2] &&
-                        rawY >= region[1] && rawY < region[3]
-                    ) {
+                    if (extraRegionId != null) {
+                        onExtraTapRegion(extraRegionId)
+                    } else if (overlayPointInTapRegion(localX, localY, region)) {
                         onSecondaryTap()
                     } else {
                         onTap()
                     }
                 }
                 moved = false
+                gestureBounds = null
                 true
             }
             MotionEvent.ACTION_CANCEL -> {
                 if (!tracking) return false
                 tracking = false
+                gestureBounds = null
                 overCloseZone = false
                 onCloseZoneHoverChanged(false)
                 onPressedChanged(false)
@@ -1529,11 +1586,27 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
 
     private fun updateCloseTargetVisibility(dragging: Boolean) {
         if (dragging) {
-            if (!isDraggingState.value || closeTargetView?.visibility != View.VISIBLE) {
+            val needsShow = !isDraggingState.value || closeTargetView?.visibility != View.VISIBLE
+            isDraggingState.value = true
+            if (needsShow) {
                 closeTargetHideJob?.cancel()
-                syncCloseTargetWindowBounds()
-                closeTargetView?.visibility = View.VISIBLE
-                isDraggingState.value = true
+                // Drag-start lock fix (Jordon 22 Dec 15:58, "it
+                // locks for a second then moves"): the close
+                // target's bounds sync + first visible frame used
+                // to run synchronously INSIDE the slop-crossing
+                // MOVE event, stalling the bubble's own position
+                // update behind another window's surface work.
+                // Post it: the in-flight MOVE repositions the
+                // bubble first, the close target appears a frame
+                // later. The view also starts INVISIBLE (not GONE)
+                // so its composition and surface already exist
+                // before the first drag.
+                closeTargetView?.post {
+                    if (isDraggingState.value) {
+                        syncCloseTargetWindowBounds()
+                        closeTargetView?.visibility = View.VISIBLE
+                    }
+                }
             }
         } else {
             val wasDragging = isDraggingState.value
@@ -1543,7 +1616,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                 closeTargetHideJob = serviceScope.launch {
                     delay(180L)
                     if (!isDraggingState.value) {
-                        closeTargetView?.visibility = View.GONE
+                        closeTargetView?.visibility = View.INVISIBLE
                     }
                 }
             }
@@ -1961,7 +2034,13 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         }
 
         val closeTargetComposeView = ComposeView(this).apply {
-            visibility = View.GONE
+            // INVISIBLE, not GONE: the view is measured, composed
+            // and surface-allocated at attach time, so the first
+            // drag does not pay that cost inside a touch event
+            // (drag-start lock fix, Jordon 22 Dec 15:58). The
+            // window is FLAG_NOT_TOUCHABLE, so an invisible-but-
+            // present close target can never eat a touch.
+            visibility = View.INVISIBLE
             setViewTreeLifecycleOwner(this@OverlayService)
             setViewTreeViewModelStoreOwner(this@OverlayService)
             setViewTreeSavedStateRegistryOwner(this@OverlayService)
@@ -2045,7 +2124,12 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                 onTap = { performClick() },
                 secondaryTapRegionProvider = {
                     // The minimise control only exists while the
-                    // expanded peek card is actually on screen.
+                    // expanded peek card is actually on screen. The
+                    // reported bounds are window-local and are used
+                    // exactly as reported: the gesture controller
+                    // tests them against the tap's window-local
+                    // coordinates (dead-tap fix #2 — no LayoutParams
+                    // conversion anywhere in the tap path).
                     val local = peekMinimiseBoundsInWindowPx
                     val peekOnScreen = displayState.value == OverlayDisplayState.BUBBLE &&
                         !peekMinimisedState.value &&
@@ -2058,12 +2142,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                     if (local == null || !peekOnScreen) {
                         null
                     } else {
-                        intArrayOf(
-                            bubbleLayoutParams.x + local[0],
-                            bubbleLayoutParams.y + local[1],
-                            bubbleLayoutParams.x + local[2],
-                            bubbleLayoutParams.y + local[3]
-                        )
+                        local.copyOf()
                     }
                 },
                 onSecondaryTap = { setPeekMinimised(true) },
@@ -2085,31 +2164,18 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                     if (!cardUp && !openPillUp) {
                         emptyList()
                     } else {
+                        // Window-local bounds, used exactly as the
+                        // controls reported them (dead-tap fix #2).
                         buildList {
                             peekExpandBoundsInWindowPx?.let { local ->
-                                add("expand" to intArrayOf(
-                                    bubbleLayoutParams.x + local[0],
-                                    bubbleLayoutParams.y + local[1],
-                                    bubbleLayoutParams.x + local[2],
-                                    bubbleLayoutParams.y + local[3]
-                                ))
+                                add("expand" to local.copyOf())
                             }
                             if (cardUp) {
                                 peekCycleBoundsInWindowPx?.let { local ->
-                                    add("cycle" to intArrayOf(
-                                        bubbleLayoutParams.x + local[0],
-                                        bubbleLayoutParams.y + local[1],
-                                        bubbleLayoutParams.x + local[2],
-                                        bubbleLayoutParams.y + local[3]
-                                    ))
+                                    add("cycle" to local.copyOf())
                                 }
                                 peekLockedBoundsInWindowPx.forEach { (name, local) ->
-                                    add("locked:$name" to intArrayOf(
-                                        bubbleLayoutParams.x + local[0],
-                                        bubbleLayoutParams.y + local[1],
-                                        bubbleLayoutParams.x + local[2],
-                                        bubbleLayoutParams.y + local[3]
-                                    ))
+                                    add("locked:$name" to local.copyOf())
                                 }
                             }
                         }
@@ -2147,8 +2213,16 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
                 // Intercept at the root container BEFORE child Compose views so dragging works
                 // seamlessly from ANY point on the bauble (center, icon, badge, or edge).
-                return gestureController.onTouchEvent(ev.actionMasked, ev.rawX, ev.rawY) ||
-                    super.dispatchTouchEvent(ev)
+                // ev.x/ev.y are this container's LOCAL coordinates — the container IS the
+                // bubble window's root view, so they are in exactly the window-local space
+                // the Compose controls report their tap-region bounds in (dead-tap fix #2).
+                return gestureController.onTouchEvent(
+                    ev.actionMasked,
+                    ev.rawX,
+                    ev.rawY,
+                    ev.x,
+                    ev.y
+                ) || super.dispatchTouchEvent(ev)
             }
 
             override fun performClick(): Boolean {

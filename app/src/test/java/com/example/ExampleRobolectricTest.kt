@@ -2740,6 +2740,20 @@ class ExampleRobolectricTest {
         org.junit.Assert.assertFalse(session.isSortedByTrait)
     }
 
+
+    // Dead-tap fix #2: the gesture controller now takes the event's
+    // window-LOCAL coordinates alongside the raw screen coordinates
+    // (local coords drive tap-region routing; raw coords drive drag
+    // maths). These two legacy gesture tests model a bubble window
+    // whose origin sits at (40, 120) when each gesture starts and do
+    // not exercise tap regions, so local = raw - (40, 120) is the
+    // faithful conversion for them.
+    private fun com.example.overlay.OverlayBaubleGestureController.tapSequence(
+        actionMasked: Int,
+        rawX: Float,
+        rawY: Float
+    ): Boolean = onTouchEvent(actionMasked, rawX, rawY, rawX - 40f, rawY - 120f)
+
     @Test
     fun `overlay bauble gesture controller drags smoothly from center or any point and taps to toggle`() {
         val bounds = com.example.overlay.OverlayWindowBounds(
@@ -2773,24 +2787,24 @@ class ExampleRobolectricTest {
         )
 
         // 1. Tap right in the center of the bauble (within touch slop) -> toggles drawer without moving
-        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 136f, 216f))
+        assertTrue(controller.tapSequence(android.view.MotionEvent.ACTION_DOWN, 136f, 216f))
         assertTrue(pressed)
         org.junit.Assert.assertFalse(dragging)
-        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_MOVE, 141f, 220f))
+        assertTrue(controller.tapSequence(android.view.MotionEvent.ACTION_MOVE, 141f, 220f))
         org.junit.Assert.assertFalse(dragging)
-        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_UP, 141f, 220f))
+        assertTrue(controller.tapSequence(android.view.MotionEvent.ACTION_UP, 141f, 220f))
         org.junit.Assert.assertFalse(pressed)
         assertEquals(1, toggleCount)
         assertEquals(40, posX)
         assertEquals(120, posY)
 
         // 2. Drag starting right in the center of the bauble -> moves bauble smoothly & does NOT toggle
-        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 136f, 216f))
-        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_MOVE, 436f, 616f))
+        assertTrue(controller.tapSequence(android.view.MotionEvent.ACTION_DOWN, 136f, 216f))
+        assertTrue(controller.tapSequence(android.view.MotionEvent.ACTION_MOVE, 436f, 616f))
         assertTrue(dragging)
         assertEquals(340, posX)
         assertEquals(520, posY)
-        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_UP, 436f, 616f))
+        assertTrue(controller.tapSequence(android.view.MotionEvent.ACTION_UP, 436f, 616f))
         org.junit.Assert.assertFalse(dragging)
         org.junit.Assert.assertFalse(pressed)
         assertEquals(1, toggleCount)
@@ -2894,9 +2908,9 @@ class ExampleRobolectricTest {
         val targetTop = (portraitTarget.centerYPx - bubblePx / 2f).toInt()
 
         // 1. Drag into close zone, then pull back up and release -> should NOT close
-        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 100f, 200f))
+        assertTrue(controller.tapSequence(android.view.MotionEvent.ACTION_DOWN, 100f, 200f))
         assertTrue(
-            controller.onTouchEvent(
+            controller.tapSequence(
                 android.view.MotionEvent.ACTION_MOVE,
                 100f + (targetLeft - posX),
                 200f + (targetTop - posY)
@@ -2904,25 +2918,25 @@ class ExampleRobolectricTest {
         )
         assertTrue(dragging)
         assertTrue(hoveringClose)
-        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_MOVE, 100f + 200f, 200f + 300f))
+        assertTrue(controller.tapSequence(android.view.MotionEvent.ACTION_MOVE, 100f + 200f, 200f + 300f))
         org.junit.Assert.assertFalse(hoveringClose)
-        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_UP, 100f + 200f, 200f + 300f))
+        assertTrue(controller.tapSequence(android.view.MotionEvent.ACTION_UP, 100f + 200f, 200f + 300f))
         assertEquals(0, dropCloseCount)
         assertEquals(0, tapCount)
 
         // 2. Drag into close zone and cancel -> should NOT close
         val cancelStartX = posX
         val cancelStartY = posY
-        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 100f, 200f))
+        assertTrue(controller.tapSequence(android.view.MotionEvent.ACTION_DOWN, 100f, 200f))
         assertTrue(
-            controller.onTouchEvent(
+            controller.tapSequence(
                 android.view.MotionEvent.ACTION_MOVE,
                 100f + (targetLeft - cancelStartX),
                 200f + (targetTop - cancelStartY)
             )
         )
         assertTrue(hoveringClose)
-        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_CANCEL, 100f, 200f))
+        assertTrue(controller.tapSequence(android.view.MotionEvent.ACTION_CANCEL, 100f, 200f))
         org.junit.Assert.assertFalse(hoveringClose)
         org.junit.Assert.assertFalse(dragging)
         assertEquals(0, dropCloseCount)
@@ -2930,9 +2944,9 @@ class ExampleRobolectricTest {
         // 3. Drag into close zone and release -> closes off the bauble without toggling drawer
         posX = 40
         posY = 120
-        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 100f, 200f))
+        assertTrue(controller.tapSequence(android.view.MotionEvent.ACTION_DOWN, 100f, 200f))
         assertTrue(
-            controller.onTouchEvent(
+            controller.tapSequence(
                 android.view.MotionEvent.ACTION_MOVE,
                 100f + (targetLeft - 40),
                 200f + (targetTop - 120)
@@ -2940,7 +2954,7 @@ class ExampleRobolectricTest {
         )
         assertTrue(hoveringClose)
         assertTrue(
-            controller.onTouchEvent(
+            controller.tapSequence(
                 android.view.MotionEvent.ACTION_UP,
                 100f + (targetLeft - 40),
                 200f + (targetTop - 120)
@@ -2950,6 +2964,142 @@ class ExampleRobolectricTest {
         org.junit.Assert.assertFalse(dragging)
         assertEquals(1, dropCloseCount)
         assertEquals(0, tapCount)
+    }
+
+    @Test
+    fun `overlay open pill tap routes by window-local coords even when window origin bookkeeping diverges`() {
+        // Regression for dead-tap fix #2 (Jordon 22 Dec 15:56): the
+        // no-comp "Open overlay" pill RENDERED beside the bubble but
+        // taps on it did nothing. The tap path used to convert the
+        // pill's reported window-local bounds into screen coords by
+        // adding the window's LayoutParams x/y, then compare against
+        // the event's raw screen coords — two coordinate frames glued
+        // by hand. Any divergence between the LayoutParams origin and
+        // the window's real on-screen origin (system-bar inset frame)
+        // displaces the tested region from the drawn pill and every
+        // tap falls through to the plain bubble tap (NONE with no
+        // peek comp). The controller now routes regions purely in
+        // window-local coordinates. This test simulates exactly that
+        // divergence: LayoutParams claim the window sits at (40, 120)
+        // while it is actually drawn 110px lower, at (40, 230).
+        val bounds = com.example.overlay.OverlayWindowBounds(
+            widthPx = 1080,
+            heightPx = 2400,
+            safeLeftPx = 0,
+            safeTopPx = 80,
+            safeRightPx = 0,
+            safeBottomPx = 60,
+            density = 3f
+        )
+        var posX = 40
+        var posY = 120
+        var expandCount = 0
+        var bubbleTapCount = 0
+        // The pill as drawn INSIDE the window, window-local bounds —
+        // this is what positionInWindow() reports on device.
+        val pillLocal = intArrayOf(180, 30, 480, 140)
+        val controller = com.example.overlay.OverlayBaubleGestureController(
+            touchSlopPx = 12,
+            marginPx = 18,
+            currentOriginProvider = { posX to posY },
+            viewSizeProvider = { 500 to 192 },
+            boundsProvider = { bounds },
+            onPressedChanged = {},
+            onDraggingChanged = {},
+            onPositionUpdated = { x, y ->
+                posX = x
+                posY = y
+            },
+            onTap = { bubbleTapCount += 1 },
+            extraTapRegionsProvider = { listOf("expand" to pillLocal) },
+            onExtraTapRegion = { regionId -> if (regionId == "expand") expandCount += 1 }
+        )
+
+        // Finger lands on the pill's centre ON SCREEN: window really
+        // at (40, 230), pill centre local (330, 85) -> raw (370, 315).
+        // Under the old conversion the tested region would have been
+        // [220, 150, 520, 260] (LayoutParams origin added) and this
+        // tap at raw (370, 315) would have MISSED it.
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 370f, 315f, 330f, 85f))
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_UP, 370f, 315f, 330f, 85f))
+        assertEquals(1, expandCount)
+        assertEquals(0, bubbleTapCount)
+
+        // A tap on the bubble itself must stay a plain bubble tap —
+        // it must NOT reach the expand region (Jordon's rule: bubble
+        // taps never open the drawer directly).
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 130f, 320f, 90f, 90f))
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_UP, 130f, 320f, 90f, 90f))
+        assertEquals(1, expandCount)
+        assertEquals(1, bubbleTapCount)
+    }
+
+    @Test
+    fun `overlay gesture held press still taps on release and drag starts at first slop crossing`() {
+        // Gesture-disambiguation regression (Jordon 22 Dec 15:58:
+        // drag "locks for a second then moves", taps dead):
+        // 1. A press that is HELD (several in-slop MOVEs, as a long
+        //    press produces) and then released inside the slop is a
+        //    tap, fired on ACTION_UP — no long-press timer may
+        //    swallow it or route it elsewhere.
+        // 2. A drag starts moving the window on the FIRST MOVE that
+        //    crosses the touch slop — no extra hold or delay.
+        // 3. Window bounds are resolved once per gesture (at DOWN),
+        //    not re-queried over IPC on every MOVE event.
+        val bounds = com.example.overlay.OverlayWindowBounds(
+            widthPx = 1080,
+            heightPx = 2400,
+            safeLeftPx = 0,
+            safeTopPx = 80,
+            safeRightPx = 0,
+            safeBottomPx = 60,
+            density = 3f
+        )
+        var posX = 40
+        var posY = 120
+        var tapCount = 0
+        var boundsCalls = 0
+        val controller = com.example.overlay.OverlayBaubleGestureController(
+            touchSlopPx = 12,
+            marginPx = 18,
+            currentOriginProvider = { posX to posY },
+            viewSizeProvider = { 192 to 192 },
+            boundsProvider = {
+                boundsCalls += 1
+                bounds
+            },
+            onPressedChanged = {},
+            onDraggingChanged = {},
+            onPositionUpdated = { x, y ->
+                posX = x
+                posY = y
+            },
+            onTap = { tapCount += 1 }
+        )
+
+        // 1. Held press: DOWN, jitter inside the slop, release -> tap.
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 136f, 216f, 96f, 96f))
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_MOVE, 140f, 219f, 100f, 99f))
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_MOVE, 133f, 214f, 93f, 94f))
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_MOVE, 138f, 218f, 98f, 98f))
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_UP, 138f, 218f, 98f, 98f))
+        assertEquals(1, tapCount)
+        assertEquals(40, posX)
+        assertEquals(120, posY)
+        assertEquals(1, boundsCalls)
+
+        // 2. Drag: MOVE inside slop does not move the window; the
+        // first MOVE past the slop moves it on that very event.
+        boundsCalls = 0
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 136f, 216f, 96f, 96f))
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_MOVE, 147f, 216f, 107f, 96f))
+        assertEquals(40, posX)
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_MOVE, 149f, 216f, 109f, 96f))
+        assertEquals(53, posX)
+        assertEquals(120, posY)
+        assertTrue(controller.onTouchEvent(android.view.MotionEvent.ACTION_UP, 149f, 216f, 109f, 96f))
+        assertEquals(1, tapCount)
+        assertEquals(1, boundsCalls)
     }
 
     @Test

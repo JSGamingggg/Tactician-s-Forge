@@ -355,6 +355,7 @@ internal fun ChampionFace(
     modifier: Modifier = Modifier,
     size: Dp = 34.dp,
     carry: Boolean = false,
+    locked: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
     val rev = TftAssetIconResolver.catalogRevision
@@ -407,6 +408,26 @@ internal fun ChampionFace(
                     fontSize = 8.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
+                )
+            }
+        }
+        if (locked) {
+            // Padlock badge (Jordon, 22 Dec): every locked champion is
+            // marked wherever a face appears — same corner as the
+            // website's .lock-badge (bottom-left, dark pill).
+            Box(
+                modifier = Modifier
+                    .offset(x = 1.dp, y = (-1).dp)
+                    .align(Alignment.BottomStart)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xD90A1128)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "\uD83D\uDD13",
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 1.dp)
                 )
             }
         }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -277,6 +278,9 @@ fun TftInteractiveHexBoard(
     champions: List<ChampionTierEntry> = emptyList(),
     onChampionClick: ((String, Int) -> Unit)? = null,
     compact: Boolean = false,
+    squareCells: Boolean = false,
+    lockedUnits: Set<String> = emptySet(),
+    onLockedUnitTap: ((HexUnitPlacement) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val primary = MaterialTheme.colorScheme.primary
@@ -305,6 +309,16 @@ fun TftInteractiveHexBoard(
     val selectedUnit = selectedCoord?.let { unitByCoord[it] }
 
     fun handleCellTap(coord: Pair<Int, Int>, unit: HexUnitPlacement?) {
+        // Tapping a locked champion (with nothing selected) shows how
+        // to unlock it instead of selecting it for a move — Jordon,
+        // 22 Dec. With a unit already selected, a locked unit is a
+        // normal move/swap target.
+        if (unit != null && selectedCoord == null && onLockedUnitTap != null &&
+            unit.unitName in lockedUnits
+        ) {
+            onLockedUnitTap(unit)
+            return
+        }
         val active = selectedCoord
         if (active == null) {
             if (unit != null) {
@@ -321,8 +335,11 @@ fun TftInteractiveHexBoard(
 
     Surface(
         shape = RoundedCornerShape(if (compact) 12.dp else 14.dp),
-        color = surfaceVariant.copy(alpha = if (compact) 0.52f else 0.45f),
-        border = BorderStroke(1.dp, outline.copy(alpha = 0.75f)),
+        // Square mode: the grid carries its own panel (like the
+        // website's .board), so the wrapper goes transparent and
+        // borderless instead of double-panelling it.
+        color = if (squareCells) Color.Transparent else surfaceVariant.copy(alpha = if (compact) 0.52f else 0.45f),
+        border = if (squareCells) null else BorderStroke(1.dp, outline.copy(alpha = 0.75f)),
         modifier = modifier
             .fillMaxWidth()
             .testTag("tft_hex_board_${comp.id}")
@@ -330,7 +347,10 @@ fun TftInteractiveHexBoard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 8.dp else 10.dp),
+                .padding(
+                    horizontal = if (squareCells) 0.dp else if (compact) 8.dp else 12.dp,
+                    vertical = if (compact) 8.dp else 10.dp
+                ),
             verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
         ) {
             // Header row: Title + Mirror & Reset controls
@@ -361,6 +381,13 @@ fun TftInteractiveHexBoard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // Square mode (comp page, website parity): no Mirror
+                    // button inside the panel — the website's Mirror is
+                    // the variant pill row above the board, which the
+                    // comp page already has. Reset stays (native-only:
+                    // it undoes tap-to-move edits; the website board is
+                    // static so it has no equivalent).
+                    if (!squareCells) {
                     Surface(
                         onClick = {
                             boardPlacements = mirrorHexPlacements(boardPlacements)
@@ -391,6 +418,7 @@ fun TftInteractiveHexBoard(
                                 fontWeight = FontWeight.Bold
                             )
                         }
+                    }
                     }
 
                     if (isCustomized) {
@@ -429,6 +457,19 @@ fun TftInteractiveHexBoard(
                 }
             }
 
+            if (squareCells) {
+                // Website board geometry (comp page): straight 4x7
+                // grid of square rounded cells — no stagger — with
+                // portrait / item tray / name stacked inside each
+                // cell, exactly like the site's .board.comp-board.
+                SquareBoardGrid(
+                    comp = comp,
+                    unitByCoord = unitByCoord,
+                    selectedCoord = selectedCoord,
+                    lockedUnits = lockedUnits,
+                    onCellTap = { coord, unit -> handleCellTap(coord, unit) }
+                )
+            } else {
             // Responsive 4x7 staggered hexagonal TFT board with two-pass rendering
             BoxWithConstraints(
                 modifier = Modifier
@@ -515,6 +556,7 @@ fun TftInteractiveHexBoard(
                         }
                     }
                 }
+            }
             }
 
             // Interactive action bar for the currently selected unit (with clear item icons & labels)
@@ -912,6 +954,229 @@ private fun TftHexUnitBadgesOverlay(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = if (compact) 3.dp else 4.dp, vertical = 1.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Website-parity board grid (comp page only): the site's
+ * .board.comp-board is a straight 4x7 grid of square rounded cells
+ * (gap 6, panel padding 10, subtle teal-to-gold tint, 1dp line
+ * border, radius 16 panel / 10 cells). Filled cells carry a 2dp
+ * cost-colour border and stack portrait / item tray / name strip
+ * vertically (cell aspect .72), with the 3-star pill top-left, the
+ * carry badge top-right and the padlock badge at the face's
+ * bottom-left — the same layout as the website cell. Tap-to-move
+ * behaviour is unchanged (shared handleCellTap state above); the
+ * overlay keeps the staggered hex board.
+ */
+@Composable
+private fun SquareBoardGrid(
+    comp: MetaComp,
+    unitByCoord: Map<Pair<Int, Int>, HexUnitPlacement>,
+    selectedCoord: Pair<Int, Int>?,
+    lockedUnits: Set<String>,
+    onCellTap: (Pair<Int, Int>, HexUnitPlacement?) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF0C1A17), Color(0xFF0B1120))
+                )
+            )
+            .border(1.dp, Color(0xFF26335A), RoundedCornerShape(16.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        for (row in 0 until TFT_HEX_ROWS) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                for (col in 0 until TFT_HEX_COLS) {
+                    val coord = row to col
+                    val unit = unitByCoord[coord]
+                    SquareBoardCell(
+                        unit = unit,
+                        environment = comp.environment,
+                        isSelected = selectedCoord == coord,
+                        hasSelectionActive = selectedCoord != null,
+                        locked = unit != null && unit.unitName in lockedUnits,
+                        onClick = { onCellTap(coord, unit) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("hex_cell_${row}_$col")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SquareBoardCell(
+    unit: HexUnitPlacement?,
+    environment: TftEnvironment,
+    isSelected: Boolean,
+    hasSelectionActive: Boolean,
+    locked: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val borderColor = when {
+        isSelected -> Color(0xFF2DD4BF)
+        unit != null -> championCostColor(unit.cost)
+        hasSelectionActive -> Color(0xFF2DD4BF).copy(alpha = 0.45f)
+        else -> Color(0xFF26335A)
+    }
+    Column(
+        modifier = modifier
+            .aspectRatio(0.72f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (unit != null) Color(0xFF101830) else Color(0x08FFFFFF))
+            .border(
+                if (unit != null) 2.dp else 1.dp,
+                borderColor,
+                RoundedCornerShape(10.dp)
+            )
+            .clickable(
+                enabled = unit != null || hasSelectionActive,
+                role = Role.Button,
+                onClick = onClick
+            )
+    ) {
+        if (unit != null) {
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                SquareCellFace(unit.unitName, environment)
+                if (unit.stars >= 3) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 3.dp, top = 2.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color(0xC7040814))
+                            .padding(horizontal = 3.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = "\u2605\u2605\u2605",
+                            color = Color(0xFFF2B01E),
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (unit.isCarry) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(end = 2.dp, top = 2.dp)
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFF2B01E)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "\u2694",
+                            color = Color(0xFF1A1200),
+                            fontSize = 9.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (locked) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 1.dp, bottom = 1.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xD90A1128))
+                            .padding(horizontal = 1.dp)
+                    ) {
+                        Text(
+                            text = "\uD83D\uDD13",
+                            fontSize = 9.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            if (unit.items.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xEB030610))
+                        .padding(horizontal = 2.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally)
+                ) {
+                    unit.items.take(3).forEach { item ->
+                        TftItemIcon(
+                            itemName = formatRiotAssetLabel(item),
+                            size = 20.dp,
+                            environment = environment
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xEB030610))
+                    .padding(horizontal = 2.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = unit.unitName,
+                    color = Color.White,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SquareCellFace(name: String, environment: TftEnvironment) {
+    val context = LocalContext.current
+    val catalogRev = TftAssetIconResolver.catalogRevision
+    val skinsOn = TftAssetIconResolver.showChampionSkins
+    val urls = remember(name, environment, catalogRev, skinsOn) {
+        val square = TftAssetIconResolver.resolveSquareChampionPortraitUrl(name, environment)
+        val fallbacks = TftAssetIconResolver.resolveChampionIconFallbackUrls(name, environment)
+        (listOfNotNull(square) + fallbacks).distinct()
+    }
+    var urlIndex by remember(urls) { mutableIntStateOf(0) }
+    val activeUrl = urls.getOrNull(urlIndex)
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(
+            text = championMonogram(name),
+            color = Color(0xFF9AA7C7),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        if (activeUrl != null) {
+            val request = remember(activeUrl, context) {
+                ImageRequest.Builder(context)
+                    .data(activeUrl)
+                    .scale(Scale.FILL)
+                    .crossfade(false)
+                    .build()
+            }
+            AsyncImage(
+                model = request,
+                contentDescription = name,
+                contentScale = ContentScale.Crop,
+                onError = { if (urlIndex + 1 < urls.size) urlIndex++ },
+                modifier = Modifier.fillMaxSize()
             )
         }
     }

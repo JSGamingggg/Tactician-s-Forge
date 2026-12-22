@@ -319,7 +319,7 @@ function knownItems19(names) {
 function ufaceHtml(url, name, costCls, items, carry) {
   const itemsAttr = Array.isArray(items) ? ` data-champ-items="${esc(JSON.stringify(items))}"` : "";
   const safe = safeUrl(url);
-  return `<span class="uface ${costCls || ""}" data-champ="${esc(name)}"${itemsAttr}><span class="init">${esc(initials(name))}</span>${safe ? `<img src="${esc(safe)}" alt="${esc(name)}" loading="lazy" decoding="async" onerror="this.remove()">` : ""}${carry ? `<span class="carry-badge" title="Carry" aria-label="Carry">⚔</span>` : ""}</span>`;
+  return `<span class="uface ${costCls || ""}" data-champ="${esc(name)}"${itemsAttr}><span class="init">${esc(initials(name))}</span>${safe ? `<img src="${esc(safe)}" alt="${esc(name)}" loading="lazy" decoding="async" onerror="this.remove()">` : ""}${carry ? `<span class="carry-badge" title="Carry" aria-label="Carry">⚔</span>` : ""}${typeof isUnlockable === "function" && isUnlockable(name) ? `<span class="lock-badge" title="Unlockable" aria-label="Unlockable">🔓</span>` : ""}</span>`;
 }
 
 const COST = { 1: "c1", 2: "c2", 3: "c3", 4: "c4", 5: "c5", 7: "c7" };
@@ -749,7 +749,15 @@ function champPopupHtml(name, contextItems, hasContextItems) {
     <div class="champ-pop-label">Traits</div>
     <div class="tag-row">${traitsHtml}</div>
     <div class="champ-pop-label">${esc(itemsLabel)}</div>
-    <div class="tag-row">${itemsHtml}</div>`;
+    <div class="tag-row">${itemsHtml}</div>${(() => {
+      const u = typeof unlockFor === "function" ? unlockFor(name) : null;
+      if (!u) return "";
+      const cc = currentCompFromHash();
+      const inComp = compContainsUnit(cc, name);
+      return `<div class="champ-pop-label">Unlock</div>
+    <p class="kv" style="margin:0 0 4px">🔓 ${esc(u.condition)} ${u.level ? "Level " + esc(String(u.level)) + " required." : "No level gate."} <span class="pill">Riot fact</span></p>${inComp ? `
+    <p class="kv" style="margin:0"><b>Until they unlock:</b> ${esc(untilUnlockAdviceText(cc))} <span class="pill">Curated</span></p>` : ""}`;
+    })()}`;
 }
 function champPopEl() {
   if (!_champPopEl) {
@@ -1298,9 +1306,11 @@ function openChamp19Sheet(name, returnTo) {
   /* Unlock condition (full text, never truncated) for the locked
      champions — shown in the sheet as well as on the Unlocks page. */
   const _unlock = (typeof GUIDES !== "undefined" && GUIDES && GUIDES.unlocks || []).find(u => u.name === name);
+  const _ccSheet = _unlock ? currentCompFromHash() : null;
   const _unlockHtml = _unlock ? `
     <h2>Unlock</h2>
-    <p class="kv">🔓 ${esc(_unlock.condition)} ${_unlock.level ? "Level " + _unlock.level + " required." : "No level requirement."}</p>` : "";
+    <p class="kv">🔓 ${esc(_unlock.condition)} ${_unlock.level ? "Level " + _unlock.level + " required." : "No level requirement."}</p>${compContainsUnit(_ccSheet, name) ? `
+    <p class="kv"><b>Until they unlock:</b> ${esc(untilUnlockAdviceText(_ccSheet))}</p>` : ""}` : "";
   openSheet(`
     <div class="detail-head ${COST[c.cost] || "c1"}">${faceHtml(champIcon19(c.name), c.name)}
       <div><h2 style="margin:0">${esc(c.name)}</h2>
@@ -1707,6 +1717,24 @@ function unlockFor(name) {
   return ((GUIDES && GUIDES.unlocks) || []).find(u => u.name === name) || null;
 }
 function isUnlockable(name) { return !!unlockFor(name); }
+/* The comp currently open (comp detail route), if any — lets the
+   champion popup/sheet add this comp's until-they-unlock advice. */
+function currentCompFromHash() {
+  const m = String(location.hash || "").match(/^#\/comp\/(.+)$/);
+  if (!m) return null;
+  try { return compById(decodeURIComponent(m[1])) || null; } catch (e) { return null; }
+}
+function compContainsUnit(c, name) {
+  if (!c) return false;
+  return [...(c.hex || []).map(h => h.unit), ...(c.coreUnits || [])].includes(name);
+}
+/* Same wording as the Unlock path panel's advice line. */
+function untilUnlockAdviceText(c) {
+  const subs = [...new Set((c.early || []).map(u => u.unit).filter(n => n && !isUnlockable(n)))];
+  return subs.length
+    ? "field the opener — " + subs.join(", ") + " — and hold items on the opener holder, then swap across."
+    : "field your strongest shop units and hold items on a temporary holder, then swap across.";
+}
 function relAgo(stamp) {
   const t = Date.parse(stamp || "");
   if (!isFinite(t)) return "update time unknown";
@@ -2607,6 +2635,7 @@ function renderCompDetail(id) {
     <div class="tag-row">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE · " + pbePatchLabel() : "LIVE · " + livePatchLabel())}</span><span class="pill">${esc(c.playstyle || "")}</span>${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
     ${hasRealStats(c) ? statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["PICK", String(c.pickRate) + "%", ""], ["GAMES", fmtNum(c.games), ""]])
       : `<div class="notice">Stats forming — no ranked games back this guide yet, so no average, top-4, win or pick rate is shown.</div>`}
+    ${unlockPathHtml(c)}
     ${compCodePanelHtml(c)}
     <div class="comp-layout">
       <div>
@@ -2624,7 +2653,6 @@ function renderCompDetail(id) {
           <p class="muted small">The board to aim for at each level — keep, add and remove from the level before. Built from this comp's own opener, final board and level-up units. <span class="pill">Calculated</span></p>
           ${stageHtml || `<p class="muted">No level guide for this comp yet.</p>`}
         </section>
-        ${unlockPathHtml(c)}
         ${honestNumbersHtml(c)}
         <button type="button" class="btn rb-overlay-cta" data-comp-overlay="${esc(c.id)}">▶ PLAY THIS COMP IN OVERLAY</button>
         <p class="muted small trust-line" style="margin-bottom:6px">${esc(compTrustText(c))}. ${hasRealStats(c) ? "Trend is avg-place change vs the last update (lower avg place is better)." : "Stats will appear here once ranked games back this comp."} The data does not carry a rank band, so none is shown.</p>

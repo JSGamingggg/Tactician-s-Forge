@@ -482,6 +482,7 @@ fun TftChampionAvatar(
     exactSize: Boolean = false,
     useHexShape: Boolean = false,
     showBadge: Boolean = true,
+    locked: Boolean = false,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -632,6 +633,26 @@ fun TftChampionAvatar(
                 }
             }
         }
+
+        if (locked) {
+            // Padlock badge (Jordon, 22 Dec): locked champions are
+            // marked wherever they appear — bottom-left dark pill,
+            // same corner as the website's .lock-badge.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xD90A1128))
+                    .padding(horizontal = 1.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "\uD83D\uDD13",
+                    fontSize = 9.sp,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
@@ -647,6 +668,7 @@ fun TftChampionTile(
     environment: TftEnvironment? = null,
     equippedItems: List<String> = emptyList(),
     itemIconSize: Dp = 14.dp,
+    locked: Boolean = false,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -687,7 +709,8 @@ fun TftChampionTile(
             stars = stars,
             size = size,
             useHexShape = useHexShape,
-            environment = environment
+            environment = environment,
+            locked = locked
         )
         if (shownItems.isNotEmpty()) {
             Spacer(Modifier.height(3.dp))

@@ -1255,6 +1255,8 @@ fun CompLevelTransitionGuideSection(
     champions: List<ChampionTierEntry> = emptyList(),
     onChampionClick: ((String, Int) -> Unit)? = null,
     compact: Boolean = false,
+    lockedUnits: Set<String> = emptySet(),
+    onLockedUnitClick: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val primary = MaterialTheme.colorScheme.primary
@@ -1438,7 +1440,12 @@ fun CompLevelTransitionGuideSection(
                                                         size = if (compact) 24.dp else 28.dp,
                                                         labelFontSize = if (compact) 8.5.sp else 9.5.sp,
                                                         environment = comp.environment,
-                                                        onClick = onChampionClick?.let { cb -> { cb(unitName, cost) } }
+                                                        locked = unitName in lockedUnits,
+                                                        onClick = if (unitName in lockedUnits && onLockedUnitClick != null) {
+                                                            { onLockedUnitClick(unitName) }
+                                                        } else {
+                                                            onChampionClick?.let { cb -> { cb(unitName, cost) } }
+                                                        }
                                                     )
                                                 }
                                             }
@@ -1515,6 +1522,8 @@ fun CompFullBoardRosterSection(
     allComps: List<MetaComp> = emptyList(),
     onChampionClick: ((String, Int) -> Unit)? = null,
     compact: Boolean = false,
+    lockedUnits: Set<String> = emptySet(),
+    onLockedUnitClick: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val primary = MaterialTheme.colorScheme.primary
@@ -1565,8 +1574,14 @@ fun CompFullBoardRosterSection(
                     val hasCompItems = unit.items.isNotEmpty()
                     val hasOtherItems = unit.otherItems.isNotEmpty()
                     Surface(
-                        onClick = { onChampionClick?.invoke(unit.unitName, unit.cost) },
-                        enabled = onChampionClick != null,
+                        onClick = {
+                            if (unit.unitName in lockedUnits && onLockedUnitClick != null) {
+                                onLockedUnitClick(unit.unitName)
+                            } else {
+                                onChampionClick?.invoke(unit.unitName, unit.cost)
+                            }
+                        },
+                        enabled = onChampionClick != null || onLockedUnitClick != null,
                         shape = RoundedCornerShape(if (compact) 10.dp else 12.dp),
                         color = primary.copy(alpha = 0.12f),
                         border = BorderStroke(1.dp, primary.copy(alpha = 0.72f)),
@@ -1595,7 +1610,8 @@ fun CompFullBoardRosterSection(
                                 labelFontSize = if (compact) 9.5.sp else 10.5.sp,
                                 environment = comp.environment,
                                 equippedItems = unit.items,
-                                itemIconSize = if (compact) 12.dp else 14.dp
+                                itemIconSize = if (compact) 12.dp else 14.dp,
+                                locked = unit.unitName in lockedUnits
                             )
 
                             // Comp Items + side-by-side "Other Items" strictly for this carry
@@ -1704,7 +1720,12 @@ fun CompFullBoardRosterSection(
                         environment = comp.environment,
                         equippedItems = unit.items,
                         itemIconSize = if (compact) 12.dp else 14.dp,
-                        onClick = onChampionClick?.let { cb -> { cb(unit.unitName, unit.cost) } },
+                        locked = unit.unitName in lockedUnits,
+                        onClick = if (unit.unitName in lockedUnits && onLockedUnitClick != null) {
+                            { onLockedUnitClick(unit.unitName) }
+                        } else {
+                            onChampionClick?.let { cb -> { cb(unit.unitName, unit.cost) } }
+                        },
                         modifier = Modifier.testTag("roster_champ_tile_$slug")
                     )
                 }

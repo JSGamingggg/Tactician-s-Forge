@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -195,23 +197,125 @@ internal fun UnlockPathSection(comp: MetaComp, data: NativeCatalog?) {
                         SrcTag("Riot fact")
                     }
                 }
-                val subs = comp.earlyUnits.filter { data.unlockFor(it) == null }.distinct()
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "Until they unlock: " + if (subs.isNotEmpty()) {
-                            "field the opener — ${subs.joinToString(", ")} — and hold items on the opener holder, then swap across."
-                        } else {
-                            "field your strongest shop units and hold items on a temporary holder, then swap across."
-                        },
+                        text = "Until they unlock: " + untilUnlockText(comp, data),
                         color = WebText, fontSize = 14.sp, lineHeight = 20.sp,
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     SrcTag("Curated")
                 }
             }
+        }
+    }
+}
+
+/** The "until they unlock" holder advice for a comp — one source for
+ *  the Unlock path section and the tap-a-locked-champ popup. */
+internal fun untilUnlockText(comp: MetaComp, data: NativeCatalog): String {
+    val subs = comp.earlyUnits.filter { data.unlockFor(it) == null }.distinct()
+    return if (subs.isNotEmpty()) {
+        "field the opener — ${subs.joinToString(", ")} — and hold items on the opener holder, then swap across."
+    } else {
+        "field your strongest shop units and hold items on a temporary holder, then swap across."
+    }
+}
+
+/**
+ * Unlock popup (Jordon, 22 Dec): tapping a locked champion anywhere
+ * on the comp page opens this — the champion's exact quest, its
+ * level gate, and the until-they-unlock holder advice for this comp.
+ * Quest text comes only from the guides unlock data; nothing is
+ * invented for champions that are not in it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun UnlockPopupContent(
+    comp: MetaComp,
+    unitName: String,
+    data: NativeCatalog?,
+    onDismiss: () -> Unit
+) {
+    val unlock = data?.unlockFor(unitName)
+    val cost = comp.hexPlacements.firstOrNull { it.unitName.equals(unitName, true) }?.cost
+        ?: data?.champion(unitName)?.optInt("cost", 0)?.takeIf { it > 0 }
+        ?: 3
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ChampionFace(
+                name = unitName, cost = cost, environment = comp.environment,
+                size = 48.dp, locked = true
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = unitName, color = WebText, fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1
+                )
+                Text(
+                    text = "Locked — unlockable champion",
+                    color = WebMuted, fontSize = 12.5.sp
+                )
+            }
+        }
+        if (unlock == null) {
+            WebMutedText("Unlock data is still loading — the exact quest for $unitName will show here once it lands.")
+        } else {
+            Text(
+                text = "HOW TO UNLOCK",
+                color = WebGold, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.8.sp
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "${unlock.condition} " +
+                        (unlock.level?.let { "Level $it required." } ?: "No level gate."),
+                    color = WebText, fontSize = 15.sp, lineHeight = 21.sp,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                SrcTag("Riot fact")
+            }
+            if (data != null) {
+                Text(
+                    text = "UNTIL THEY UNLOCK",
+                    color = WebGold, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = untilUnlockText(comp, data),
+                        color = WebText, fontSize = 14.sp, lineHeight = 20.sp,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    SrcTag("Curated")
+                }
+            }
+        }
+        Button(
+            onClick = onDismiss,
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = WebGold, contentColor = Color(0xFF1A1200)
+            ),
+            modifier = Modifier.fillMaxWidth().height(48.dp)
+        ) {
+            Text("Got it", fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
     }
 }
@@ -486,7 +590,11 @@ internal fun itemRoleLines(comp: MetaComp): List<ItemRoleGroup> {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ItemsByRoleSection(comp: MetaComp) {
+internal fun ItemsByRoleSection(
+    comp: MetaComp,
+    lockedUnits: Set<String> = emptySet(),
+    onLockedUnitTap: ((String) -> Unit)? = null
+) {
     // Website structure (parity pass 2): gold section head, intro with
     // a "Curated" pill, one filled group pill per role with a muted
     // description, then a holder card per unit — face, name + role
@@ -526,7 +634,8 @@ internal fun ItemsByRoleSection(comp: MetaComp) {
                 label = "⚔ Carry items",
                 desc = "your damage dealer, finish these first",
                 pillBg = WebGold, pillFg = Color(0xFF1A1200),
-                holders = listOf(carry), role = "Carry", comp = comp
+                holders = listOf(carry), role = "Carry", comp = comp,
+                lockedUnits = lockedUnits, onLockedUnitTap = onLockedUnitTap
             )
         }
         if (tank.isNotEmpty()) {
@@ -534,7 +643,8 @@ internal fun ItemsByRoleSection(comp: MetaComp) {
                 label = "🛡 Tank & frontline items",
                 desc = "front row holders; these keep the carry alive",
                 pillBg = WebTeal, pillFg = Color(0xFF04211D),
-                holders = tank, role = "Tank", comp = comp
+                holders = tank, role = "Tank", comp = comp,
+                lockedUnits = lockedUnits, onLockedUnitTap = onLockedUnitTap
             )
         }
         if (other.isNotEmpty()) {
@@ -542,7 +652,8 @@ internal fun ItemsByRoleSection(comp: MetaComp) {
                 label = "✦ Other item holders",
                 desc = "spare completed items sit here, never split them",
                 pillBg = WebBg2, pillFg = WebText,
-                holders = other, role = "Holder", comp = comp
+                holders = other, role = "Holder", comp = comp,
+                lockedUnits = lockedUnits, onLockedUnitTap = onLockedUnitTap
             )
         }
     }
@@ -557,7 +668,9 @@ private fun ItemRoleGroupBlock(
     pillFg: Color,
     holders: List<com.example.data.model.HexUnitPlacement>,
     role: String,
-    comp: MetaComp
+    comp: MetaComp,
+    lockedUnits: Set<String> = emptySet(),
+    onLockedUnitTap: ((String) -> Unit)? = null
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -589,7 +702,13 @@ private fun ItemRoleGroupBlock(
         ) {
             ChampionFace(
                 name = h.unitName, cost = h.cost, environment = comp.environment,
-                size = 44.dp, carry = role == "Carry"
+                size = 44.dp, carry = role == "Carry",
+                locked = h.unitName in lockedUnits,
+                onClick = if (h.unitName in lockedUnits && onLockedUnitTap != null) {
+                    { onLockedUnitTap(h.unitName) }
+                } else {
+                    null
+                }
             )
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {

@@ -1164,6 +1164,7 @@ private fun MetaCompCard(
                     environment = comp.environment,
                     size = 34.dp,
                     carry = isCarry,
+                    locked = unit in lockedNames,
                     onClick = onChampionClick?.let { cb -> { cb(unit, cost) } }
                 )
             }
@@ -1378,7 +1379,7 @@ private fun CompCodePanel(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun CompDetailSheetContent(
     comp: MetaComp,
@@ -1394,6 +1395,16 @@ fun CompDetailSheetContent(
     onChampionClick: ((String, Int) -> Unit)? = null,
     onOpenComp: (MetaComp) -> Unit = {}
 ) {
+    // Unlock wiring (Jordon, 22 Dec): one catalog handle for the whole
+    // page — the locked-unit set drives the padlock badges, and
+    // tapping a locked champion opens the unlock popup.
+    val catalog = rememberNativeCatalog()
+    val lockedUnits = remember(comp.id, catalog) {
+        val names = (comp.hexPlacements.map { it.unitName } + comp.coreUnits).distinct()
+        catalog?.let { d -> names.filter { d.unlockFor(it) != null }.toSet() } ?: emptySet()
+    }
+    var unlockPopupUnit by remember(comp.id) { mutableStateOf<String?>(null) }
+    val openUnlockPopup: (String) -> Unit = { unlockPopupUnit = it }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1494,6 +1505,12 @@ fun CompDetailSheetContent(
             }
         }
 
+        // Unlock path sits directly under the header/stats strip
+        // (Jordon, 22 Dec: "Should unlock path be so far down?") —
+        // a player sees locked units and their quests before
+        // positioning and items detail. Same move on the website.
+        UnlockPathSection(comp, catalog)
+
         // Website order: the comp code panel sits directly under the
         // stats strip (parity pass 2) — gold-bordered panel, solid
         // gold copy button, the code itself in a dashed box. It used
@@ -1542,21 +1559,29 @@ fun CompDetailSheetContent(
             },
             champions = champions,
             onChampionClick = onChampionClick,
-            compact = false
+            compact = false,
+            squareCells = true,
+            lockedUnits = lockedUnits,
+            onLockedUnitTap = { unit -> openUnlockPopup(unit.unitName) }
         )
         HexWhySection(comp, mirrored)
-        ItemsByRoleSection(comp)
-        // Website section order (parity pass 2): conditional logic,
-        // stage-by-stage boards, unlock path, honest numbers, then
-        // the overlay CTA row where the website's PLAY IN OVERLAY
-        // button sits, then traits and the roster sections.
-        ConditionalLogicSection(comp, rememberNativeCatalog())
+        ItemsByRoleSection(
+            comp,
+            lockedUnits = lockedUnits,
+            onLockedUnitTap = openUnlockPopup
+        )
+        // Website section order (parity pass 2 + unlock move, 22 Dec):
+        // conditional logic, stage-by-stage boards, honest numbers,
+        // then the overlay CTA row where the website's PLAY IN
+        // OVERLAY button sits, then traits and the roster sections.
+        ConditionalLogicSection(comp, catalog)
         CompLevelTransitionGuideSection(
             comp = comp,
             champions = champions,
-            onChampionClick = onChampionClick
+            onChampionClick = onChampionClick,
+            lockedUnits = lockedUnits,
+            onLockedUnitClick = openUnlockPopup
         )
-        UnlockPathSection(comp, rememberNativeCatalog())
         HonestNumbersSection(comp)
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1623,7 +1648,9 @@ fun CompDetailSheetContent(
             comp = comp,
             champions = champions,
             allComps = allComps,
-            onChampionClick = onChampionClick
+            onChampionClick = onChampionClick,
+            lockedUnits = lockedUnits,
+            onLockedUnitClick = openUnlockPopup
         )
 
         Text(
@@ -1688,6 +1715,23 @@ fun CompDetailSheetContent(
             }
         }
         RiotLegalFooter()
+    }
+
+    // Unlock popup: opens when any locked champion on this page is
+    // tapped (board, items-by-role faces, stage guide, roster).
+    val popupUnit = unlockPopupUnit
+    if (popupUnit != null) {
+        ModalBottomSheet(
+            onDismissRequest = { unlockPopupUnit = null },
+            containerColor = WebCard
+        ) {
+            UnlockPopupContent(
+                comp = comp,
+                unitName = popupUnit,
+                data = catalog,
+                onDismiss = { unlockPopupUnit = null }
+            )
+        }
     }
 }
 

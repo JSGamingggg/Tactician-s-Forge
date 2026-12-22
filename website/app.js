@@ -944,18 +944,32 @@ function traitDetailsHtml(name) {
    at build time) — never hotlinked. */
 /* ---------- Home Reborn (21 Dec 2026) ----------
    Home = today's game, not a menu: a deterministic Comp of the Day
-   (same pick all day, from the LIVE S/A comps with real stats), a
+   (the strongest comp on current data — see compOfTheDay), a
    Play Tonight rail (solver / overlay / daily game / beginner path)
    and a patch-diff rail for saved comps. Nothing is personalised or
    tracked — the pick is derived from the date and the public comp
    list only, favourites never leave this device. */
 function compOfTheDay() {
+  /* Strongest pick of the day (22 Dec 2026, Jordon's call): NOT a
+     rotation — the #1 comp on current data for this environment.
+     The pool needs real stats AND a solid sample, using the site's
+     own sample bands (sampleBand): large (>=10,000 games) first,
+     relaxing to moderate (>=1,000), then any real stats, so a
+     tiny-sample fluke can never win and the card is never empty
+     while stats exist. Ranked by average placement (lowest wins),
+     tie-break Top 4 rate, then Win rate. Deterministic for a given
+     data snapshot — the pick follows the data. */
   const live = compsForEnv().filter(c => hasRealStats(c));
-  const pool = live.filter(c => c.tier === "S").concat(live.filter(c => c.tier === "A"));
-  const list = pool.length ? pool : live;
-  if (!list.length) return null;
-  const day = Math.floor(Date.now() / 86400000);
-  return list[day % list.length];
+  if (!live.length) return null;
+  let pool = live;
+  for (const floor of [10000, 1000, 0]) {
+    const p = live.filter(c => (Number(c.games) || 0) >= floor);
+    if (p.length) { pool = p; break; }
+  }
+  return pool.slice().sort((a, b) =>
+    (a.avgPlacement ?? 99) - (b.avgPlacement ?? 99) ||
+    (b.top4Rate ?? 0) - (a.top4Rate ?? 0) ||
+    (b.winRate ?? 0) - (a.winRate ?? 0))[0];
 }
 /* Reborn home (22 Dec 2026): the concept Jordon approved — home is
    today's game, not a menu. Flat dark cards, a patch stamp, ONE hero
@@ -976,8 +990,9 @@ function homeCotdHtml() {
   const carry = r.carry[0], tank = r.tank[0];
   return `<div class="rb-cotd">
     <div class="rb-sec-head gold">★ COMP OF THE DAY</div>
+    <p class="rb-sec-sub">The strongest comp on this patch right now — best results of any comp with a solid sample behind it.</p>
     <div class="rb-cotd-top"><span class="rb-tier tier-${esc(c.tier || "C")}">${esc(c.tier || "?")}</span><span class="rb-cotd-title">${esc(c.title)}</span></div>
-    <div class="rb-stats">${hasRealStats(c) ? "Avg " + esc(String(c.avgPlacement)) + " · Top4 " + esc(String(c.top4Rate)) + "% · Win " + esc(String(c.winRate)) + "%" : "Stats forming"}${c.playstyle ? " · " + esc(c.playstyle) : ""} · same pick all day</div>
+    <div class="rb-stats">${hasRealStats(c) ? "Avg " + esc(String(c.avgPlacement)) + " · Top4 " + esc(String(c.top4Rate)) + "% · Win " + esc(String(c.winRate)) + "%" : "Stats forming"}${c.playstyle ? " · " + esc(c.playstyle) : ""} · strongest on current data</div>
     ${compRosterHtml(c)}
     ${compUnlocksHtml(c)}
     ${carry ? `<p class="rb-line"><b>⚔ Carry:</b> ${esc(carry.unit)} — ${esc((carry.items || []).join(" / "))}</p>` : ""}
@@ -995,6 +1010,7 @@ function homeTopCompsHtml() {
     .slice().sort((a, b) => (a.avgPlacement ?? 99) - (b.avgPlacement ?? 99)).slice(0, 4);
   if (!top.length) return "";
   return `<div class="rb-sec-head teal">PLAY TONIGHT \u2014 TOP COMPS \u00b7 ${esc(envLabel())}</div>
+  <p class="rb-sec-sub">The best-performing comps on this patch right now, ranked by real results. Pick one and play.</p>
   <div class="rb-rows">${top.map(c => { const r = itemRolesFor(c); const carry = r.carry[0], tank = r.tank[0]; return `<a class="rb-row deckrow" href="#/comp/${encodeURIComponent(c.id)}">
     <span class="rb-tier sm tier-${esc(c.tier || "C")}">${esc(c.tier || "?")}</span>
     <span class="rb-row-main"><b>${esc(c.title)}</b><span class="rb-row-sub stats-line">Avg ${esc(String(c.avgPlacement))} \u00b7 Top4 ${esc(String(c.top4Rate))}% \u00b7 Win ${esc(String(c.winRate))}%${c.playstyle ? " \u00b7 " + esc(c.playstyle) : ""} \u00b7 ${esc(sampleBand(c))}</span>${carry ? `<span class="rb-row-sub">\u2694 Carry: ${esc(carry.unit)} \u2014 ${esc((carry.items || []).join(" / "))}</span>` : ""}${tank ? `<span class="rb-row-sub">🛡 Tank: ${esc(tank.unit)} \u2014 ${esc((tank.items || []).join(" / "))}</span>` : ""}</span>
@@ -2371,7 +2387,7 @@ function hexBoardHtml(comp, mirrored) {
     if (!h) return `<div class="cell"></div>`;
     const cost = (D19.championCosts && D19.championCosts[h.unit]) || h.cost || 3;
     const items = (h.items || []).slice(0, 3);
-    return `<div class="cell filled ${COST[cost] || "c1"}" title="${esc(h.unit)} · ${cost} cost${h.carry ? " · carry" : ""}${items.length ? " · " + esc(items.join(", ")) : ""}">${faceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items, h.carry)}${h.stars >= 3 ? `<span class="hex-stars">★★★</span>` : ""}${items.length ? `<span class="cell-items">${items.map(n => `<img src="${esc(safeUrl(itemIcon19(n)))}" alt="${esc(n)}" title="${esc(n)}" loading="lazy" decoding="async" onerror="this.remove()">`).join("")}</span>` : ""}<span class="cell-name">${esc(h.unit)}</span></div>`;
+    return `<div class="cell filled ${COST[cost] || "c1"}" title="${esc(h.unit)} · ${cost} cost${h.carry ? " · carry" : ""}${items.length ? " · " + esc(items.join(", ")) : ""}">${faceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items, h.carry)}${h.stars >= 3 ? `<span class="hex-stars">★★★</span>` : ""}${items.length ? `<span class="cell-items">${items.map(n => `<img src="${esc(safeUrl(itemIcon19(n)))}" alt="${esc(n)}" title="${esc(n)}" loading="lazy" decoding="async" onerror="this.remove()">`).join("")}</span>` : ""}<span class="cell-name${h.unit.length > 9 ? " long" : ""}">${esc(h.unit)}</span></div>`;
   }).join("")}</div>`;
 }
 /* ---------- Items by role (Reborn, 21 Dec 2026) ----------
@@ -2707,6 +2723,11 @@ function renderCompDetail(id) {
       ${s.tip ? `<p class="kv" style="margin-top:6px">${esc(s.tip)}</p>` : ""}
     </div>`).join("");
   const carries = (c.hex || []).filter(h => h.carry);
+  /* Declutter (22 Dec 2026, Jordon): big text sits behind
+     collapsed-by-default expand tabs — the page shows faces, items,
+     stats and the unlock path; long explanations open on tap only. */
+  const hexWhy = hexWhyHtml(c, hexMirroredFor(c));
+  const condLogic = conditionalLogicHtml(c);
   /* Cockpit zones (22 Dec 2026 overhaul). Every section the old long
      page had lives in exactly one zone:
        Board = hex board + side variants + why-here + comp variants
@@ -2722,7 +2743,7 @@ function renderCompDetail(id) {
         </div>
         <p class="muted small">Mirror / carry-side variants swap left and right only — same units, same rows. Use the side that puts your carry away from the enemy carry. <span class="pill">Calculated</span></p>
         ${hexBoardHtml(c, hexMirroredFor(c))}
-        ${hexWhyHtml(c, hexMirroredFor(c))}
+        ${hexWhy ? collapsibleHtml("Why here? — positioning", "plain-English reasons", hexWhy) : ""}
         ${compVariantsHtml(c)}`;
   const itemsZone = `
         ${itemsByRoleHtml(c)}
@@ -2731,18 +2752,14 @@ function renderCompDetail(id) {
         ${(c.augments || []).length ? collapsibleHtml("Augments", c.augments.length + " augments", `<p class="muted small" style="margin-bottom:8px">Listed augments for this comp. No augment win-rates are shown — that data does not exist in the feed. <span class="pill">Curated</span></p><div class="tag-row">${c.augments.map(n => `<button type="button" class="item-chip" data-pop="aug:${esc(n)}">${augThumbHtml(n)}${esc(n)}</button>`).join("")}</div>`) : ""}
         ${(c.carousel || []).length ? collapsibleHtml("Carousel priority", c.carousel.length + " items", `<div class="tag-row">${c.carousel.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>`) : ""}`;
   const planZone = `
-        ${gamePlanHtml(c, progression)}
-        <section class="stage-boards" aria-label="Stage by stage boards">
-          <h2>Stage-by-stage boards</h2>
-          <p class="muted small">The board to aim for at each level — keep, add and remove from the level before. Built from this comp's own opener, final board and level-up units. <span class="pill">Calculated</span></p>
-          ${stageHtml || `<p class="muted">No level guide for this comp yet.</p>`}
-        </section>
+        ${collapsibleHtml("Game plan", "how this comp plays", gamePlanHtml(c, progression))}
+        ${collapsibleHtml("Stage-by-stage boards", progression.length + " stages", `<p class="muted small">The board to aim for at each level — keep, add and remove from the level before. Built from this comp's own opener, final board and level-up units. <span class="pill">Calculated</span></p>${stageHtml || `<p class="muted">No level guide for this comp yet.</p>`}`)}
         <h2>Opener — temporary units</h2>
         <p class="muted small" style="margin-bottom:6px">Early holders only — these are swapped out for the final board above, they are not part of the finished army.</p>
         <div class="roster">${(c.early || []).filter(u => unlockLevel(u.unit) <= 5).map(u => faceHtml(champIcon19(u.unit), u.unit, COST[(D19.championCosts && D19.championCosts[u.unit]) || 3] || "c1", u.items)).join("") || `<span class="muted">—</span>`}</div>
         ${(c.early || []).some(u => (u.items || []).length) ? `<p class="muted small" style="margin-top:6px">${(c.early || []).filter(u => (u.items || []).length).map(u => esc(u.unit) + ": " + esc(u.items.join(", "))).join(" · ")}</p>` : ""}
         ${c.levelUps && c.levelUps.length ? `<h2>Level-up units</h2><div class="roster">${c.levelUps.map(u => faceHtml(champIcon19(u), u, COST[(D19.championCosts && D19.championCosts[u]) || 3] || "c1")).join("")}</div>` : ""}
-        ${conditionalLogicHtml(c)}
+        ${condLogic ? collapsibleHtml("If you get it", "emblem, artifact, opener & augment calls", condLogic) : ""}
         ${pivotOptions(c)}`;
   const moreZone = `
         ${honestNumbersHtml(c)}
@@ -2798,15 +2815,8 @@ function renderCompDetail(id) {
     $$("#view [data-zone]").forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-selected", String(x === b)); });
     $$("#view [data-zone-panel]").forEach(p => p.classList.toggle("on", p.dataset.zonePanel === b.dataset.zone));
   }));
-  /* Desktop: the collapsible sections render open (they only start
-     collapsed on phones). */
-  if (!window.matchMedia("(max-width: 1099px)").matches) {
-    $$(".collapsible").forEach(box => {
-      box.classList.add("open");
-      const b = box.querySelector(".collapse-toggle");
-      if (b) b.setAttribute("aria-expanded", "true");
-    });
-  }
+  /* Collapsed by default at every width (22 Dec 2026, Jordon):
+     big text opens only when the reader taps its expand tab. */
 }
 /* ---------- patch-notes alerts (device-only, no account/push server) ----------
    Published patch keys are remembered in localStorage. First visit seeds

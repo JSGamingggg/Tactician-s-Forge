@@ -267,15 +267,15 @@ button.unit{padding:0; text-align:left; width:100%}
 .home-banner, .home-split{animation:homeIn .55s cubic-bezier(.22,1,.36,1) both}
 @keyframes homeIn{from{opacity:0; transform:translateY(14px)} to{opacity:1; transform:none}}
 
-/* Comp detail collapsibles (mobile: the long sections start collapsed,
-   tap-to-expand; desktop renders them open). The toggle reads as an h2. */
+/* Comp detail collapsibles: long sections start collapsed at EVERY
+   width, tap-to-expand (22 Dec 2026, Jordon: clean and simple — big
+   text lives behind an expand tab on desktop too, not just mobile).
+   The toggle reads as an h2. */
 .collapse-toggle{display:flex; align-items:center; gap:8px; width:100%; text-align:left; color:var(--gold); font-size:16px; font-weight:700; margin:18px 0 8px; padding:0}
 .collapse-toggle .collapse-meta{color:var(--muted); font-size:12px; font-weight:400}
 .collapse-toggle .collapse-chev{margin-left:auto; color:var(--muted); transition:transform .25s ease}
 .collapsible.open .collapse-chev{transform:rotate(90deg)}
-@media (max-width:899px){
-  .collapsible:not(.open) .collapsible-body{display:none}
-}
+.collapsible:not(.open) .collapsible-body{display:none}
 
 /* ---------- Browse: category chooser → two-pane ----------
    #/browse shows the five categories centred. Clicking one docks the
@@ -724,7 +724,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .toggle-row .fav-toggle{margin-bottom:10px}
 .comp-actions{display:flex; flex-wrap:wrap; gap:8px; align-items:center}
 .comp-actions .fav-toggle{margin-bottom:0}
-.board.comp-board{gap:6px; padding:10px; background:linear-gradient(160deg,rgba(45,212,191,.07),rgba(242,176,30,.05)); border:1px solid var(--line); border-radius:16px}
+.board.comp-board{gap:6px; padding:10px; background:linear-gradient(160deg,rgba(45,212,191,.07),rgba(242,176,30,.05)); border:1px solid var(--line); border-radius:16px; margin-left:auto; margin-right:auto; max-width:600px}
 .board.comp-board .cell{border-radius:10px; background:rgba(255,255,255,.025)}
 .board.comp-board .cell.filled{border:2px solid var(--cost1); box-shadow:0 3px 10px rgba(0,0,0,.35)}
 .board.comp-board .cell.filled.c1{border-color:var(--cost1)} .board.comp-board .cell.filled.c2{border-color:var(--cost2)}
@@ -733,13 +733,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .board.comp-board .cell .face{border:0}
 .board.comp-board .cell .carry-badge{width:16px; height:16px; font-size:9px; line-height:16px; top:2px; right:2px}
 .board.comp-board .hex-stars{left:3px; top:2px; z-index:3; background:rgba(4,8,20,.78); border-radius:5px; padding:0 3px; line-height:1.5}
-.board.comp-board .cell-items{position:absolute; left:0; right:0; bottom:15px; z-index:3; display:flex; gap:2px; justify-content:center; pointer-events:none}
-.board.comp-board .cell-items img{width:15px; height:15px; border-radius:4px; border:1px solid rgba(0,0,0,.7); background:#0b1226}
-.board.comp-board .cell-name{position:absolute; left:0; right:0; bottom:0; z-index:3; padding:1px 2px; font-size:9.5px; font-weight:700; line-height:13px; text-align:center; color:#fff; background:linear-gradient(transparent,rgba(3,6,16,.92) 45%); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none}
+.board.comp-board .cell-items{position:absolute; left:2px; right:2px; bottom:14px; z-index:3; display:flex; gap:2px; justify-content:center; pointer-events:none}
+.board.comp-board .cell-items img{width:30%; max-width:18px; min-width:9px; height:auto; aspect-ratio:1; border-radius:4px; border:1px solid rgba(0,0,0,.7); background:#0b1226}
+/* Tile standard (22 Dec 2026, Jordon's reference): the face fills the
+   tile exactly like an itemless tile — portraits sit high so the item
+   row and name strip overlay the chin/board edge, never the eyes. */
+.board.comp-board .cell .face img{object-position:center 18%}
+.board.comp-board .cell-name{position:absolute; left:0; right:0; bottom:0; z-index:3; padding:1px 1px; font-size:9px; font-weight:700; line-height:12px; letter-spacing:-.01em; text-align:center; color:#fff; background:linear-gradient(transparent,rgba(3,6,16,.92) 45%); white-space:nowrap; overflow:hidden; pointer-events:none}
+.board.comp-board .cell-name.long{white-space:normal; line-height:10.5px; font-size:8px; overflow-wrap:break-word}
 @media (min-width:700px){
   .board.comp-board .cell-name{font-size:11px; line-height:15px}
+  .board.comp-board .cell-name.long{font-size:9px; line-height:11px}
   .board.comp-board .cell-items{bottom:17px}
-  .board.comp-board .cell-items img{width:18px; height:18px}
+  .board.comp-board .cell-items img{max-width:20px}
 }
 .urow .ubody b{display:flex; align-items:center; flex-wrap:wrap; gap:6px}
 .urow .ubody .pill{width:auto; flex:none}
@@ -1134,7 +1140,8 @@ body.overlay-page main{max-width:none; margin:0; padding:0}
 .home-big-actions .btn{min-height:56px;font-size:16px}
 .home-tools-2x2{grid-template-columns:1fr 1fr}
 .home-top-comp{margin-top:12px}
-.lock-badge{position:absolute;left:1px;bottom:1px;z-index:2;font-size:11px;line-height:1;background:rgba(10,17,40,.85);border-radius:4px;padding:1px}
+.lock-badge{position:absolute;left:1px;top:1px;bottom:auto;z-index:4;font-size:10px;line-height:1;background:rgba(10,17,40,.85);border-radius:4px;padding:1px}
+.board.comp-board .cell:has(.lock-badge) .hex-stars{left:19px}
 .patch-chips{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;margin-left:6px}
 .buff-chip{color:#04211d;background:var(--teal);border-color:var(--teal)}
 .nerf-chip{color:#2b0a1e;background:#f472b6;border-color:#f472b6}
@@ -1257,6 +1264,7 @@ body{background:var(--bg)}
 .rb-stamp-sub{color:var(--muted); font-size:13px; margin-top:2px}
 .rb-search .search{border-color:var(--teal)}
 .rb-sec-head{font-weight:800; letter-spacing:.8px; font-size:15px; margin:20px 0 10px}
+.rb-sec-sub{color:var(--muted); font-size:13.5px; line-height:1.45; margin:-4px 0 12px; max-width:62ch}
 .rb-sec-head.gold{color:var(--gold)}
 .rb-sec-head.teal{color:var(--teal)}
 .rb-sec-head.pink{color:#f472b6}

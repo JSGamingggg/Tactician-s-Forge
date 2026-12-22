@@ -1274,56 +1274,9 @@ fun CompDetailSheetContent(
             }
         }
 
-        var hexMode by remember(comp.id) { mutableStateOf("normal") }
-        val carryPlacement = comp.hexPlacements.firstOrNull { it.isCarry }
-            ?: comp.hexPlacements.firstOrNull { it.unitName.equals(comp.carryName, true) }
-        val mirrored = when (hexMode) {
-            "mirror" -> true
-            "carry-left" -> (carryPlacement?.col ?: 3) > 3
-            "carry-right" -> (carryPlacement?.col ?: 3) < 3
-            else -> false
-        }
-        Text(
-            text = "Hex board \u2014 frontline top, backline bottom" +
-                if (mirrored) " (mirrored)" else "",
-            color = WebGold, fontSize = 16.sp, fontWeight = FontWeight.Bold
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                "normal" to "Standard", "mirror" to "Mirror board",
-                "carry-left" to "Carry left", "carry-right" to "Carry right"
-            ).forEach { (mode, label) ->
-                ProofChip(label, hexMode == mode) { hexMode = mode }
-            }
-        }
-        Text(
-            text = "Mirror / carry-side variants swap left and right only \u2014 same units, " +
-                "same rows. Use the side that puts your carry away from the enemy carry. [Calculated]",
-            color = WebMuted, fontSize = 12.5.sp, lineHeight = 18.sp
-        )
-        com.example.ui.components.TftInteractiveHexBoard(
-            comp = if (mirrored) {
-                comp.copy(hexPlacements = comp.hexPlacements.map { it.copy(col = 6 - it.col) })
-            } else {
-                comp
-            },
-            champions = champions,
-            onChampionClick = onChampionClick,
-            compact = false
-        )
-        HexWhySection(comp, mirrored)
-        ItemsByRoleSection(comp)
-        UnlockPathSection(comp, rememberNativeCatalog())
-        HonestNumbersSection(comp)
-
-        CompFullBoardRosterSection(
-            comp = comp,
-            champions = champions,
-            allComps = allComps,
-            onChampionClick = onChampionClick
-        )
-
-        // Stats strip (AVG/TOP 4/WIN/PICK/GAMES/TREND) or the honest
+        // Stats strip in the header, directly under the title — the
+        // website comp page moved it there in the Reborn overhaul
+        // (AVG/TOP 4/WIN/PICK/GAMES/TREND), or the honest
         // stats-forming notice — never avg 0.00 placeholders.
         if (comp.hasRealStats) {
             Row(
@@ -1373,6 +1326,56 @@ fun CompDetailSheetContent(
                 )
             }
         }
+
+        var hexMode by remember(comp.id) { mutableStateOf("normal") }
+        val carryPlacement = comp.hexPlacements.firstOrNull { it.isCarry }
+            ?: comp.hexPlacements.firstOrNull { it.unitName.equals(comp.carryName, true) }
+        val mirrored = when (hexMode) {
+            "mirror" -> true
+            "carry-left" -> (carryPlacement?.col ?: 3) > 3
+            "carry-right" -> (carryPlacement?.col ?: 3) < 3
+            else -> false
+        }
+        Text(
+            text = "Hex board \u2014 frontline top, backline bottom" +
+                if (mirrored) " (mirrored)" else "",
+            color = WebGold, fontSize = 16.sp, fontWeight = FontWeight.Bold
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                "normal" to "Standard", "mirror" to "Mirror board",
+                "carry-left" to "Carry left", "carry-right" to "Carry right"
+            ).forEach { (mode, label) ->
+                ProofChip(label, hexMode == mode) { hexMode = mode }
+            }
+        }
+        Text(
+            text = "Mirror / carry-side variants swap left and right only \u2014 same units, " +
+                "same rows. Use the side that puts your carry away from the enemy carry. [Calculated]",
+            color = WebMuted, fontSize = 12.5.sp, lineHeight = 18.sp
+        )
+        com.example.ui.components.TftInteractiveHexBoard(
+            comp = if (mirrored) {
+                comp.copy(hexPlacements = comp.hexPlacements.map { it.copy(col = 6 - it.col) })
+            } else {
+                comp
+            },
+            champions = champions,
+            onChampionClick = onChampionClick,
+            compact = false
+        )
+        HexWhySection(comp, mirrored)
+        ItemsByRoleSection(comp)
+        UnlockPathSection(comp, rememberNativeCatalog())
+        HonestNumbersSection(comp)
+
+        CompFullBoardRosterSection(
+            comp = comp,
+            champions = champions,
+            allComps = allComps,
+            onChampionClick = onChampionClick
+        )
+
         Text(
             text = compTrustText(comp) +
                 ". The data does not carry a rank band, so none is shown.",
@@ -1393,7 +1396,7 @@ fun CompDetailSheetContent(
             Button(
                 onClick = onToggleFavorite,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1f).height(48.dp)
+                modifier = Modifier.weight(1f).height(52.dp)
             ) {
                 Icon(
                     if (isFavorite) Icons.Default.Star else Icons.Outlined.StarOutline,
@@ -1409,19 +1412,16 @@ fun CompDetailSheetContent(
             FilledTonalButton(
                 onClick = onTogglePin,
                 shape = RoundedCornerShape(14.dp),
+                // Website comp page: the overlay CTA is a solid teal
+                // block (.rb-overlay-cta) — the app's washed-out tonal
+                // button looked weaker than the site's. Pinned state
+                // flips to solid gold so the state still reads at a
+                // glance. Same tap behaviour as before.
                 colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = if (isPinned) {
-                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.24f)
-                    } else {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    },
-                    contentColor = if (isPinned) {
-                        MaterialTheme.colorScheme.secondary
-                    } else {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    }
+                    containerColor = if (isPinned) WebGold else WebTeal,
+                    contentColor = if (isPinned) WebOnGold else WebOnTeal
                 ),
-                modifier = Modifier.weight(1f).height(48.dp)
+                modifier = Modifier.weight(1f).height(52.dp)
             ) {
                 Icon(
                     if (isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
@@ -1429,7 +1429,10 @@ fun CompDetailSheetContent(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(6.dp))
-                Text(if (isPinned) "Pinned Overlay" else "Pin to Overlay", fontWeight = FontWeight.Bold)
+                Text(
+                    if (isPinned) "Pinned Overlay" else "Pin to Overlay",
+                    fontWeight = FontWeight.Bold, fontSize = 16.sp
+                )
             }
         }
 

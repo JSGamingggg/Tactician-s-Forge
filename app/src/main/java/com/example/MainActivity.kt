@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -99,7 +101,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -132,6 +137,8 @@ import com.example.overlay.OverlayController
 import com.example.ui.components.AppUpdateInAppBanner
 import com.example.ui.components.AppUpdatePromptDialog
 import com.example.ui.components.TftAssetIconResolver
+import com.example.ui.components.resolveCompUnitCost
+import com.example.ui.screens.ChampionFace
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.ChampionTierListScreen
 import com.example.ui.screens.MetaSnapshotsScreen
@@ -163,6 +170,7 @@ import com.example.ui.theme.OnTierBColor
 import com.example.ui.theme.OnTierCColor
 import com.example.ui.theme.OnTierSColor
 import com.example.ui.theme.OnTierXColor
+import com.example.ui.theme.SlateElevated
 import com.example.ui.theme.SlateOutline
 import com.example.ui.theme.TacticiansForgeTheme
 import com.example.ui.theme.TierAColor
@@ -523,7 +531,7 @@ private fun MainWorkspace(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(Color(0xFF1A2347))
+                                .background(SlateElevated)
                                 .border(1.dp, WebTeal, RoundedCornerShape(999.dp))
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
@@ -1271,7 +1279,11 @@ private fun HomeScreen(
                     onCopyCode = { onCopyCode(cotd) }
                 )
             }
-            HomeTopCompRows(comps = comps, onOpenComp = onOpenComp)
+            HomeTopCompRows(
+                comps = comps,
+                patchLabel = liveVersionInfo?.livePatchVersion?.takeIf { it.isNotBlank() } ?: "",
+                onOpenComp = onOpenComp
+            )
             HomeFavPatchRows(
                 comps = comps,
                 favouriteCompIds = favouriteCompIds,
@@ -1345,11 +1357,13 @@ private fun HomeTierBox(tier: TierRank, small: Boolean = false) {
 
 @Composable
 private fun HomeSectionHead(text: String, color: Color) {
+    // Website .rb-sec-head: 800 weight, letter-spacing .8px.
     Text(
         text,
         color = color,
         fontSize = 15.sp,
         fontWeight = FontWeight.ExtraBold,
+        letterSpacing = 0.8.sp,
         modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
     )
 }
@@ -1370,11 +1384,13 @@ private fun HomeRebornBrand() {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     "TACTICIAN'S FORGE",
-                    color = MistText, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold
+                    color = MistText, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.4.sp
                 )
                 Text(
                     "REBORN",
-                    color = WebTeal, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold
+                    color = WebTeal, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.4.sp
                 )
             }
             Text(
@@ -1404,7 +1420,8 @@ private fun HomePatchStamp(
     ) {
         Text(
             "PATCH $livePatch \u00b7 LIVE",
-            color = WebTeal, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold
+            color = WebTeal, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.6.sp
         )
         Text(
             "$liveCompCount live comps" +
@@ -1415,6 +1432,7 @@ private fun HomePatchStamp(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HomeCotdCard(comp: MetaComp, onOpen: () -> Unit, onCopyCode: () -> Unit) {
     val carry = comp.hexPlacements.firstOrNull { it.isCarry }
@@ -1456,26 +1474,60 @@ private fun HomeCotdCard(comp: MetaComp, onOpen: () -> Unit, onCopyCode: () -> U
                 color = Color(0xFF4ADE80), fontSize = 14.sp, fontWeight = FontWeight.SemiBold
             )
         }
-        val roster = (if (comp.hexPlacements.isNotEmpty()) {
-            comp.hexPlacements.map { it.unitName }
+        // Website COTD roster is a faces row (compRosterHtml), not a
+        // text list — same ChampionFace the comp cards use, carry
+        // badged, cost-colour borders.
+        val rosterFaces = if (comp.hexPlacements.isNotEmpty()) {
+            comp.hexPlacements.take(9).map { p ->
+                Triple(
+                    p.unitName, p.cost,
+                    p.isCarry || p.unitName.equals(comp.carryName, ignoreCase = true)
+                )
+            }
         } else {
-            comp.coreUnits
-        }).distinct()
-        if (roster.isNotEmpty()) {
-            Text(
-                roster.joinToString(" \u00b7 "),
-                color = MutedSlateText, fontSize = 13.sp, lineHeight = 18.sp
-            )
+            comp.coreUnits.take(9).map { unit ->
+                Triple(
+                    unit, resolveCompUnitCost(unit, comp),
+                    unit.equals(comp.carryName, ignoreCase = true)
+                )
+            }
+        }
+        if (rosterFaces.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                rosterFaces.forEach { (unit, cost, isCarry) ->
+                    ChampionFace(
+                        name = unit,
+                        cost = cost,
+                        environment = comp.environment,
+                        size = 34.dp,
+                        carry = isCarry
+                    )
+                }
+            }
         }
         if (carry != null && carry.items.isNotEmpty()) {
+            // Website .rb-line: the label is gold and bold, the rest plain.
             Text(
-                "\u2694 Carry: ${carry.unitName} \u2014 ${carry.items.joinToString(" / ")}",
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = BrushedGold, fontWeight = FontWeight.Bold)) {
+                        append("\u2694 Carry: ")
+                    }
+                    append("${carry.unitName} \u2014 ${carry.items.joinToString(" / ")}")
+                },
                 color = MistText, fontSize = 14.sp, lineHeight = 19.sp
             )
         }
         tanks.forEach { tank ->
             Text(
-                "\uD83D\uDEE1 Tank: ${tank.unitName} \u2014 ${tank.items.joinToString(" / ")}",
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = BrushedGold, fontWeight = FontWeight.Bold)) {
+                        append("\uD83D\uDEE1 Tank: ")
+                    }
+                    append("${tank.unitName} \u2014 ${tank.items.joinToString(" / ")}")
+                },
                 color = MistText, fontSize = 14.sp, lineHeight = 19.sp
             )
         }
@@ -1511,11 +1563,21 @@ private fun HomeCotdCard(comp: MetaComp, onOpen: () -> Unit, onCopyCode: () -> U
 }
 
 @Composable
-private fun HomeTopCompRows(comps: List<MetaComp>, onOpenComp: (String) -> Unit) {
+private fun HomeTopCompRows(
+    comps: List<MetaComp>,
+    patchLabel: String,
+    onOpenComp: (String) -> Unit
+) {
     val top = comps.filter { it.hasRealStats }
         .sortedBy { it.avgPlacement }.take(4)
     if (top.isEmpty()) return
-    HomeSectionHead("TOP COMPS", WebTeal)
+    // Website head reads "TOP COMPS — PATCH 19.2" and every row ends
+    // with up to 5 champion faces (.rb-row-faces, 34px). The app rows
+    // had no faces, which made them look emptier than the site's.
+    HomeSectionHead(
+        if (patchLabel.isNotBlank()) "TOP COMPS \u2014 PATCH $patchLabel" else "TOP COMPS",
+        WebTeal
+    )
     top.forEach { comp ->
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1540,6 +1602,21 @@ private fun HomeTopCompRows(comps: List<MetaComp>, onOpenComp: (String) -> Unit)
                         (if (comp.playstyle.isNotBlank()) " \u00b7 ${comp.playstyle}" else ""),
                     color = MutedSlateText, fontSize = 12.5.sp, lineHeight = 16.sp
                 )
+            }
+            val rowFaces = if (comp.hexPlacements.isNotEmpty()) {
+                comp.hexPlacements.take(5).map { it.unitName to it.cost }
+            } else {
+                comp.coreUnits.take(5).map { it to resolveCompUnitCost(it, comp) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                rowFaces.forEach { (unit, cost) ->
+                    ChampionFace(
+                        name = unit,
+                        cost = cost,
+                        environment = comp.environment,
+                        size = 34.dp
+                    )
+                }
             }
         }
     }

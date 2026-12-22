@@ -4,11 +4,15 @@ import androidx.compose.ui.graphics.Color
 
 // Website design tokens (style.css :root) — dark only, no light theme.
 // CSS px map 1:1 to dp, font px 1:1 to sp.
-val ObsidianVoid = Color(0xFF0A1128) // --bg
-val WebBg2 = Color(0xFF0D1533) // --bg2 (sheet/stat/pill bg, bottom nav)
-val DeepSlate = Color(0xFF141B3D) // --card
-val SlateElevated = Color(0xFF1A2347) // --card2 (toast, champ popup)
-val SlateOutline = Color(0xFF2A3560) // --line
+// REBORN palette (22 Dec 2026): the website's Reborn overhaul block
+// overrode these five tokens to the flat concept palette; the app kept
+// the old brighter navy, which is why the site looked better than the
+// app. Values below are the website's live Reborn values, verbatim.
+val ObsidianVoid = Color(0xFF070B16) // --bg (Reborn)
+val WebBg2 = Color(0xFF0B1120) // --bg2 (sheet/stat/pill bg, bottom nav) (Reborn)
+val DeepSlate = Color(0xFF101830) // --card (Reborn)
+val SlateElevated = Color(0xFF16203C) // --card2 (toast, champ popup) (Reborn)
+val SlateOutline = Color(0xFF26335A) // --line (Reborn)
 val MistText = Color(0xFFEEF1FF) // --text
 val MutedSlateText = Color(0xFF9AA3C7) // --muted
 val WebMuted2 = Color(0xFF6B7599) // --muted2

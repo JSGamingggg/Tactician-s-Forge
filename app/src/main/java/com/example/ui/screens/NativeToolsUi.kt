@@ -27,10 +27,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 
-internal val WebBg = Color(0xFF0A1128)
-internal val WebBg2 = Color(0xFF0D1533)
-internal val WebCard = Color(0xFF141B3D)
-internal val WebLine = Color(0xFF2A3560)
+// REBORN palette (22 Dec 2026): same flat values as the website's
+// Reborn override block and ui/theme/Color.kt — the old brighter navy
+// here is why the native screens looked different from the site.
+internal val WebBg = Color(0xFF070B16)
+internal val WebBg2 = Color(0xFF0B1120)
+internal val WebCard = Color(0xFF101830)
+internal val WebCard2 = Color(0xFF16203C)
+internal val WebLine = Color(0xFF26335A)
 internal val WebGold = Color(0xFFF2B01E)
 internal val WebTeal = Color(0xFF2DD4BF)
 internal val WebText = Color(0xFFEEF1FF)
@@ -66,10 +70,11 @@ internal fun NativePage(modifier: Modifier = Modifier, content: @Composable Colu
 
 @Composable
 internal fun WebCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null,
+                     borderColor: Color = WebLine,
                      content: @Composable ColumnScope.() -> Unit) {
     var m = modifier.fillMaxWidth().padding(bottom = 12.dp)
-        .clip(RoundedCornerShape(16.dp)).background(WebCard)
-        .border(1.dp, WebLine, RoundedCornerShape(16.dp))
+        .clip(RoundedCornerShape(14.dp)).background(WebCard)
+        .border(1.dp, borderColor, RoundedCornerShape(14.dp))
     if (onClick != null) m = m.clickable { onClick() }
     Column(m.padding(14.dp), content = content)
 }

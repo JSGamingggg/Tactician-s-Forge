@@ -815,14 +815,53 @@ fun NativeFinderScreen(
             if (envComps.none { it.augmentPriorities.isNotEmpty() })
                 " Augment lists are not in this environment's comp data, so augment matches cannot show here." else "",
             Modifier.padding(bottom = 10.dp))
-        shown.forEach { result ->
+        shown.forEachIndexed { fitIndex, result ->
             val comp = result.comp
-            WebCard {
+            WebCard(borderColor = if (fitIndex == 0) WebGold else WebLine) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(comp.title, color = WebText, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f).clickable { onOpenComp(comp.id) })
                     WebPill(comp.tier.pillLabel, WebGold, WebGold)
+                }
+                // Website solver fit labels (.rb-fit row): top result is
+                // BEST FIT with a gold card border, the next two ALSO
+                // WORKS, and very contested lines carry AVOID. The app
+                // showed none of these, so its results looked plainer
+                // than the site's for the same ranking.
+                val fitPills = buildList {
+                    when {
+                        fitIndex == 0 -> add(Triple("\u2605 BEST FIT", WebGold, Color(0xFF1A1200)))
+                        fitIndex < 3 -> add(Triple("ALSO WORKS", WebTeal, WebTeal))
+                    }
+                    if (contestedBand(comp) == "Very contested") {
+                        add(Triple("\u26a0 AVOID \u2014 very contested", Color(0xFFF472B6), Color(0xFFF472B6)))
+                    }
+                }
+                if (fitPills.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(top = 6.dp)
+                    ) {
+                        fitPills.forEach { (label, accent, fg) ->
+                            val isBest = label.startsWith("\u2605")
+                            Box(
+                                Modifier.clip(RoundedCornerShape(999.dp))
+                                    .background(if (isBest) WebGold else accent.copy(alpha = 0.15f))
+                                    .border(1.dp, accent, RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 10.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    label,
+                                    color = if (isBest) fg else accent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.4.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
                 WebCardMeta("${comp.playstyle} · " + if (comp.hasRealStats)
                     "avg ${comp.avgPlacement} · top 4 ${comp.top4Rate}% · win ${comp.winRate}% · pick ${comp.pickRate}%"

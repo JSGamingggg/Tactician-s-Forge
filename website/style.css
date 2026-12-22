@@ -84,7 +84,7 @@ section{margin-bottom:6px}
 /* Pills / badges */
 .pill{display:inline-flex; align-items:center; gap:4px; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:700; border:1px solid var(--line); background:var(--bg2); color:var(--text); white-space:nowrap}
 .pill.gold{color:#1a1200; background:var(--gold); border-color:var(--gold)}
-.pill.teal{color:#04211d; background:var(--teal); border-color:var(--teal)}
+.pill.teal{color:#03211d; background:#2dd4bf; border-color:#2dd4bf; font-weight:800}
 .pill.tier-S{color:#1a1200; background:var(--tierS); border-color:var(--tierS)}
 .pill.tier-A{color:#04211d; background:var(--tierA); border-color:var(--tierA)}
 .pill.tier-B{color:#081226; background:var(--tierB); border-color:var(--tierB)}
@@ -370,12 +370,13 @@ select option{background:var(--bg2); color:var(--text)}
 /* Comp detail */
 .hex-stars{position:absolute; left:2px; top:1px; z-index:2; font-size:10px; color:var(--gold); text-shadow:0 1px 2px #000}
 .board .cell .face{position:absolute; inset:0}
-.urow{content-visibility:auto; contain-intrinsic-size:auto 76px; display:flex; gap:12px; align-items:flex-start; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:10px 12px; margin-bottom:9px; min-width:0}
+.urow{content-visibility:auto; contain-intrinsic-size:auto 64px; display:flex; gap:12px; align-items:center; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:8px 12px; margin-bottom:7px; min-width:0}
+.urow.noitems{padding-top:6px; padding-bottom:6px}
 .urow .ubody{flex:1; min-width:0}
 .urow .ubody b{font-size:15px; display:block}
 .urow .ubody b a{color:var(--text)}
 .urow .ubody span{font-size:12.5px; color:var(--muted); display:block}
-.urow .uitems{display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; max-width:46%}
+.urow .uitems{display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; max-width:52%; min-width:0}
 .stage{content-visibility:auto; contain-intrinsic-size:auto 120px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:10px}
 .stage-head{display:flex; justify-content:space-between; gap:8px; align-items:baseline; margin-bottom:8px}
 
@@ -755,6 +756,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .board.comp-board .cell-name{position:static; order:3; background:rgba(3,6,16,.92); padding:0 2px 3px}
 .board.comp-board .cell:not(.filled){background:rgba(255,255,255,.025)}
 .urow .pill.gold{color:#1a1200}
+.urow .ubody .pill{color:var(--text)}
+.urow .pill.teal{color:#03211d}
 @media (min-width:700px){
   .board.comp-board .cell-items img{width:24px; height:24px}
 }
@@ -1443,6 +1446,17 @@ nav.bottomnav a.dest.solver .orb{width:52px; height:52px; border-radius:50%; bac
   header.topbar .brand .sub{font-size:8px}
   .global-patch-switch .env-toggle button{font-size:10.5px; padding:5px 8px; white-space:nowrap}
   .searchbtn{width:34px; height:34px}
+}
+@media (max-width:480px){
+  /* Wordmark protection: the patch switch takes its own full-width
+     row under the brand row — the title never truncates or hides
+     behind the LIVE/PBE pill at phone widths. */
+  header.topbar{flex-wrap:wrap}
+  header.topbar .brand{flex:none}
+  header.topbar .brand-text{white-space:nowrap}
+  header.topbar .topbar-switch{order:3; flex:1 1 100%}
+  header.topbar .topbar-switch .env-toggle{display:flex; width:100%}
+  header.topbar .topbar-switch .env-toggle button{flex:1; text-align:center}
 }
 @media (min-width:1100px){
   header.topbar:has(.mobile-back:not(.show)), header.topbar:has(.mobile-back.show){display:none}

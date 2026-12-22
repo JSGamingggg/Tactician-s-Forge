@@ -2428,11 +2428,16 @@ function itemsByRoleHtml(c) {
 function unitRowHtml(h, comp) {
   const cost = (D19.championCosts && D19.championCosts[h.unit]) || h.cost || 3;
   const isTank = comp && !h.carry && h.unit !== comp.carryName && h.row === 0 && (h.items || []).length;
-  return `<div class="urow">
+  const items = h.items || [];
+  /* Roster declutter (22 Dec 2026, Jordon): item names live ONLY in
+     the pills on the right — the text line is cost alone, and a
+     champion with no items gets no item area and no "no items"
+     text at all, just face + name + cost (+ badges). */
+  return `<div class="urow${items.length ? "" : " noitems"}">
     <button type="button" class="face-btn" data-pop="champ:${esc(h.unit)}" aria-label="${esc(h.unit)}">${ufaceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items, h.carry)}</button>
     <div class="ubody"><b><button type="button" class="linklike" data-pop="champ:${esc(h.unit)}">${esc(h.unit)}</button>${h.carry ? ` <span class="pill gold">Carry</span>` : ""}${isTank ? ` <span class="pill teal">Tank</span>` : ""}${h.stars >= 3 ? ` <span class="pill">3★</span>` : ""}</b>
-    <span>${cost} cost${(h.items || []).length ? " · " + esc(h.items.join(" · ")) : " · no items"}</span></div>
-    <div class="uitems">${(h.items || []).map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}" title="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>
+    <span>${cost} cost</span></div>
+    ${items.length ? `<div class="uitems">${items.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}" title="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>` : ""}
   </div>`;
 }
 /* Variants & alternatives, only where the data already carries them:
@@ -6179,7 +6184,7 @@ function compOverlayHtml(c) {
     const cost = (D19.championCosts && D19.championCosts[h.unit]) || h.cost || 3;
     return `<div class="ov-unit">${faceHtml(champIcon19(h.unit), h.unit, COST[cost] || "c1", h.items, h.carry)}
       <span class="ov-unit-body"><b>${esc(h.unit)}${h.carry ? ` <span class="pill gold">Carry</span>` : ""}${h.stars >= 3 ? ` <span class="pill">3★</span>` : ""}</b>
-      <span>${cost} cost${(h.items || []).length ? " · " + esc(h.items.join(" · ")) : " · no items"}</span></span></div>`;
+      <span>${cost} cost</span></span></div>`;
   }).join("");
   const chips = (names, iconFn) => `<div class="tag-row">${names.map(n =>
     `<span class="item-chip">${iconFn ? iconFn(n) : ""}${esc(n)}</span>`).join("")}</div>`;

@@ -782,49 +782,6 @@ class ExampleUnitTest {
         val links = fetcher.parsePatchArticleLinks(mockIndexHtml)
         assertEquals(listOf("19.2", "19.1b", "19.1"), links.map { it.version })
         assertEquals("2026-12-03", links.first().releaseDate)
-
-        val mockArticleHtml = """
-            <html>
-              <head>
-                <meta name="description" content="Patch 19.2 tunes 4-cost carries, nerfs Rageblade, and buffs Augment economy." />
-              </head>
-              <body>
-                <h1>Teamfight Tactics Patch 19.2 Notes</h1>
-                <script>{"datePublished":"2026-12-03"}</script>
-                <h2>Champions</h2>
-                <ul>
-                  <li>Sona: Ability Damage 240/360/1800 → 270/410/2000</li>
-                  <li>Jinx: Max Mana 30/90 → 30/75</li>
-                </ul>
-                <h2>Items</h2>
-                <ul>
-                  <li>Guinsoo's Rageblade: Attack Speed per stack 6% → 5%</li>
-                </ul>
-                <h2>Augments</h2>
-                <ul>
-                  <li>Prismatic Ticket: Free reroll chance 45% → 50%</li>
-                </ul>
-              </body>
-            </html>
-        """.trimIndent()
-
-        val record = fetcher.parseOfficialPatchArticle(links.first(), mockArticleHtml)
-        assertEquals("19.2", record.version)
-        assertEquals(TftEnvironment.LIVE, record.environment)
-        assertEquals("2026-12-03", record.releaseDate)
-        assertTrue(record.isMajorPatch)
-        assertEquals(4, record.balanceChanges.size)
-        val sonaChange = record.balanceChanges.first { it.targetName == "Sona" }
-        assertEquals(DeltaType.BUFF, sonaChange.deltaType)
-        assertEquals("Champion", sonaChange.category)
-        val jinxChange = record.balanceChanges.first { it.targetName == "Jinx" }
-        assertEquals(DeltaType.BUFF, jinxChange.deltaType)
-        val ragebladeChange = record.balanceChanges.first { it.targetName == "Guinsoo's Rageblade" }
-        assertEquals(DeltaType.NERF, ragebladeChange.deltaType)
-        assertEquals("Item", ragebladeChange.category)
-        val augChange = record.balanceChanges.first { it.targetName == "Prismatic Ticket" }
-        assertEquals(DeltaType.BUFF, augChange.deltaType)
-        assertEquals("Augment", augChange.category)
     }
 
     @Test

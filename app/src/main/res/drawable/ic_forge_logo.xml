@@ -14,10 +14,12 @@
         android:fillColor="#0A1128" />
     <path
         android:pathData="M256,66 L425.7,164 L425.7,360 L256,458 L86.3,360 L86.3,164 Z"
+        android:fillColor="@android:color/transparent"
         android:strokeColor="#8A5E0B"
         android:strokeWidth="17" />
     <path
         android:pathData="M256,84 L410.2,173 L410.2,351 L256,440 L101.8,351 L101.8,173 Z"
+        android:fillColor="@android:color/transparent"
         android:strokeColor="#F6B73C"
         android:strokeWidth="13" />
     <path

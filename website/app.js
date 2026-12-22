@@ -1069,9 +1069,6 @@ function renderHome() {
         ${homeCotdHtml()}
         ${homeTopCompsHtml()}
       </div>
-      <div class="rb-col-rail">
-        ${homeForgeHtml()}
-      </div>
     </div>
     <div class="card movers-card"><h2 class="teal" style="margin-top:0">What moved — trend since the last update</h2>${moversHtml()}</div>
     <p class="home-foot">Website + APK identical \u00b7 No accounts \u00b7 No ads \u00b7 No analytics \u00b7 ${esc(envLabel())} data \u00b7 <a href="#/about">Full legal notice</a></p>

@@ -1560,3 +1560,78 @@ html.bigtext body{zoom:1.18}
   .cond-details .cond-box{border:none; background:transparent; padding:0; margin:10px 0 0; width:auto}
   .cond-details .cond-box h2{display:none}
 }
+
+/* ============================================================
+   Density + hero art + desktop centring (22 Dec 2026)
+   Jordon: competitor fixes "Do it" 17:55 · desktop centring /
+   scaling 18:00 · "Your Forge" off Tonight 18:02.
+   ============================================================ */
+
+/* --- Change 1: comps-list density (the competitor comparison's
+   one real lesson was compact rows: same data, tighter
+   presentation). Applies to the
+   comps list, early boards and solver/finder cards — every
+   .comp-card surface. No content removed; tap targets unchanged
+   (the whole card is the link; action buttons keep their size). */
+.comp-grid{gap:8px}
+.comp-card{padding:9px 12px; border-radius:12px; contain-intrinsic-size:auto 150px}
+.comp-card .comp-top b{font-size:14.5px}
+.comp-card .comp-meta{margin-top:2px; font-size:12px; line-height:1.35}
+.comp-card .roleline{font-size:12.5px; line-height:1.35; margin-top:2px}
+.comp-card .comp-traits{gap:5px; margin-top:6px}
+.comp-card .comp-traits .pill,
+.comp-card .tag-line .pill{padding:2px 8px; font-size:11.5px}
+.comp-card .roster{margin-top:6px; gap:5px}
+.comp-card .roster .face{width:29px; height:29px; border-radius:7px}
+.comp-card .roster .face .init{font-size:11px}
+.comp-card .comp-src{margin-top:5px; font-size:11.5px}
+.comp-card .patch-chips{gap:5px; margin-left:4px}
+.comp-card .patch-chips .pill{padding:2px 8px; font-size:11.5px}
+.tier-head{margin:10px 0 6px}
+/* Comps-page header stack tightened too — the list starts higher,
+   so more of the first row shows above the fold. */
+.comps-view .search-panel{margin-bottom:8px}
+.comps-view .tier-rail{margin-bottom:8px}
+.comps-view .comp-filters{padding:10px 12px; margin-bottom:10px}
+.comps-view .comps-note{margin-bottom:6px}
+/* Wide desktops get a third column — with the taller screens this
+   is where the density win compounds. */
+@media (min-width:1500px){
+  .comp-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+
+/* --- Change 2: hero art richness (Tonight). Splash art the site
+   already self-hosts (assets/home/, build-validated), layered
+   under dark gradients so text contrast is unchanged. Backgrounds
+   only — no layout boxes change, so no layout shift. --- */
+.tonight-home .rb-brand{border:1.5px solid var(--line); border-radius:16px;
+  padding:14px 16px; background-color:var(--bg2);
+  background-image:linear-gradient(90deg, rgba(9,15,31,.96) 50%, rgba(9,15,31,.66) 78%, rgba(9,15,31,.48) 100%), url("assets/home/Jinx_0.jpg");
+  background-repeat:no-repeat; background-position:0 0, right center;
+  background-size:auto, auto 135%}
+.rb-cotd{background-image:linear-gradient(100deg, var(--card) 44%, rgba(13,21,38,.80) 68%, rgba(13,21,38,.50) 100%), url("assets/home/Yone_0.jpg");
+  background-repeat:no-repeat; background-position:0 0, right center;
+  background-size:auto, auto 100%}
+@media (max-width:640px){
+  .rb-cotd{background-image:linear-gradient(100deg, var(--card) 58%, rgba(13,21,38,.86) 80%, rgba(13,21,38,.62) 100%), url("assets/home/Yone_0.jpg");
+    background-size:auto, auto 100%}
+}
+
+/* --- Tonight: "Your Forge" rail removed (Jordon 18:02) — the
+   main column now takes the full content width. --- */
+@media (min-width:1100px){
+  .tonight-home .rb-grid{grid-template-columns:minmax(0,1fr)}
+}
+
+/* --- Desktop centring + scaling (Jordon 18:00): beside the fixed
+   228px rail, centre the content column in the space remaining
+   instead of hugging the rail with a dead gap on the right.
+   Below ~1408px the max() keeps the plain 228px offset and the
+   existing width cap (min(content-w, 100% - 228px)) rules. --- */
+@media (min-width:1100px){
+  main, .site-footer{margin-left:max(228px, calc(228px + (100% - 228px - var(--content-w)) / 2))}
+}
+/* Bigger monitors get a wider column (and, via the rule above,
+   a third comp column) instead of the same 1180px strip. */
+@media (min-width:1600px){ :root{--content-w:1380px} }
+@media (min-width:2100px){ :root{--content-w:1560px} }

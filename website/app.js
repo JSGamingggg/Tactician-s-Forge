@@ -447,7 +447,7 @@ function goMobileBack() {
 }
 
 /* ---------- router ---------- */
-const NAVPAGE = { home: "tonight", tonight: "tonight", comps: "comps", comp: "comps", champs: "comps", champ: "comps", items: "comps", item: "comps", aug: "comps", trait: "comps", tierlist: "comps", browse: "comps", early: "comps", finder: "solver", solver: "solver", builder: "forge", favs: "forge", forge: "forge", unlocks: "forge", patches: "forge", guides: "forge", tools: "forge", about: "forge", daily: "forge", tierbuilder: "forge", player: "forge", beginner: "forge", positioning: "forge", leveling: "forge", econ: "forge", quests: "forge", collab: "forge", search: "", privacy: "forge", terms: "forge" };
+const NAVPAGE = { home: "tonight", tonight: "tonight", comps: "comps", comp: "comps", champs: "comps", champ: "comps", items: "comps", item: "comps", aug: "comps", trait: "comps", tierlist: "comps", browse: "comps", early: "comps", finder: "solver", solver: "solver", builder: "forge", favs: "forge", forge: "forge", unlocks: "forge", patches: "forge", guides: "forge", tools: "forge", about: "forge", daily: "forge", tierbuilder: "forge", player: "forge", beginner: "forge", positioning: "forge", leveling: "forge", econ: "forge", quests: "forge", collab: "forge", search: "", privacy: "forge", terms: "forge", compare: "comps", review: "forge", wrapped: "forge" };
 function route() {
   if (IS_OVERLAY_PAGE) { renderOverlayPage(); return; }
   const h = (location.hash || "#/").replace(/^#/, "");
@@ -506,6 +506,9 @@ function route() {
   if (page === "contact") { location.hash = "#/"; return; } /* contact page removed 7 Dec 2026 */
   if (page === "favs") return renderFavs();
   if (page === "forge") return renderForge();
+  if (page === "compare") return renderCompare();
+  if (page === "review") return renderReview();
+  if (page === "wrapped") return renderWrapped();
   if (page === "about") return renderAbout();
   if (page === "guides") return renderGuides();
   if (page === "beginner") return renderBeginner();
@@ -1054,6 +1057,7 @@ function renderHome() {
         ${homeForgeHtml()}
       </div>
     </div>
+    <div class="card movers-card"><h2 class="teal" style="margin-top:0">What moved — trend since the last update</h2>${moversHtml()}</div>
     <p class="home-foot">Website + APK identical \u00b7 No accounts \u00b7 No ads \u00b7 No analytics \u00b7 ${esc(envLabel())} data \u00b7 <a href="#/about">Full legal notice</a></p>
   </section>`;
 }
@@ -1583,7 +1587,7 @@ function renderItems19(root, tab) {
     </div>
     ${item19UI.tab === "items" ? `<select class="dd-select" id="itemCatSel" aria-label="Filter by category" style="margin-bottom:10px">${(() => { const counts = itemCatCounts(); return ITEM_CATS.filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, l]) => `<option value="${k}"${item19UI.cat === k ? " selected" : ""}>${esc(l)} · ${counts[k] || 0}</option>`).join(""); })()}</select>` : ""}
     ${item19UI.tab === "augments" ? `<select class="dd-select" id="augTierSel" aria-label="Filter by tier" style="margin-bottom:10px">${(() => { const counts = { all: (D19.augments || []).length, Silver: 0, Gold: 0, Prismatic: 0 }; (D19.augments || []).forEach(a => { if (counts[a.tier] != null) counts[a.tier]++; }); return [["all", "All"], ["Silver", "Silver"], ["Gold", "Gold"], ["Prismatic", "Prismatic"]].filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, l]) => `<option value="${k}"${item19UI.augTier === k ? " selected" : ""}>${esc(l)} · ${counts[k] || 0}</option>`).join(""); })()}</select>` : ""}
-    ${item19UI.tab === "augments" ? `<select class="dd-select" id="augSortSel" aria-label="Sort augments" style="margin-bottom:10px">${[["tierDesc", "Tier (Prismatic → Silver)"], ["tierAsc", "Tier (Silver → Prismatic)"], ["name", "Name (A–Z)"]].map(([k, l]) => `<option value="${k}"${item19UI.augSort === k ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}
+    ${item19UI.tab === "augments" ? `<select class="dd-select" id="augSortSel" aria-label="Sort augments" style="margin-bottom:10px">${[["tierDesc", "Tier (Prismatic → Silver)"], ["tierAsc", "Tier (Silver → Prismatic)"], ["name", "Name (A–Z)"], ["listed", "Most listed by comps"]].map(([k, l]) => `<option value="${k}"${item19UI.augSort === k ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}
     ${item19UI.tab === "items" ? `<div id="recipeQuick">${recipeQuickHtml()}</div>` : ""}
     <input class="search" id="iq" type="search" placeholder="Search…" value="${esc(item19UI.q)}" autocomplete="off">
     <div id="itemList"></div>
@@ -1624,12 +1628,23 @@ function renderItem19List(scope) {
     const AUG_TIER_RANK = { Prismatic: 0, Gold: 1, Silver: 2 };
     const augTierRank = a => AUG_TIER_RANK[a.tier] != null ? AUG_TIER_RANK[a.tier] : 3;
     let list = (D19.augments || []).slice();
-    if (item19UI.augSort === "tierAsc") list.sort((a, b) => augTierRank(b) - augTierRank(a) || a.name.localeCompare(b.name));
+    /* "Most listed by comps" (competitor-improvement pass, 22 Dec 2026):
+       a usage ranking from the comp data itself — how many of this
+       environment's comps list the augment. It is NOT a win rate or an
+       average placement (Riot policy prohibits publishing those for
+       augments, and this data does not carry them anyway); the row text
+       says exactly what the number is. */
+    let listedCounts = null;
+    if (item19UI.augSort === "listed") {
+      listedCounts = {};
+      compsForEnv().forEach(c => [...new Set(c.augments || [])].forEach(a => { listedCounts[a] = (listedCounts[a] || 0) + 1; }));
+      list.sort((a, b) => ((listedCounts[b.name] || 0) - (listedCounts[a.name] || 0)) || a.name.localeCompare(b.name));
+    } else if (item19UI.augSort === "tierAsc") list.sort((a, b) => augTierRank(b) - augTierRank(a) || a.name.localeCompare(b.name));
     else if (item19UI.augSort === "name") list.sort((a, b) => a.name.localeCompare(b.name));
     else list.sort((a, b) => augTierRank(a) - augTierRank(b) || a.name.localeCompare(b.name));
     if (item19UI.augTier && item19UI.augTier !== "all") list = list.filter(a => a.tier === item19UI.augTier);
     if (q) list = list.filter(a => a.name.toLowerCase().includes(q) || (a.bonus || "").toLowerCase().includes(q));
-    L.innerHTML = `<div class="list-2col">${list.length ? list.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>${esc(a.tier || "")} · ${esc((a.bonus || "").slice(0, 70))}</span></span><span class="chev">›</span></button>`).join("") : `<div class="empty">No augments match.</div>`}</div>`;
+    L.innerHTML = `<div class="list-2col">${list.length ? list.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>${esc(a.tier || "")}${listedCounts ? " · listed by " + (listedCounts[a.name] || 0) + " comps" : ""} · ${esc((a.bonus || "").slice(0, 70))}</span></span><span class="chev">›</span></button>`).join("") : `<div class="empty">No augments match.</div>`}</div>`;
   } else {
     let list = d19Traits();
     if (q) list = list.filter(t => t.toLowerCase().includes(q) || traitDisplayName(t).toLowerCase().includes(q) || traitBreakpointSummary(t).toLowerCase().includes(q));
@@ -1661,7 +1676,7 @@ document.addEventListener("click", e => {
 });
 
 /* ---------- COMPS ---------- */
-const compUI = { q: "", tier: "all", favOnly: false, lockedOnly: false, sort: "tier", style: "all", difficulty: "all", minGames: 0 };
+const compUI = { q: "", tier: "all", favOnly: false, lockedOnly: false, beginner: false, sort: "tier", style: "all", difficulty: "all", minGames: 0 };
 let compFiltersOpen = false;
 function compActiveFilterCount() {
   return (compUI.sort !== "tier") + (compUI.style !== "all") + (compUI.difficulty !== "all") +
@@ -1669,7 +1684,7 @@ function compActiveFilterCount() {
 }
 function clearCompFilters() {
   compUI.q = ""; compUI.tier = "all"; compUI.style = "all"; compUI.difficulty = "all";
-  compUI.minGames = 0; compUI.favOnly = false; compUI.lockedOnly = false; compUI.sort = "tier";
+  compUI.minGames = 0; compUI.favOnly = false; compUI.lockedOnly = false; compUI.beginner = false; compUI.sort = "tier";
 }
 /* "Updated HH:MM · n games" line for the Comps page. The time is the
    comps file's last real change (fetch_comps.py keeps the previous file
@@ -2189,6 +2204,7 @@ function renderComps(root) {
     <h1>Meta comps — ${env === "pbe" ? "PBE" : "LIVE"}</h1>
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${list.length} comps</p>
     <div class="tag-row" style="margin:0 0 10px">${freshnessBadgeHtml(env)}</div>
+    <div id="compareBarSlot">${compareBarHtml()}</div>
     ${envMirrorLineHtml()}
     <details class="comps-note"><summary>About these stats · 🎯 Comp finder · 🧩 Team builder</summary>
       <p class="muted small">Got units or items already? <a href="#/finder">Comp finder</a> ranks comps by overlap. Building your own? <a href="#/builder">Team builder</a>.${env === "pbe" ? " PBE comps carry PBE stats — boards are the same as LIVE." : ""} ${esc(dataTrustNoteText())}</p>
@@ -2223,7 +2239,7 @@ function renderComps(root) {
         ${[[0, "Any sample size"], [100, "100+ games"], [1000, "1,000+ games"], [10000, "10,000+ games (large sample)"]].map(([k, l]) => `<option value="${k}"${compUI.minGames === k ? " selected" : ""}>${l}</option>`).join("")}
       </select>
       </div>
-      <div class="toggle-row"><button type="button" class="fav-toggle ${compUI.favOnly ? "on" : ""}" id="compFavToggle" aria-pressed="${compUI.favOnly}">\u2605 Favourites only</button><button type="button" class="fav-toggle ${compUI.lockedOnly ? "on" : ""}" id="compLockedToggle" aria-pressed="${compUI.lockedOnly}">🔓 With locked units only</button>${skinsToggleHtml()}</div>
+      <div class="toggle-row"><button type="button" class="fav-toggle ${compUI.favOnly ? "on" : ""}" id="compFavToggle" aria-pressed="${compUI.favOnly}">\u2605 Favourites only</button><button type="button" class="fav-toggle ${compUI.lockedOnly ? "on" : ""}" id="compLockedToggle" aria-pressed="${compUI.lockedOnly}">🔓 With locked units only</button><button type="button" class="fav-toggle ${compUI.beginner ? "on" : ""}" id="compBeginnerToggle" aria-pressed="${compUI.beginner}">🌱 Beginner friendly (Easy only)</button>${skinsToggleHtml()}</div>
     </details>
     <div id="compList"></div>
     <p class="muted small" style="margin-top:10px">Tiers: S ≤ 4.15 avg · A ≤ 4.42 · B ≤ 4.68 · else C · UNRATED = stats forming, no games yet. Tap a comp for the hex board, level guide and items.</p>
@@ -2262,6 +2278,8 @@ function renderComps(root) {
   if (favToggle) favToggle.addEventListener("click", () => { compUI.favOnly = !compUI.favOnly; renderComps(root); });
   const lockedToggle = view.querySelector("#compLockedToggle");
   if (lockedToggle) lockedToggle.addEventListener("click", () => { compUI.lockedOnly = !compUI.lockedOnly; renderComps(root); });
+  const beginnerToggle = view.querySelector("#compBeginnerToggle");
+  if (beginnerToggle) beginnerToggle.addEventListener("click", () => { compUI.beginner = !compUI.beginner; renderComps(root); });
   const skinToggle = view.querySelector("[data-skins-toggle]");
   if (skinToggle) skinToggle.addEventListener("click", () => { setShowSkins(!showSkins); renderComps(root); });
   renderCompList(view);
@@ -2270,6 +2288,33 @@ document.addEventListener("click", e => {
   if (e.target && e.target.closest && e.target.closest("[data-clearcompfilters]")) { clearCompFilters(); renderComps(); }
   if (e.target && e.target.closest && e.target.closest("[data-clearsearch]")) { globalSearchQ = ""; renderSearch(); }
 });
+/* Plain-language tags calculated from the comp's own printed stats —
+   one-row judgement in the style of the clearest rival decks.
+   Thresholds are presentation of the numbers on the same card, never
+   a separate hidden score. */
+function compTagsHtml(c) {
+  if (!hasRealStats(c)) return "";
+  const tags = [];
+  if (Number(c.top4Rate) >= 57) tags.push("Consistent top 4");
+  if (Number(c.winRate) >= 13) tags.push("High win %");
+  else if (Number(c.winRate) >= 11 && Number(c.top4Rate) < 52) tags.push("Top-heavy — plays for first");
+  const band = contestedBand(c);
+  if (band === "Very contested" || band === "Contested") tags.push(band);
+  if (c.difficulty === "EASY") tags.push("Beginner friendly");
+  if (!tags.length) return "";
+  return `<div class="comp-meta tag-line" title="Calculated from this comp's stats above">${tags.slice(0, 3).map(t => `<span class="pill tagpill">${esc(t)}</span>`).join(" ")} <span class="pill">Calculated</span></div>`;
+}
+/* Core / flex split for the deck row: core = the comp's listed core
+   units; flex adds = the units it adds as it levels that are not already
+   on the board or in the core. Data only — nothing derived beyond set
+   difference. */
+function compCoreFlexHtml(c) {
+  const core = (c.coreUnits || []).slice(0, 7);
+  if (!core.length) return "";
+  const onBoard = new Set([...(c.hex || []).map(h => h.unit), ...core]);
+  const flex = [...new Set((c.levelUps || []).filter(u => u && !onBoard.has(u)))].slice(0, 4);
+  return `<div class="comp-meta coreflex"><b>Core:</b> ${esc(core.join(", "))}${flex.length ? ` · <b>Flex adds:</b> ${esc(flex.join(", "))}` : ""}</div>`;
+}
 function renderCompList(scope) {
   const q = compUI.q.trim().toLowerCase();
   let list = compsForEnv().slice();
@@ -2280,6 +2325,7 @@ function renderCompList(scope) {
   if (compUI.minGames > 0) list = list.filter(c => hasRealStats(c) && Number(c.games) >= compUI.minGames);
   if (compUI.favOnly) list = list.filter(c => isFav("comps", c.id));
   if (compUI.lockedOnly) list = list.filter(c => (c.hex || []).some(h => isUnlockable(h.unit)) || (c.coreUnits || []).some(u => isUnlockable(u)));
+  if (compUI.beginner) list = list.filter(c => c.difficulty === "EASY");
   if (q) list = list.filter(c =>
     c.title.toLowerCase().includes(q) ||
     (c.coreUnits || []).some(u => u.toLowerCase().includes(q)) ||
@@ -2290,16 +2336,18 @@ function renderCompList(scope) {
   const cardHtml = c => { const roles = itemRolesFor(c); const carryR = roles.carry[0], tankR = roles.tank[0]; return `
       <div class="comp-card-wrap"><a class="comp-card deckrow" href="#/comp/${encodeURIComponent(c.id)}">
         <div class="comp-top"><b>${esc(c.title)}</b>${tierPill(c.tier)}</div>
-        <div class="comp-meta stats-line">${esc(c.playstyle || "")} \u00b7 ${esc(c.env === "pbe" ? "PBE" : "LIVE")}${hasRealStats(c) ? ` \u00b7 avg ${esc(String(c.avgPlacement))} \u00b7 top 4 ${esc(String(c.top4Rate))}% \u00b7 win ${esc(String(c.winRate))}% \u00b7 ${esc(fmtNum(c.games))} games` : " \u00b7 stats forming"}</div>
+        <div class="comp-meta stats-line">${esc(c.playstyle || "")} \u00b7 ${esc(compPatchLabel(c))}${hasRealStats(c) ? ` \u00b7 avg ${esc(String(c.avgPlacement))} \u00b7 top 4 ${esc(String(c.top4Rate))}% \u00b7 win ${esc(String(c.winRate))}% \u00b7 ${esc(fmtNum(c.games))} games` : " \u00b7 stats forming"}</div>
         ${carryR ? `<div class="roleline"><span class="tag carry">CARRY</span><span class="unit">${esc(carryR.unit)}</span><span class="items">${esc((carryR.items || []).join(" / "))}</span></div>` : ""}
         ${tankR ? `<div class="roleline"><span class="tag tank">TANK</span><span class="unit">${esc(tankR.unit)}</span><span class="items">${esc((tankR.items || []).join(" / "))}</span></div>` : ""}
         <div class="comp-meta">${trendHtml(c)} ${patchChangeChipsHtml(c)}</div>
         <div class="comp-meta trust-line">Match sample · ${hasRealStats(c) ? esc(fmtNum(c.games)) + " games (" + esc(sampleBand(c)) + ")" : "no games yet"} · Tier: Calculated from avg place</div>
+        ${compTagsHtml(c)}
         <div class="comp-traits">${(c.traits || []).slice(0, 4).map(t => { const name = t.replace(/^\d+\s+/, ""); const count = (t.match(/^\d+\s+/) || [""])[0]; return `<span class="pill">${esc(count + traitDisplayName(name))}</span>`; }).join("")}</div>
         ${compRosterHtml(c)}
+        ${compCoreFlexHtml(c)}
         ${compUnlocksHtml(c)}
         <div class="comp-src">${isFav("comps", c.id) ? "\u2605 Saved" : ""}</div>
-      </a>${copyCodeBtnHtml(c, "comp-card-copy")}</div>`; };
+      </a>${copyCodeBtnHtml(c, "comp-card-copy")}<button type="button" class="btn ghost comp-card-copy${compareIds.includes(c.id) ? " on" : ""}" data-compare="${esc(c.id)}" aria-pressed="${compareIds.includes(c.id)}" title="Compare this comp side by side">⚖️ ${compareIds.includes(c.id) ? "In compare" : "Compare"}</button></div>`; };
   if (compUI.sort !== "tier") {
     const key = { avg: c => c.avgPlacement ?? 99, win: c => -(c.winRate ?? -1), top4: c => -(c.top4Rate ?? -1), pick: c => -(c.pickRate ?? -1), games: c => -(c.games || 0) }[compUI.sort] || (c => c.avgPlacement ?? 99);
     list = list.slice().sort((a, b) => key(a) - key(b));
@@ -2697,7 +2745,7 @@ function renderCompDetail(id) {
         <p class="muted small trust-line" style="margin-bottom:6px">${esc(compTrustText(c))}. ${hasRealStats(c) ? "Trend is avg-place change vs the last update (lower avg place is better)." : "Stats will appear here once ranked games back this comp."} The data does not carry a rank band, so none is shown.</p>
         <p class="muted small" style="margin-bottom:10px">Contested: <b>${esc(contestedBand(c))}</b>${hasRealStats(c) ? " (from pick rate " + esc(String(c.pickRate)) + "%)" : ""} · Difficulty: <b>${esc(c.difficulty || "Not stated")}</b></p>
         ${patchChangeChipsHtml(c) ? `<h2>Patch changes</h2><p style="margin-bottom:10px">${patchChangeChipsHtml(c)}</p>` : ""}
-        <p class="comp-actions"><button class="btn ${favd ? "gold" : "ghost"}" data-fav="comps:${esc(c.id)}">${favd ? "★ Saved" : "☆ Save comp"}</button> <button class="btn ghost" data-comp-overlay="${esc(c.id)}">📌 Pin to Overlay</button></p>
+        <p class="comp-actions"><button class="btn ${favd ? "gold" : "ghost"}" data-fav="comps:${esc(c.id)}">${favd ? "★ Saved" : "☆ Save comp"}</button> <button class="btn ghost" data-comp-overlay="${esc(c.id)}">📌 Pin to Overlay</button> <button class="btn ghost" data-compare="${esc(c.id)}">⚖️ ${compareIds.includes(c.id) ? "In compare" : "Compare"}</button> <button class="btn ghost" data-copylink="${esc(c.id)}">🔗 Copy link</button></p>
         <div class="card share-card">
           <h3 style="margin-bottom:6px">Share this comp</h3>
           <p class="meta" style="margin-bottom:10px">Copy the Team Planner code to paste in TFT, share the board as an image, or copy a ready-made Discord post with the code and link. Codes carry champions only — no items, stars or positions.</p>
@@ -2960,8 +3008,212 @@ function renderForge() {
       ${entry("#/player", "🪪", "My Riot ID", "Saved on this device only — lookups use the official Riot API")}
       ${entry("#/about", "ℹ", "About & Discord", "What this is, the principles and the legal notice")}
     </div>
+    <div class="rb-sec-head teal">COMPARE, REVIEW & DISPLAY</div>
+    <div class="rb-rows">
+      ${entry("#/compare", "⚖️", "Compare comps", compareIds.length ? compareIds.length + " comp" + (compareIds.length === 1 ? "" : "s") + " picked — open the side-by-side" : "Side-by-side lines, picked with the ⚖️ button on deck cards")}
+      ${entry("#/review", "📝", "Post-game review", "30-second manual checklist, scored against the plan")}
+      ${entry("#/wrapped", "🎁", "Your Forge Wrapped", "Your set so far, built from this device only")}
+      <button type="button" class="rb-row rb-link-row" id="bigTextToggle" aria-pressed="${bigText}"><span class="rb-row-main"><b>🔠&ensp;Large text</b><span class="rb-row-sub">${bigText ? "On — everything is scaled up. Tap to turn off." : "Off — tap to scale the whole app up. Same content, easier reading."}</span></span></button>
+    </div>
+  </section>`;
+  const bt = $("#bigTextToggle");
+  if (bt) bt.addEventListener("click", () => { setBigText(!bigText); renderForge(); });
+}
+/* ---------- Competitor-improvement pass (22 Dec 2026) ----------------
+   Compare (#8), post-game self-review (#11), Your Forge Wrapped (#20),
+   large-text toggle (#23) and comp copy-link (#16). All state is
+   device-local (localStorage), exactly like favourites — nothing is
+   uploaded, no accounts, no analytics. Every number shown is the comp
+   data's own, with its match-sample label. Nothing here reads the game
+   screen or the player's live game (Riot third-party policy: overlays
+   and tools may only use static data available before the game, and
+   must offer choices rather than dictate decisions). */
+
+/* ----- Compare up to 3 comps side by side (#8) ----- */
+let compareIds = [];
+try { const v = JSON.parse(localStorage.getItem("tfh-compare-v1") || "[]"); if (Array.isArray(v)) compareIds = v.filter(x => typeof x === "string").slice(0, 3); } catch (e) {}
+function compareSave() { try { localStorage.setItem("tfh-compare-v1", JSON.stringify(compareIds)); } catch (e) {} }
+function toggleCompare(id) {
+  if (compareIds.includes(id)) compareIds = compareIds.filter(x => x !== id);
+  else {
+    if (compareIds.length >= 3) { toast("Compare holds 3 comps — take one out first."); return; }
+    compareIds.push(id);
+  }
+  compareSave();
+}
+function compareBarHtml() {
+  if (!compareIds.length) return "";
+  const names = compareIds.map(id => (compById(id) || {}).title || id);
+  return `<div class="notice compare-bar">⚖️ Comparing: <b>${esc(names.join(" · "))}</b> — <a href="#/compare">open the comparison</a> · <button type="button" class="linklike" data-compareclear>clear</button></div>`;
+}
+document.addEventListener("click", e => {
+  if (!e.target || !e.target.closest) return;
+  const t = e.target.closest("[data-compare]");
+  if (t) {
+    e.preventDefault();
+    toggleCompare(t.dataset.compare);
+    const slot = document.querySelector("#compareBarSlot");
+    if (slot) slot.innerHTML = compareBarHtml();
+    if (document.querySelector("#compList")) renderCompList();
+    else if ((location.hash || "").startsWith("#/comp/")) route();
+    return;
+  }
+  if (e.target.closest("[data-compareclear]")) { compareIds = []; compareSave(); route(); return; }
+  const cl = e.target.closest("[data-copylink]");
+  if (cl) copyTextWithToast("https://js-tft.co.uk/#/comp/" + encodeURIComponent(cl.dataset.copylink), "Link copied — it opens this comp in any browser, no install, no account.");
+});
+function renderCompare() {
+  const comps = compareIds.map(id => compById(id)).filter(Boolean);
+  const view = $("#view");
+  if (comps.length < 2) {
+    view.innerHTML = `<section>
+    <p><a href="#/comps">← Comps</a></p>
+    <h1>Compare comps</h1>
+    <p class="sub">Pick 2 or 3 comps from the deck (the ⚖️ button on a card) and they are laid side by side — board, carry and tank lines, stats with their samples, unlocks. A pre-game decision surface: several lines, your call.</p>
+    ${comps.length ? `<p class="meta">So far: <b>${esc(comps[0].title)}</b> — add ${2 - comps.length} more from <a href="#/comps">the deck</a>.</p>` : `<p class="meta">Nothing picked yet — open <a href="#/comps">the deck</a> and tap ⚖️ on two or three comps.</p>`}
+  </section>`;
+    return;
+  }
+  const row = (label, fn) => `<div class="compare-row"><div class="compare-label">${esc(label)}</div>${comps.map(c => `<div class="compare-cell">${fn(c)}</div>`).join("")}</div>`;
+  view.innerHTML = `<section>
+    <p><a href="#/comps">← Comps</a></p>
+    <h1>Compare — ${comps.map(c => esc(c.title)).join(" vs ")}</h1>
+    <p class="sub">Side by side from the same data as the deck. Stats keep their match-sample labels — a bigger sample beats a prettier number.</p>
+    <div class="compare-wrap">
+      ${row("Comp", c => `<b><a href="#/comp/${encodeURIComponent(c.id)}">${esc(c.title)}</a></b> ${tierPill(c.tier)}<br><span class="muted small">${esc(compPatchLabel(c))} · ${esc(c.playstyle || "")}</span>`)}
+      ${row("Numbers", c => hasRealStats(c) ? `avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}% · win ${esc(String(c.winRate))}% · pick ${esc(String(c.pickRate))}%<br><span class="muted small">${esc(fmtNum(c.games))} games (${esc(sampleBand(c))}) · trend ${esc(trendText(c))}</span>` : "stats forming — no games behind this guide yet")}
+      ${row("Carry", c => { const r = itemRolesFor(c).carry[0]; return r ? `${esc(r.unit)} — ${esc((r.items || []).join(" / "))}` : "no item holder listed"; })}
+      ${row("Tank", c => { const r = itemRolesFor(c).tank[0]; return r ? `${esc(r.unit)} — ${esc((r.items || []).join(" / "))}` : "no tank holder listed"; })}
+      ${row("Traits", c => (c.traits || []).map(t => esc(t)).join(" · "))}
+      ${row("Board", c => compRosterHtml(c))}
+      ${row("Unlocks", c => { const names = [...new Set([...(c.hex || []).map(h => h.unit), ...(c.coreUnits || [])])]; const locked = names.map(n => unlockFor(n)).filter(Boolean); return locked.length ? locked.map(u => "🔓 " + esc(u.name)).join(" · ") : "none — every unit buys from the shop"; })}
+      ${row("First step", c => { const lg = levelGuideFor(c) || []; const first = lg[0]; return first ? `<b>${esc(first.label)}</b> — ${esc((first.tip || "").slice(0, 160))}…` : "no level guide in the data"; })}
+      ${row("Actions", c => `<a class="btn teal-o" href="#/comp/${encodeURIComponent(c.id)}">Open comp</a> ${copyCodeBtnHtml(c, "")}`)}
+    </div>
+    <p style="margin-top:12px"><button type="button" class="btn ghost" data-compareclear>Clear comparison</button></p>
   </section>`;
 }
+
+/* ----- Post-game self-review checklist (#11) -----
+   The manual version of a coach report: match data would need the Riot
+   key, so the player scores the game they just played against the plan.
+   Saved on this device only. */
+const REVIEW_KEY = "tfh-review-v1";
+const REVIEW_ITEMS = [
+  ["econ", "Economy: I stayed above 50 gold except when stabilising on purpose"],
+  ["levels", "Levels: my level-ups matched the comp's level-guide timings"],
+  ["carry", "Carry items: I finished the carry's items before spreading items around"],
+  ["tank", "Tank items: slammed on the frontline holder, never left on the bench"],
+  ["scout", "Awareness: I checked who else was on my line before committing"],
+  ["position", "Positioning: my carry was placed away from the biggest threat"]
+];
+function reviewLoad() { try { const v = JSON.parse(localStorage.getItem(REVIEW_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } }
+function renderReview() {
+  const history = (reviewLoad().history || []);
+  const comps = compsForEnv();
+  $("#view").innerHTML = `<section>
+    <p><a href="#/forge">← My Forge</a></p>
+    <h1>Post-game review — 30 seconds, honestly</h1>
+    <p class="sub">The manual coach. Match data would need the Riot API key, so nothing is read from your games — you score the game you just played against the plan, on this device only. The pattern across games is the coaching.</p>
+    <div class="card">
+      <label>Comp you played (optional)
+        <select class="sel" id="reviewComp"><option value="">— no specific comp —</option>${comps.map(c => `<option value="${esc(c.id)}">${esc(c.title)} (${esc(tierText(c.tier))})</option>`).join("")}</select>
+      </label>
+      <div id="reviewPlan" class="meta" style="margin:8px 0"></div>
+      ${REVIEW_ITEMS.map(([id, label]) => `<label class="review-item"><input type="checkbox" data-review="${id}"> <span>${esc(label)}</span></label>`).join("")}
+      <button type="button" class="btn gold block" id="reviewSave" style="margin-top:12px">Save this review</button>
+      <div id="reviewResult" style="margin-top:10px"></div>
+    </div>
+    ${history.length ? `<h2 class="teal">Your last reviews</h2><div class="rb-rows">${history.slice(0, 8).map(h => `<div class="rb-row"><span class="rb-row-main"><b>${esc(h.date)} — ${esc(h.comp || "no comp picked")}</b><span class="rb-row-sub">${h.score} of ${h.total} · missed: ${esc((h.missed || []).join("; ") || "nothing — clean game")}</span></span></div>`).join("")}</div>` : `<p class="muted small">No reviews saved yet — they stack up here, on this device only.</p>`}
+  </section>`;
+  const sel = $("#reviewComp");
+  const plan = $("#reviewPlan");
+  const paintPlan = () => {
+    const c = sel.value ? compById(sel.value) : null;
+    if (!c) { plan.innerHTML = ""; return; }
+    const lg = levelGuideFor(c) || [];
+    const last = lg[lg.length - 1];
+    plan.innerHTML = `The plan for <b>${esc(c.title)}</b>: ${last ? esc(last.label) + " — " + esc((last.tip || "").slice(0, 200)) : "open the comp for its level guide."} <a href="#/comp/${encodeURIComponent(c.id)}">Open comp</a>`;
+  };
+  sel.addEventListener("change", paintPlan);
+  $("#reviewSave").addEventListener("click", () => {
+    const boxes = $$("[data-review]");
+    const missed = boxes.filter(b => !b.checked).map(b => (REVIEW_ITEMS.find(([id]) => id === b.dataset.review) || [])[1] || b.dataset.review);
+    const score = boxes.filter(b => b.checked).length;
+    const c = sel.value ? compById(sel.value) : null;
+    const st = reviewLoad();
+    st.history = [{ date: new Date().toLocaleDateString("en-GB"), comp: c ? c.title : "", score, total: boxes.length, missed }, ...(st.history || [])].slice(0, 20);
+    try { localStorage.setItem(REVIEW_KEY, JSON.stringify(st)); } catch (e) {}
+    $("#reviewResult").innerHTML = `<div class="notice">${score} of ${boxes.length}.${missed.length ? " First thing to work on: " + esc(missed[0]) : " Clean game — every box ticked."} Saved on this device — see it in the list next visit.</div>`;
+  });
+}
+
+/* ----- Your Forge Wrapped (#20) -----
+   A per-set summary built only from what is already saved on this
+   device (favourites, builder teams, daily-game state). Nothing is
+   tracked or uploaded to build it. */
+function renderWrapped() {
+  const compFavs = (favs.comps || []).map(id => compById(id)).filter(Boolean);
+  const tierCount = {};
+  compFavs.forEach(c => { tierCount[c.tier] = (tierCount[c.tier] || 0) + 1; });
+  const traitCount = {};
+  compFavs.forEach(c => (c.traits || []).forEach(t => { const n = t.replace(/^\d+\s+/, ""); traitCount[n] = (traitCount[n] || 0) + 1; }));
+  const topTraits = Object.entries(traitCount).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const teams = builderSavedTeams();
+  const dailyBits = [];
+  try {
+    const ds = JSON.parse(localStorage.getItem(DAILY_KEY) || "{}");
+    Object.entries(ds || {}).forEach(([mode, v]) => { if (v && typeof v === "object" && v.streak) dailyBits.push(mode + " streak " + v.streak); });
+  } catch (e) {}
+  const unlockN = ((GUIDES && GUIDES.unlocks) || []).length;
+  const tierSummary = ["S", "A", "B", "C", "X"].filter(t => tierCount[t]).map(t => tierCount[t] + " " + (t === "X" ? "unrated" : t + "-tier")).join(" · ");
+  const shareText = `My Tactician's Forge Wrapped — Set ${LIVE_SET_NUM} so far: ${compFavs.length} saved comps${tierSummary ? " (" + tierSummary + ")" : ""}${topTraits.length ? ", top traits " + topTraits.map(([n]) => n).join(", ") : ""}, ${teams.length} saved builder teams${dailyBits.length ? ", daily game " + dailyBits.join(", ") : ""}. Built from my device only — no account. https://js-tft.co.uk/#/wrapped`;
+  $("#view").innerHTML = `<section>
+    <p><a href="#/forge">← My Forge</a></p>
+    <h1>Your Forge Wrapped — Set ${LIVE_SET_NUM} so far</h1>
+    <p class="sub">Built only from what is saved on this device — favourites, builder teams and the daily game. Nothing is uploaded to make this; clear your saved data and it starts again.</p>
+    ${statStrip([["SAVED COMPS", String(compFavs.length), ""], ["SAVED TEAMS", String(teams.length), ""], ["FAV CHAMPIONS", String((favs.champs || []).length), ""], ["UNLOCK QUESTS TRACKED", String(unlockN), ""]])}
+    ${compFavs.length ? `<div class="card"><h3>Your saved deck</h3>
+      ${tierSummary ? `<p class="kv">Tiers: ${esc(tierSummary)}</p>` : ""}
+      ${topTraits.length ? `<p class="kv">Traits you lean on: ${topTraits.map(([n, k]) => esc(n) + " (" + k + " comp" + (k === 1 ? "" : "s") + ")").join(" · ")}</p>` : ""}
+      <div class="rb-rows">${compFavs.slice(0, 10).map(c => `<a class="rb-row rb-link-row" href="#/comp/${encodeURIComponent(c.id)}"><span class="rb-row-main"><b>${esc(c.title)}</b><span class="rb-row-sub">${esc(tierText(c.tier))} · ${esc(c.playstyle || "")}${hasRealStats(c) ? " · avg " + esc(String(c.avgPlacement)) + " · " + esc(fmtNum(c.games)) + " games (" + esc(sampleBand(c)) + ")" : " · stats forming"}</span></span></a>`).join("")}</div>
+    </div>` : `<div class="empty">No saved comps yet — star a comp and your Wrapped starts filling in.</div>`}
+    ${dailyBits.length ? `<p class="meta">Daily game: ${esc(dailyBits.join(" · "))}</p>` : ""}
+    <p><button type="button" class="btn gold" id="wrappedCopy">⧉ Copy my Wrapped</button></p>
+    <p class="muted small">Share it anywhere — it is a summary of your saves, not a ranking and not a stat about your games (match data would need the Riot key).</p>
+  </section>`;
+  const btn = $("#wrappedCopy");
+  if (btn) btn.addEventListener("click", () => copyTextWithToast(shareText, "Wrapped copied — paste it anywhere."));
+}
+
+/* ----- Large text (#23) -----
+   The CSS is px-based, so the toggle scales the whole app via zoom on
+   the root element. Tier and trend meanings are never colour-only
+   anywhere in the app (tier letters, ▲/▼ + words, labelled chips) —
+   this toggle is the remaining piece: raw readability. */
+let bigText = false;
+try { bigText = localStorage.getItem("tfh-bigtext-v1") === "1"; } catch (e) {}
+function applyBigText() { document.documentElement.classList.toggle("bigtext", bigText); }
+function setBigText(on) { bigText = !!on; try { localStorage.setItem("tfh-bigtext-v1", bigText ? "1" : "0"); } catch (e) {} applyBigText(); }
+applyBigText();
+
+/* ----- Loaded Dice pool (#21) -----
+   Every champion sharing at least one trait with the target, from the
+   catalogue, grouped by cost with the shop pool size for that cost
+   (the same published pool figures the roll calculator uses). */
+function diceResultHtml(name) {
+  const target = champDetails19(name);
+  if (!target) return `<p class="muted small">Pick a champion above.</p>`;
+  const traits = target.traits || [];
+  const pool = d19Champs().filter(c => c.name !== target.name && (c.traits || []).some(t => traits.includes(t)));
+  if (!pool.length) return `<p class="muted small">No other champion in the catalogue shares a trait with ${esc(target.name)}.</p>`;
+  const byCost = [1, 2, 3, 4, 5].map(cost => ({ cost, units: pool.filter(c => c.cost === cost) })).filter(g => g.units.length);
+  const poolSizes = (GUIDES && GUIDES.shopOdds && GUIDES.shopOdds.poolSizes) || {};
+  return `<p class="kv"><b>${esc(target.name)}</b> — traits: ${traits.map(t => esc(traitDisplayName(t))).join(" · ")}. The dice can offer <b>${pool.length} different champions</b>:</p>
+  ${byCost.map(g => `<p class="kv"><span class="pill cost-${g.cost}">${g.cost} cost</span> pool of ${esc(String(poolSizes[String(g.cost)] || "?"))} copies each — ${g.units.map(u => esc(u.name)).join(", ")}</p>`).join("")}
+  <p class="muted small">Every unit listed shares at least one trait with ${esc(target.name)}. Pool sizes are the game's published per-cost champion pools (same figures as the roll calculator). Which units you are offered is chance — this table is the pool, not a prediction.</p>`;
+}
+
 /* ---------- FAVOURITES / ABOUT ---------- */
 function renderFavs() {
   /* Favourites are resolved against the CURRENT set only. Anything saved
@@ -3570,6 +3822,16 @@ function renderTools(root) {
       <div id="augOddsResult" style="margin-top:12px"></div>
       <p class="muted small" style="margin-top:8px">Assumptions, all adjustable above: each offer draws its slots without replacement from that tier's pool (hypergeometric), and each refresh is a fresh independent draw from the same pool — augments you have already seen can come back. If the game removes seen augments from your pool, add them to "already out of the pool" instead. Augments locked behind conditions are counted in the catalogue pool; reduce the targets or raise "already out" if some cannot be offered to you.</p>
     </div>
+    <div class="card">
+      <h3>🎲 Loaded Dice — what can it give you?</h3>
+      <p class="meta">A Loaded Dice is used on a champion and offers units that share a trait with it. This is the full pool it can draw from: every other champion sharing at least one trait with your target, grouped by cost, with that cost's shop pool size. Static catalogue data — known before the game starts, no game state read.</p>
+      <div class="tool-grid">
+        <label>Use the dice on
+          <select class="sel" id="diceChamp">${champs.map(c => `<option value="${esc(c.name)}">${esc(c.name)} (${c.cost}-cost)</option>`).join("")}</select>
+        </label>
+      </div>
+      <div id="diceResult" style="margin-top:12px"></div>
+    </div>
     <h2>Shop odds by level</h2>
     ${shopOddsTableHtml()}
   </section>`;
@@ -3669,6 +3931,12 @@ function renderTools(root) {
   haveCalc();
   calc();
   wireCalculators();
+  const diceSel = $("#diceChamp");
+  if (diceSel) {
+    const paintDice = () => { const el = $("#diceResult"); if (el) el.innerHTML = diceResultHtml(diceSel.value); };
+    diceSel.addEventListener("change", paintDice);
+    paintDice();
+  }
 }
 
 
@@ -4010,7 +4278,7 @@ function builderBoardHtml() {
     const d = champDetails19(u.name) || {};
     return `<button type="button" class="cell builder-cell filled${builderUI.sel === i ? " sel" : ""}" data-cell="${i}" title="${esc(u.name)} · ${d.cost || "?"} cost · ${u.stars}★" aria-label="${esc(u.name)}, ${u.stars} star, row ${row} column ${col}">${builderFaceHtml(u.name, u.items)}${u.stars > 1 ? `<span class="hex-stars">${"★".repeat(u.stars)}</span>` : ""}</button>`;
   }).join("")}</div>
-  <p class="muted small">Frontline top, backline bottom. Tap a unit to edit it; tap an empty hex to move the selected unit there.</p>`;
+  <p class="muted small">Frontline top, backline bottom. Tap a unit to edit it; tap an empty hex to move the selected unit there — or drag units onto hexes (drag onto an occupied hex to swap).</p>`;
 }
 function builderItemListHtml(u) {
   const d = champDetails19(u.name) || {};
@@ -4300,6 +4568,7 @@ document.addEventListener("click", e => {
   if (!e.target.closest) return;
   const pick = e.target.closest("[data-pick]");
   if (pick) {
+    if (Date.now() - __builderDragAt < 300) return;
     const name = pick.dataset.pick;
     const existing = builderUnits().find(u => u.name === name);
     if (existing) { builderUI.sel = existing.cell; builderPaint(); return; }
@@ -4312,6 +4581,7 @@ document.addEventListener("click", e => {
   }
   const cellBtn = e.target.closest("[data-cell]");
   if (cellBtn && cellBtn.closest(".builder-board")) {
+    if (Date.now() - __builderDragAt < 300) return;
     const cell = parseInt(cellBtn.dataset.cell, 10);
     if (builderBoard[cell]) { builderUI.sel = cell; builderPaint(); return; }
     if (builderUI.sel != null && builderBoard[builderUI.sel]) {
@@ -4380,6 +4650,73 @@ document.addEventListener("input", e => {
   }
 });
 
+/* Builder drag-place (competitor-improvement pass, 22 Dec 2026):
+   pointer drag mirrors the tap semantics exactly — drag a picker unit
+   onto an empty hex to place it there; drag a board unit onto an empty
+   hex to move it, onto an occupied hex to swap. A plain tap still does
+   what it always did: the drag only engages after a real move (>10px),
+   and the click that follows a drag is swallowed for the pick/cell
+   branches via __builderDragAt. */
+let __builderDragAt = 0;
+(function builderDragInit() {
+  let cand = null, ghost = null, dragging = false;
+  const cleanup = () => { if (ghost) ghost.remove(); ghost = null; cand = null; dragging = false; };
+  document.addEventListener("pointerdown", e => {
+    if (!e.target || !e.target.closest) return;
+    const pick = e.target.closest("[data-pick]");
+    const cellBtn = e.target.closest(".builder-board [data-cell]");
+    if (pick) cand = { kind: "pick", name: pick.dataset.pick, x: e.clientX, y: e.clientY };
+    else if (cellBtn && builderBoard[parseInt(cellBtn.dataset.cell, 10)]) cand = { kind: "cell", cell: parseInt(cellBtn.dataset.cell, 10), x: e.clientX, y: e.clientY };
+    else cand = null;
+  });
+  document.addEventListener("pointermove", e => {
+    if (!cand) return;
+    if (!dragging) {
+      if (Math.hypot(e.clientX - cand.x, e.clientY - cand.y) < 10) return;
+      dragging = true;
+      const name = cand.kind === "pick" ? cand.name : (builderBoard[cand.cell] || {}).name;
+      if (!name) { cleanup(); return; }
+      ghost = document.createElement("div");
+      ghost.className = "drag-ghost";
+      const url = safeUrl(champIcon19(name));
+      ghost.innerHTML = `${url ? `<img src="${esc(url)}" alt="" width="28" height="28">` : ""}<span>${esc(name)}</span>`;
+      document.body.appendChild(ghost);
+    }
+    ghost.style.left = e.clientX + "px";
+    ghost.style.top = e.clientY + "px";
+  });
+  document.addEventListener("pointerup", e => {
+    if (!cand) return;
+    const wasDragging = dragging, c = cand;
+    cleanup();
+    if (!wasDragging) return;
+    __builderDragAt = Date.now();
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const cellBtn = el && el.closest ? el.closest(".builder-board [data-cell]") : null;
+    if (!cellBtn) return;
+    const target = parseInt(cellBtn.dataset.cell, 10);
+    if (c.kind === "pick") {
+      const existing = builderUnits().find(u => u.name === c.name);
+      if (existing) {
+        if (existing.cell === target) { builderUI.sel = target; builderPaint(); return; }
+        const occ = builderBoard[target];
+        builderBoard[target] = builderBoard[existing.cell];
+        if (occ) builderBoard[existing.cell] = occ; else delete builderBoard[existing.cell];
+        builderUI.sel = target; builderPaint(); return;
+      }
+      if (builderBoard[target]) { toast("That hex is taken — drag onto an empty hex, or tap the picker to use the first free one."); return; }
+      builderBoard[target] = { name: c.name, stars: 1, items: [] };
+      builderUI.sel = target; builderPaint(); return;
+    }
+    if (target === c.cell) { builderUI.sel = target; builderPaint(); return; }
+    const occ = builderBoard[target];
+    builderBoard[target] = builderBoard[c.cell];
+    if (occ) builderBoard[c.cell] = occ; else delete builderBoard[c.cell];
+    builderUI.sel = target; builderPaint();
+  });
+  document.addEventListener("pointercancel", cleanup);
+})();
+
 /* ---------- CONDITIONAL LOGIC (B, 21 Dec 2026) ----------
    "I got X — what do I play?" Tap an emblem, artifact, opener unit,
    augment, or the comp that is contested in your lobby, and get the
@@ -4392,6 +4729,7 @@ document.addEventListener("input", e => {
 const COND_KINDS = [
   ["emblem", "🏅 Emblem", "Tap the emblem you got. Comps that already run it come first, then comps listing its trait, then boards with several units of that trait. An emblem holder counts towards the trait."],
   ["artifact", "🗡️ Artifact", "Tap the artifact you got. Artifacts are not listed on comp boards, so matches are calculated from the catalogue stat lines: comps whose carry (or tank) items share the artifact's stats. That is a fit signal, not a measured result."],
+  ["components", "🧩 Components", "Tap a component you are holding. Comps whose board or carousel items build from it come first, and each card names the finished item your component makes there. Holding several components? The full Solver below matches them together."],
   ["opener", "🌱 Opener", "Tap a unit your opener is built around. Comps listing it on their early board come first, then comps that only field it on the final board."],
   ["augment", "✨ Augment", "Tap an augment you were offered. Only comps that list that augment are shown — no augment win-rates are shown, because that data does not exist here."],
   ["contested", "⚠️ Contested", "Tap the comp someone else is forcing. You get pivot lines that share its carry or most of its board, so switching costs the fewest units — and a warning when a pivot is contested too."]
@@ -4420,6 +4758,10 @@ function condOptions(kind) {
     return Object.keys(counts).map(a => ({ value: a, label: a, sub: (augTier19(a) ? augTier19(a) + " · " : "") + "listed by " + counts[a] + " comp" + (counts[a] === 1 ? "" : "s"), aug: true, n: counts[a] }))
       .sort((a, b) => (b.n - a.n) || a.label.localeCompare(b.label));
   }
+  if (kind === "components") return components19().map(n => {
+    const it = (D19.items || []).find(i => i.name === n);
+    return { value: n, label: n, sub: "builds into " + ((it && it.into) || []).slice(0, 3).join(", "), icon: itemIcon19(n) };
+  }).sort((a, b) => a.label.localeCompare(b.label));
   return comps.slice()
     .sort((a, b) => ((b.pickRate ?? -1) - (a.pickRate ?? -1)) || a.title.localeCompare(b.title))
     .map(c => ({ value: c.id, label: c.title, sub: hasRealStats(c) ? "pick " + c.pickRate + "% · " + contestedBand(c) : "stats forming", icon: champIcon19(c.carryName || ((c.hex || [])[0] || {}).unit || "") }));
@@ -4492,6 +4834,12 @@ function condResults(kind, value) {
       if (strength) reasons.push(c.playstyle || "playstyle not stated");
     } else if (kind === "augment") {
       if ((c.augments || []).includes(value)) { strength = 1; reasons.push("lists " + value + " among its augments"); }
+    } else if (kind === "components") {
+      const buildable = [...new Set([...condBoardItems(c), ...(c.carousel || [])].filter(n => {
+        const it = (D19.items || []).find(i => i.name === n);
+        return it && (it.combine || []).includes(value);
+      }))];
+      if (buildable.length) { strength = buildable.length; reasons.push("your " + value + " builds " + buildable.join(", ") + " here"); }
     }
     if (strength > 0) out.push({ c, strength, reasons });
   });
@@ -4502,7 +4850,7 @@ function condCardHtml({ c, reasons }) {
   const pivots = (band === "Very contested" || band === "Contested") ? pivotCompList(c) : [];
   return `<div class="comp-card cond-card">
     <div class="comp-top"><b><a href="#/comp/${encodeURIComponent(c.id)}" style="color:var(--text)">${esc(c.title)}</a></b>${tierPill(c.tier)}</div>
-    <div class="comp-meta">${esc(c.playstyle || "")} · ${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) + " · top 4 " + esc(String(c.top4Rate)) + "% · pick " + esc(String(c.pickRate)) + "% · " + esc(fmtNum(c.games)) + " games" : "stats forming"}</div>
+    <div class="comp-meta">${esc(c.playstyle || "")} · ${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) + " · top 4 " + esc(String(c.top4Rate)) + "% · pick " + esc(String(c.pickRate)) + "% · " + esc(fmtNum(c.games)) + " games (" + esc(sampleBand(c)) + ") · " + esc(compPatchLabel(c)) : "stats forming"}</div>
     <div class="comp-meta"><b>Why:</b> ${esc(reasons.join(" · "))} <span class="pill">Calculated</span></div>
     ${band === "Very contested" || band === "Contested"
       ? `<div class="comp-meta cond-warn">⚠️ ${esc(band)} (from pick rate)${pivots.length ? " — avoid forcing it; pivot: " + esc(pivots.map(x => x.o.title).join(" · ")) : " — no close pivot listed; play for top four rather than rolling to zero"}</div>`
@@ -4521,6 +4869,12 @@ function condResultsHtml() {
   if (kind === "contested") {
     const t = compById(value);
     head = `<div class="notice cond-avoid">⚠️ Avoid forcing <b>${esc(label)}</b>${t && hasRealStats(t) ? " — " + esc(contestedBand(t).toLowerCase()) + " at " + esc(String(t.pickRate)) + "% pick rate" : ""}. Pivot to a line below instead; they share its carry or most of its board.</div>`;
+  }
+  if (kind === "opener") {
+    head += `<div class="notice">Framed for your opener: these lines field <b>${esc(label)}</b> early. The stats on each card are the comp's overall ranked numbers for the patch shown — the data does not split stats by game phase, so no opener-only figures are invented.</div>`;
+  }
+  if (kind === "components") {
+    head += `<div class="notice">Framed for your bench: each card names the finished item your <b>${esc(label)}</b> builds on that board. Ordered by how many of the comp's items it makes, then real average placement.</div>`;
   }
   if (!results.length) {
     return head + `<div class="empty">No ${env === "pbe" ? "PBE" : "LIVE"} comp in the data fits ${esc(label)} yet${kind === "augment" && env === "pbe" ? " — PBE comps carry no augment lists, so augment matches cannot show here" : ""}. Nothing is invented to fill the gap — try another tab, or tick everything you have below.</div>`;

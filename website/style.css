@@ -1447,3 +1447,22 @@ nav.bottomnav a.dest.solver .orb{width:52px; height:52px; border-radius:50%; bac
 @media (min-width:1100px){
   header.topbar:has(.mobile-back:not(.show)), header.topbar:has(.mobile-back.show){display:none}
 }
+
+/* ---------- Competitor-improvement pass (22 Dec 2026) ----------
+   Compare grid (#8), builder drag ghost (#14), large-text zoom (#23),
+   post-game review items (#11), deck tag/core-flex lines (#3). */
+.compare-wrap{display:flex; flex-direction:column; gap:10px}
+.compare-row{display:grid; grid-template-columns:86px repeat(auto-fit,minmax(0,1fr)); gap:10px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px}
+.compare-label{font-weight:800; color:var(--gold); font-size:12px; text-transform:uppercase; letter-spacing:.04em; padding-top:2px}
+.compare-cell{min-width:0; overflow-wrap:anywhere}
+.compare-bar{margin:0 0 10px}
+.tag-line .tagpill{background:var(--card2); border:1px solid var(--line)}
+.coreflex b{color:var(--text)}
+.review-item{display:flex; gap:10px; align-items:flex-start; padding:9px 0; border-bottom:1px solid var(--line); cursor:pointer}
+.review-item input{width:20px; height:20px; margin-top:1px; accent-color:var(--gold)}
+.drag-ghost{position:fixed; z-index:300; pointer-events:none; display:flex; gap:8px; align-items:center; background:var(--card); border:1px solid var(--gold); border-radius:10px; padding:6px 10px; font-weight:700; transform:translate(-50%,-130%); box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.drag-ghost img{border-radius:6px}
+html.bigtext body{zoom:1.18}
+.movers-card{margin-top:14px}
+/* Builder board stays visible while scrolling the picker, so tap-place
+   feedback and drag-place (picker -> board) both work on a phone. */

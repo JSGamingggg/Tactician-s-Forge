@@ -127,9 +127,11 @@ if [ "$COMPS_CHANGED" -eq 1 ] && [ "$CATALOG_CHANGED" -eq 0 ] && [ "$NOTES_CHANG
      && cp "$COMPS_FILE" /root/tft/data/set19_comps.json \
      && cp "$SRC_DIR/data/catalog_version.json" /root/tft/data/catalog_version.json \
      && cp "$SRC_DIR/data/teamplanner_codes.json" /root/tft/data/teamplanner_codes.json 2>/dev/null \
+     && cp "$SRC_DIR/data/set19_trend_history.json" /root/tft/data/set19_trend_history.json 2>/dev/null \
      && docker cp /root/tft/data/set19_comps.json caddy:/srv/tft/data/set19_comps.json >>"$LOG" 2>&1 \
      && docker cp /root/tft/data/teamplanner_codes.json caddy:/srv/tft/data/teamplanner_codes.json >>"$LOG" 2>&1 \
-     && docker cp /root/tft/data/catalog_version.json caddy:/srv/tft/data/catalog_version.json >>"$LOG" 2>&1; then
+     && docker cp /root/tft/data/catalog_version.json caddy:/srv/tft/data/catalog_version.json >>"$LOG" 2>&1 \
+     && docker cp /root/tft/data/set19_trend_history.json caddy:/srv/tft/data/set19_trend_history.json >>"$LOG" 2>&1; then
     log "comps fast-published (LIVE+PBE) without rebuild"
     exit 0
   fi

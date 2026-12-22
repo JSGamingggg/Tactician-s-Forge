@@ -125,6 +125,18 @@ else
   fail "no teamplanner_codes.json (builder code import/export needs it)"
 fi
 
+# --- trend history (22 Dec 2026): per-env trend snapshots written by
+#     the refresh pipeline next to the comps. Optional — the Tonight
+#     movers strip reads trend fields inside the comps file itself;
+#     this file serves future trend surfaces, so a missing copy must
+#     never fail the build. ---
+if [ -s "$SRC_DIR/data/set19_trend_history.json" ]; then
+  cp "$SRC_DIR/data/set19_trend_history.json" "$STAGE/data/"
+  log "trend history staged"
+else
+  log "no set19_trend_history.json — trend history surfaces stay empty"
+fi
+
 # --- catalog version (see publish_catalog_ping.py). Hash the served
 #     data files; if anything changed, bump the version in
 #     data/catalog_version.json BEFORE staging, so the staged copy is

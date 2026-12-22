@@ -30,19 +30,12 @@ import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -1901,6 +1894,10 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         val bubble = bubbleView
         if (currentPinnedPeekComp() == null) {
             if (ghostModeState.value) ghostModeState.value = false
+            // Clear the quest popover with the pin: a previous comp's
+            // quest must never bleed into the next pin (ghost fix,
+            // Jordon 22 Dec 2026 20:35).
+            peekQuestUnitState.value = null
             if (displayState.value == OverlayDisplayState.EXPANDED) {
                 transitionDisplayState(OverlayDisplayState.BUBBLE)
             }
@@ -2554,9 +2551,13 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         }
         bubbleComposeContentView = null
         bubbleView?.let { view ->
-            if (view.isAttachedToWindow) {
-                runCatching { windowManager.removeView(view) }
-            }
+            // Always attempt the removal (runCatching swallows the
+            // not-added case), exactly like the drawer and close
+            // target below: gating on isAttachedToWindow can skip a
+            // removal during detach races and leave the window on
+            // screen after the service is gone (ghost fix, Jordon
+            // 22 Dec 2026 20:35).
+            runCatching { windowManager.removeView(view) }
         }
         bubbleView = null
         closeTargetView?.let { view ->
@@ -2791,30 +2792,20 @@ private fun OverlayFloatingBauble(
                             .background(peekTierColor)
                     )
                     Spacer(Modifier.width(6.dp))
-                    // Title crossfades on a comp change (the body
-                    // slides — see below); a plain Text here would
-                    // hard-swap and read as a jump cut.
-                    AnimatedContent(
-                        targetState = peek.title,
-                        transitionSpec = {
-                            fadeIn(
-                                tween(durationMillis = 220, easing = FastOutSlowInEasing)
-                            ) togetherWith fadeOut(
-                                tween(durationMillis = 150, easing = FastOutSlowInEasing)
-                            )
-                        },
-                        label = "overlayPeekTitle",
+                    // Plain title text. It used to crossfade via
+                    // AnimatedContent, like the body below — same
+                    // frozen-transition ghost risk (GHOST FIX, Jordon
+                    // 22 Dec 2026 20:35), so a pin change hard-swaps
+                    // the title too. Exactly one layer, always.
+                    Text(
+                        text = "📌 " + peek.title,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = BrightGold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
-                    ) { animatedTitle ->
-                        Text(
-                            text = "📌 " + animatedTitle,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = BrightGold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    )
                     Spacer(Modifier.width(6.dp))
                     // Minimise control (Jordon 22 Dec 2026). Physical
                     // taps never reach children — the root gesture
@@ -2910,64 +2901,30 @@ private fun OverlayFloatingBauble(
                 // miniaturised): NOW stage line first, then the mini
                 // board with padlocks, carry/tank one-liners and the
                 // lock-aware coach line. (The locked-unit rows below
-                // stay outside the animation — they report tap
-                // bounds, and bounds reporters never move mid-
-                // transition, so the 264 tap routing stays exact.)
+                // stay outside this block — they report tap bounds,
+                // and bounds reporters never move, so the 264 tap
+                // routing stays exact.)
                 //
-                // Dynamic peek transition: the body slides + fades
-                // between comps (direction-aware, eased) instead of
-                // jump-cutting, whether the change came from the
-                // auto-cycle or a stepper tap.
-                AnimatedContent(
-                    targetState = peekComp,
-                    transitionSpec = {
-                        val dir = if (peekTransitionDirection >= 0) 1 else -1
-                        (slideInHorizontally(
-                            animationSpec = tween(
-                                durationMillis = 280,
-                                easing = FastOutSlowInEasing
-                            )
-                        ) { width -> dir * width / 3 } + fadeIn(
-                            animationSpec = tween(
-                                durationMillis = 280,
-                                easing = FastOutSlowInEasing
-                            )
-                        )) togetherWith (slideOutHorizontally(
-                            animationSpec = tween(
-                                durationMillis = 200,
-                                easing = FastOutSlowInEasing
-                            )
-                        ) { width -> -dir * width / 3 } + fadeOut(
-                            animationSpec = tween(
-                                durationMillis = 200,
-                                easing = FastOutSlowInEasing
-                            )
-                        ))
-                    },
-                    label = "overlayPeekBody"
-                ) { animatedComp ->
-                    val animatedContent = remember(animatedComp) {
-                        animatedComp?.let { overlayPeekContent(it) }
-                    }
-                    val animatedLockedInfos = remember(animatedComp, catalog) {
-                        val comp = animatedComp
-                        if (comp == null || catalog == null) {
-                            emptyList()
-                        } else {
-                            val names = (comp.hexPlacements.map { it.unitName } + comp.coreUnits).distinct()
-                            names.mapNotNull { catalog.unlockFor(it) }
-                        }
-                    }
-                    val animatedLockedNames = remember(animatedLockedInfos) {
-                        animatedLockedInfos.map { it.name }.toSet()
-                    }
-                    val animatedLockLine = if (animatedComp != null) {
-                        overlayPeekLockLine(animatedComp, animatedLockedInfos)
-                    } else {
-                        null
-                    }
+                // GHOST FIX (Jordon 22 Dec 2026 20:35): this body used
+                // to be an AnimatedContent slide/fade between comps.
+                // AnimatedContent composes BOTH the outgoing and the
+                // incoming body for the whole transition, offset by
+                // the slide — and on the v1.0.267 phone test a pin
+                // change racing the pin gate's GONE -> VISIBLE window
+                // toggle left that transition frozen mid-flight, so
+                // the card rendered DOUBLED (every body line and the
+                // avatar row printed twice with an offset) and the
+                // frozen pair stayed on screen after the bauble was
+                // closed. The body now renders the pinned comp
+                // directly: exactly one layer can ever exist, a pin
+                // change hard-swaps, and there is no transition state
+                // left to freeze or bleed through.
+                val bodyComp = peekComp
+                if (bodyComp != null) {
+                    val bodyLockedNames = lockedInfos.map { it.name }.toSet()
+                    val bodyLockLine = overlayPeekLockLine(bodyComp, lockedInfos)
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        animatedContent?.stageLine?.let { line ->
+                        peek.stageLine?.let { line ->
                             Text(
                                 text = line,
                                 fontSize = 11.sp,
@@ -2977,7 +2934,7 @@ private fun OverlayFloatingBauble(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        animatedContent?.levelNowLine?.let { line ->
+                        peek.levelNowLine?.let { line ->
                             Text(
                                 text = line,
                                 fontSize = 11.sp,
@@ -2987,12 +2944,12 @@ private fun OverlayFloatingBauble(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        if (animatedComp != null && animatedComp.hexPlacements.isNotEmpty()) {
+                        if (bodyComp.hexPlacements.isNotEmpty()) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 modifier = Modifier.padding(vertical = 2.dp)
                             ) {
-                                animatedComp.hexPlacements
+                                bodyComp.hexPlacements
                                     .sortedWith(compareBy({ it.row }, { it.col }))
                                     .take(10)
                                     .forEach { placement ->
@@ -3000,17 +2957,17 @@ private fun OverlayFloatingBauble(
                                             name = placement.unitName,
                                             cost = placement.cost,
                                             isCarry = placement.isCarry ||
-                                                placement.unitName.equals(animatedComp.carryName, ignoreCase = true),
+                                                placement.unitName.equals(bodyComp.carryName, ignoreCase = true),
                                             size = 30.dp,
-                                            environment = animatedComp.environment,
-                                            locked = placement.unitName in animatedLockedNames
+                                            environment = bodyComp.environment,
+                                            locked = placement.unitName in bodyLockedNames
                                         )
                                     }
                             }
-                        } else if (animatedContent != null) {
+                        } else {
                             Text(
-                                text = animatedContent.boardUnits.joinToString(" · ") { name ->
-                                    if (name in animatedLockedNames) "$name 🔒" else name
+                                text = peek.boardUnits.joinToString(" · ") { name ->
+                                    if (name in bodyLockedNames) "$name 🔒" else name
                                 },
                                 fontSize = 11.sp,
                                 color = MistText,
@@ -3018,7 +2975,7 @@ private fun OverlayFloatingBauble(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        animatedContent?.carryLine?.let { line ->
+                        peek.carryLine?.let { line ->
                             Text(
                                 text = line,
                                 fontSize = 11.sp,
@@ -3027,7 +2984,7 @@ private fun OverlayFloatingBauble(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        animatedContent?.tankLine?.let { line ->
+                        peek.tankLine?.let { line ->
                             Text(
                                 text = line,
                                 fontSize = 11.sp,
@@ -3036,7 +2993,7 @@ private fun OverlayFloatingBauble(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        animatedLockLine?.let { line ->
+                        bodyLockLine?.let { line ->
                             Text(
                                 text = line,
                                 fontSize = 11.sp,

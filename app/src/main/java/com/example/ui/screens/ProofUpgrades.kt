@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,7 +22,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.MetaComp
@@ -120,14 +124,34 @@ internal fun PatchChipsRow(patchKey: String, chips: List<Pair<String, Boolean>>)
     }
 }
 
+/** Website source tag (.pill next to a section intro): "Calculated",
+ *  "Curated", "Riot fact" as a small dark pill — never bracketed text.
+ *  Parity pass 2 (22 Dec 2026): the website renders these as pills in
+ *  the board / why-here / items / stage intros and the unlock rows. */
+@Composable
+internal fun SrcTag(label: String) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(WebBg2)
+            .border(1.dp, WebLine, RoundedCornerShape(999.dp))
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = label, color = WebMuted, fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold, maxLines = 1
+        )
+    }
+}
+
 @Composable
 internal fun ProofCard(title: String, content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(WebCard)
-            .border(1.dp, WebLine, RoundedCornerShape(16.dp))
+            .border(1.dp, WebLine, RoundedCornerShape(14.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -136,6 +160,7 @@ internal fun ProofCard(title: String, content: @Composable () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun UnlockPathSection(comp: MetaComp, data: NativeCatalog?) {
     val names = (comp.hexPlacements.map { it.unitName } + comp.coreUnits).distinct()
@@ -143,28 +168,49 @@ internal fun UnlockPathSection(comp: MetaComp, data: NativeCatalog?) {
     ProofCard("🔓 Unlock path" + if (locked.isNotEmpty()) " — ${locked.size} locked unit${if (locked.size == 1) "" else "s"}" else "") {
         when {
             data == null -> WebMutedText("Unlock data is still loading.")
-            locked.isEmpty() -> WebMutedText(
-                "No unlockable units in this comp — every unit can be bought from the shop as normal. [Riot fact]"
-            )
+            locked.isEmpty() -> FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "No unlockable units in this comp — every unit can be bought from the shop as normal.",
+                    color = WebMuted, fontSize = 12.5.sp, lineHeight = 18.sp,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                SrcTag("Riot fact")
+            }
             else -> {
                 WebMutedText("Exact quest for each locked unit in this board. Plan the quest before you need the unit.")
                 locked.forEach { u ->
-                    Text(
-                        text = "🔓 ${u.name}: ${u.condition} " +
-                            (u.level?.let { "Level $it required." } ?: "No level gate.") +
-                            " [Riot fact]",
-                        color = WebText, fontSize = 14.sp, lineHeight = 20.sp
-                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "🔓 ${u.name}: ${u.condition} " +
+                                (u.level?.let { "Level $it required." } ?: "No level gate."),
+                            color = WebText, fontSize = 14.sp, lineHeight = 20.sp,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        SrcTag("Riot fact")
+                    }
                 }
                 val subs = comp.earlyUnits.filter { data.unlockFor(it) == null }.distinct()
-                Text(
-                    text = "Until they unlock: " + if (subs.isNotEmpty()) {
-                        "field the opener — ${subs.joinToString(", ")} — and hold items on the opener holder, then swap across. [Curated]"
-                    } else {
-                        "field your strongest shop units and hold items on a temporary holder, then swap across. [Curated]"
-                    },
-                    color = WebText, fontSize = 14.sp, lineHeight = 20.sp
-                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Until they unlock: " + if (subs.isNotEmpty()) {
+                            "field the opener — ${subs.joinToString(", ")} — and hold items on the opener holder, then swap across."
+                        } else {
+                            "field your strongest shop units and hold items on a temporary holder, then swap across."
+                        },
+                        color = WebText, fontSize = 14.sp, lineHeight = 20.sp,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    SrcTag("Curated")
+                }
             }
         }
     }
@@ -187,19 +233,31 @@ internal fun HonestNumbersSection(comp: MetaComp) {
 }
 
 /** Plain-English hex reasons from the board itself. Deterministic. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HexWhySection(comp: MetaComp, mirrored: Boolean) {
     val hex = comp.hexPlacements
     if (hex.isEmpty()) return
     fun colOf(c: Int) = if (mirrored) 6 - c else c
     ProofCard("Why here? — plain-English positioning") {
-        WebMutedText(
-            (if (mirrored) {
-                "Mirrored board: left and right are swapped — use this side when the enemy carry sits opposite your carry, so yours is not focused first."
-            } else {
-                "Frontline top, backline bottom. Mirror the board when the enemy carry is on the same side as yours."
-            }) + " [Calculated]"
-        )
+        // Website: intro line ends with a "Calculated" pill, and each
+        // unit's name leads its line in gold bold (parity pass 2).
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(bottom = 10.dp)
+        ) {
+            Text(
+                text = if (mirrored) {
+                    "Mirrored board: left and right are swapped — use this side when the enemy carry sits opposite your carry, so yours is not focused first."
+                } else {
+                    "Frontline top, backline bottom. Mirror the board when the enemy carry is on the same side as yours."
+                },
+                color = WebMuted, fontSize = 12.5.sp, lineHeight = 18.sp,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            SrcTag("Calculated")
+        }
         hex.forEach { h ->
             val band = when (h.row) {
                 0 -> "front line — soaks damage first"
@@ -229,24 +287,33 @@ internal fun HexWhySection(comp: MetaComp, mirrored: Boolean) {
                 }
             ).joinToString(" · ")
             Text(
-                text = "${h.unitName}: $why.",
+                text = buildAnnotatedString {
+                    withStyle(SpanStyle(color = WebGold, fontWeight = FontWeight.Bold)) {
+                        append("${h.unitName}: ")
+                    }
+                    append("$why.")
+                },
                 color = WebText, fontSize = 14.sp, lineHeight = 20.sp
             )
         }
     }
 }
 
-/** 48dp-minimum chip used by the new controls (tap-target rule). */
+/** Chip used by the pickers/filters. Parity pass 2 (22 Dec 2026):
+ *  the website's variant/filter pills are compact (~37px tall) — the
+ *  old 48dp-minimum chip with 12dp vertical padding is what made the
+ *  comp page's variant row look oversized next to the site. Now
+ *  38dp min height / 8dp vertical padding, same colours. */
 @Composable
 internal fun ProofChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .defaultMinSize(minHeight = 48.dp)
+            .defaultMinSize(minHeight = 38.dp)
             .clip(RoundedCornerShape(999.dp))
             .background(if (selected) WebGold else WebCard)
             .border(1.dp, if (selected) WebGold else WebLine, RoundedCornerShape(999.dp))
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -350,16 +417,38 @@ internal fun ConditionalLogicSection(comp: MetaComp, data: NativeCatalog?) {
         isArtifact = { name -> data?.item(name)?.optBoolean("artifact") == true }
     )
     if (lines.isEmpty()) return
-    ProofCard("If you get it — conditional calls") {
+    // Website (parity pass 2): not a titled card — a pink uppercase
+    // section head (.rb-sec-head.pink "IF YOU GET IT"), muted intro,
+    // then one card per line with the condition as a gold bold lead.
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "IF YOU GET IT",
+            color = Color(0xFFF472B6), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.8.sp, modifier = Modifier.padding(top = 6.dp)
+        )
         WebMutedText(
             "Decisions for the emblem, artifact, opener and augment choices this comp " +
                 "actually lists. Built from the board above — nothing invented."
         )
         lines.forEach { (condition, action) ->
-            Text(
-                text = "$condition: $action",
-                color = WebText, fontSize = 14.sp, lineHeight = 20.sp
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(WebCard)
+                    .border(1.dp, WebLine, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(color = WebGold, fontWeight = FontWeight.Bold)) {
+                            append("$condition: ")
+                        }
+                        append(action)
+                    },
+                    color = WebText, fontSize = 14.sp, lineHeight = 20.sp
+                )
+            }
         }
     }
 }
@@ -395,26 +484,171 @@ internal fun itemRoleLines(comp: MetaComp): List<ItemRoleGroup> {
     return groups
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ItemsByRoleSection(comp: MetaComp) {
-    val groups = itemRoleLines(comp)
-    if (groups.isEmpty()) return
-    ProofCard("Items by role — carry, tank & holders") {
-        WebMutedText(
-            "Every item on this board, grouped by who holds it. Tank items are part of " +
-                "the comp — slam them on the frontline holders, do not leave them on the bench. [Curated]"
+    // Website structure (parity pass 2): gold section head, intro with
+    // a "Curated" pill, one filled group pill per role with a muted
+    // description, then a holder card per unit — face, name + role
+    // pill, stars/cost/items line, and the item chips right-aligned.
+    // The old build put plain "Unit: item, item" lines inside one
+    // card, which is why this section looked nothing like the site.
+    val hex = comp.hexPlacements
+    val carry = hex.firstOrNull { it.isCarry }
+        ?: hex.firstOrNull { it.unitName.equals(comp.carryName, true) }
+    val holders = hex.filter { it.items.isNotEmpty() }
+    if (holders.isEmpty()) return
+    val nonCarry = holders.filter { it !== carry }
+    val frontRow = nonCarry.minOfOrNull { it.row } ?: 99
+    val tank = if (frontRow <= 1) nonCarry.filter { it.row == frontRow } else emptyList()
+    val other = nonCarry.filter { it !in tank }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Items by role — carry, tank & holders",
+            color = WebGold, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 6.dp)
         )
-        groups.forEach { g ->
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             Text(
-                text = g.label,
-                color = WebGold, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 6.dp)
+                text = "Every item on this board, grouped by who holds it. Tank items are part of " +
+                    "the comp — slam them on the frontline holders, do not leave them on the bench.",
+                color = WebMuted, fontSize = 12.5.sp, lineHeight = 18.sp,
+                modifier = Modifier.weight(1f, fill = false)
             )
-            g.holders.forEach { (unit, items) ->
+            SrcTag("Curated")
+        }
+        if (carry != null && carry.items.isNotEmpty()) {
+            ItemRoleGroupBlock(
+                label = "⚔ Carry items",
+                desc = "your damage dealer, finish these first",
+                pillBg = WebGold, pillFg = Color(0xFF1A1200),
+                holders = listOf(carry), role = "Carry", comp = comp
+            )
+        }
+        if (tank.isNotEmpty()) {
+            ItemRoleGroupBlock(
+                label = "🛡 Tank & frontline items",
+                desc = "front row holders; these keep the carry alive",
+                pillBg = WebTeal, pillFg = Color(0xFF04211D),
+                holders = tank, role = "Tank", comp = comp
+            )
+        }
+        if (other.isNotEmpty()) {
+            ItemRoleGroupBlock(
+                label = "✦ Other item holders",
+                desc = "spare completed items sit here, never split them",
+                pillBg = WebBg2, pillFg = WebText,
+                holders = other, role = "Holder", comp = comp
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ItemRoleGroupBlock(
+    label: String,
+    desc: String,
+    pillBg: Color,
+    pillFg: Color,
+    holders: List<com.example.data.model.HexUnitPlacement>,
+    role: String,
+    comp: MetaComp
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(top = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(pillBg)
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Text(label, color = pillFg, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        Text(
+            text = "— $desc", color = WebMuted, fontSize = 12.5.sp, lineHeight = 18.sp,
+            modifier = Modifier.align(Alignment.CenterVertically)
+        )
+    }
+    holders.forEach { h ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(WebCard)
+                .border(1.dp, WebLine, RoundedCornerShape(14.dp))
+                .padding(12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            ChampionFace(
+                name = h.unitName, cost = h.cost, environment = comp.environment,
+                size = 44.dp, carry = role == "Carry"
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(h.unitName, color = WebText, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                when (role) {
+                                    "Carry" -> WebGold
+                                    "Tank" -> WebTeal
+                                    else -> WebBg2
+                                }
+                            )
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            role,
+                            color = when (role) {
+                                "Carry" -> Color(0xFF1A1200)
+                                "Tank" -> Color(0xFF04211D)
+                                else -> WebMuted
+                            },
+                            fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1
+                        )
+                    }
+                }
                 Text(
-                    text = "$unit: ${items.joinToString(", ")}",
-                    color = WebText, fontSize = 14.sp, lineHeight = 20.sp
+                    text = "${"★".repeat(h.stars.coerceIn(1, 3))} · ${h.cost} cost · " +
+                        h.items.joinToString(" · "),
+                    color = WebMuted, fontSize = 12.5.sp, lineHeight = 17.sp,
+                    modifier = Modifier.padding(top = 2.dp)
                 )
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                h.items.forEach { item ->
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(WebBg2)
+                            .border(1.dp, WebLine, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        com.example.ui.components.TftItemIcon(
+                            itemName = item, size = 16.dp, environment = comp.environment
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(item, color = WebText, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
             }
         }
     }

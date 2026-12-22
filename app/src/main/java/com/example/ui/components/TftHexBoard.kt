@@ -340,26 +340,21 @@ fun TftInteractiveHexBoard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Hex Board Positioning",
-                        style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
-                        color = primary,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (selectedUnit != null) {
-                            "Tap any hex to move/swap ${selectedUnit.unitName}"
-                        } else {
-                            "Frontline (top) → Backline (bottom) • Tap unit to move or view items"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = if (compact) 9.sp else 10.sp,
-                        color = if (selectedUnit != null) secondary else onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    // Parity pass 2: the website board panel has no
+                    // inner "Hex Board Positioning" title — the section
+                    // head above the panel already names it. Only the
+                    // live move/swap hint shows here, and only while a
+                    // unit is selected (functional state, not chrome).
+                    if (selectedUnit != null) {
+                        Text(
+                            text = "Tap any hex to move/swap ${selectedUnit.unitName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = if (compact) 9.sp else 10.sp,
+                            color = secondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 Row(
@@ -441,8 +436,8 @@ fun TftInteractiveHexBoard(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                Color(0xFF0A1424).copy(alpha = 0.92f),
-                                Color(0xFF0D1B2E).copy(alpha = 0.96f)
+                                Color(0xFF101830).copy(alpha = 0.97f),
+                                Color(0xFF0B1120).copy(alpha = 0.97f)
                             )
                         ),
                         RoundedCornerShape(10.dp)
@@ -619,7 +614,7 @@ fun TftInteractiveHexBoard(
                                     val cleanItem = formatRiotAssetLabel(rawItem)
                                     Surface(
                                         shape = RoundedCornerShape(7.dp),
-                                        color = Color(0xFF0A1424).copy(alpha = 0.92f),
+                                        color = Color(0xFF070B16).copy(alpha = 0.92f),
                                         border = BorderStroke(1.dp, secondary.copy(alpha = 0.45f))
                                     ) {
                                         Row(
@@ -671,20 +666,20 @@ private fun TftHexTileCell(
     val density = LocalDensity.current
     val catalogRev = TftAssetIconResolver.catalogRevision
     val borderColor = when {
-        isSelected -> Color(0xFF00E5FF)
+        isSelected -> Color(0xFF2DD4BF)
         // Carry keeps its cost-colour border; gold badge marks the carry.
         unit != null -> championCostColor(unit.cost)
-        hasSelectionActive -> Color(0xFF38BDF8).copy(alpha = 0.45f)
+        hasSelectionActive -> Color(0xFF2DD4BF).copy(alpha = 0.45f)
         // Empty hexes stay dim so occupied units carry the visual weight.
-        row == 0 -> Color(0xFF2D4363).copy(alpha = 0.55f)
-        else -> Color(0xFF1F314B).copy(alpha = 0.5f)
+        row == 0 -> Color(0xFF26335A)
+        else -> Color(0xFF26335A).copy(alpha = 0.75f)
     }
     val fillColor = when {
         isSelected -> Color(0xFF0E3A4D)
-        unit != null -> Color(0xFF132238)
+        unit != null -> Color(0xFF101830)
         hasSelectionActive -> Color(0xFF13283F).copy(alpha = 0.85f)
-        row == 0 -> Color(0xFF132238).copy(alpha = 0.4f)
-        else -> Color(0xFF0F1B2D).copy(alpha = 0.38f)
+        row == 0 -> Color(0xFF0B1120)
+        else -> Color(0xFF0B1120).copy(alpha = 0.85f)
     }
     val strokePx = with(density) {
         when {
@@ -805,11 +800,11 @@ private fun TftHexUnitBadgesOverlay(
     val horizontalOverhang = (overlayWidth - hexWidth) * 0.5f
     val hasItems = unit.items.isNotEmpty()
     val pillBorderColor = when {
-        isSelected -> Color(0xFF00E5FF)
+        isSelected -> Color(0xFF2DD4BF)
         else -> championCostColor(unit.cost).copy(alpha = 0.85f)
     }
     val nameTextColor = when {
-        isSelected -> Color(0xFF00E5FF)
+        isSelected -> Color(0xFF2DD4BF)
         unit.isCarry -> Color(0xFFFFE082)
         else -> Color(0xFFF8FAFF)
     }

@@ -115,7 +115,10 @@ internal fun WebChip(label: String, selected: Boolean = false, iconUrl: String? 
         .background(if (selected) WebGold.copy(alpha = 0.14f) else WebCard)
         .border(1.dp, if (selected) WebGold else WebLine, RoundedCornerShape(999.dp))
     if (onClick != null) m = m.clickable { onClick() }
-    Row(m.defaultMinSize(minHeight = 48.dp).padding(start = 5.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+    // Parity pass 2: 48dp min-height made every chip row on the
+    // tools/finder screens read oversized next to the website's
+    // ~37px pills — 40dp keeps a comfortable tap target at web size.
+    Row(m.defaultMinSize(minHeight = 40.dp).padding(start = 5.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (iconUrl != null) WebThumb(iconUrl, label)
         Text(label, color = WebText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

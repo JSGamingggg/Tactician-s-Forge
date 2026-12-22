@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -62,14 +63,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -94,6 +100,7 @@ import com.example.ui.components.TftAugmentChip
 import com.example.ui.components.TftTraitChip
 import com.example.ui.components.resolveCompUnitCost
 import com.example.ui.theme.LocalHextechColors
+import com.example.ui.theme.WebGoldDim
 import com.example.ui.viewmodel.UiState
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -392,18 +399,59 @@ fun MetaSnapshotsScreen(
                                 lineHeight = 25.sp,
                                 modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
                             )
+                            // Website list header (parity pass 2): the
+                            // subtitle is just "Set · N comps" and the
+                            // patch/updated/games line is its own
+                            // full-width stamp pill with a gold left bar
+                            // and gold LIVE lead — not one long muted
+                            // sentence under the title.
                             Text(
-                                text = buildString {
-                                    append("$setLabel \u00b7 ${environment.label} \u00b7 ")
-                                    append(envPatch.ifBlank { "patch unknown" })
-                                    append(" \u00b7 ${publishedComps.size} comps")
-                                    if (updatedLine.isNotBlank()) append(" \u00b7 $updatedLine")
-                                },
+                                text = "$setLabel \u00b7 ${publishedComps.size} comps",
                                 color = WebMuted,
                                 fontSize = 13.sp,
                                 lineHeight = 19.sp,
                                 modifier = Modifier.padding(bottom = 8.dp)
                             )
+                            if (updatedLine.isNotBlank()) {
+                                val stampParts = updatedLine.split(" \u00b7 ", limit = 2)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 8.dp)
+                                        .height(IntrinsicSize.Min)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(WebCard)
+                                        .border(1.dp, WebLine, RoundedCornerShape(14.dp)),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(3.dp)
+                                            .fillMaxHeight()
+                                            .background(WebGold)
+                                    )
+                                    Text(
+                                        text = buildAnnotatedString {
+                                            withStyle(
+                                                SpanStyle(
+                                                    color = WebGold,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            ) { append(stampParts[0]) }
+                                            if (stampParts.size > 1) {
+                                                append(" \u00b7 ")
+                                                withStyle(SpanStyle(color = WebMuted)) {
+                                                    append(stampParts[1])
+                                                }
+                                            }
+                                        },
+                                        fontSize = 13.sp, lineHeight = 18.sp,
+                                        modifier = Modifier.padding(
+                                            horizontal = 12.dp, vertical = 10.dp
+                                        )
+                                    )
+                                }
+                            }
                             WebEnvToggle(
                                 selected = environment,
                                 onSelect = onSelectEnvironment,
@@ -479,10 +527,33 @@ fun MetaSnapshotsScreen(
                                     }
                             }
                             Spacer(Modifier.height(8.dp))
-                            ProofChip(
-                                if (activeFilters > 0) "Filters ($activeFilters active)" else "Filters",
-                                filtersOpen
-                            ) { filtersOpen = !filtersOpen }
+                            // Website: Filters is a full-width card row
+                            // with a chevron, not a small chip (pass 2).
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(WebCard)
+                                    .border(1.dp, WebLine, RoundedCornerShape(14.dp))
+                                    .clickable { filtersOpen = !filtersOpen }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (activeFilters > 0) {
+                                        "Filters ($activeFilters active)"
+                                    } else {
+                                        "Filters"
+                                    },
+                                    color = WebText, fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = if (filtersOpen) "\u25b4" else "\u25be",
+                                    color = WebMuted, fontSize = 14.sp
+                                )
+                            }
                             if (filtersOpen) {
                                 Spacer(Modifier.height(8.dp))
                                 val sortLabel = when (sortMode) {
@@ -1201,6 +1272,112 @@ internal fun contestedBand(comp: MetaComp): String {
     }
 }
 
+/**
+ * Website comp-code panel (parity pass 2): gold-bordered card
+ * directly under the stats strip, solid gold copy button (flips
+ * teal once copied), the code itself in a dashed box, and the
+ * plain-English explainer — replacing the old lone outlined
+ * "Copy Team Planner Code" button near the bottom of the page.
+ * Copy behaviour is unchanged: [onCopyCode] still runs the same
+ * clipboard path and the button keeps its detail_copy_code testTag.
+ */
+@Composable
+private fun CompCodePanel(
+    comp: MetaComp,
+    isCodeCopied: Boolean,
+    onCopyCode: (() -> Unit)?
+) {
+    val code = comp.teamPlannerCode.trim()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(WebCard)
+            .border(1.dp, WebGoldDim, RoundedCornerShape(14.dp))
+            .padding(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Comp code",
+                color = WebGold, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            WebPill(
+                if (comp.id.startsWith("custom_")) "Built from core units" else "Listed code"
+            )
+        }
+        if (code.isBlank()) {
+            Text(
+                text = "No Team Planner code can be built for this comp yet \u2014 its units " +
+                    "have no code-table entries, so none is invented.",
+                color = WebMuted, fontSize = 12.5.sp, lineHeight = 18.sp,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+        } else {
+            if (onCopyCode != null) {
+                val units = comp.hexPlacements.map { it.unitName }.distinct()
+                    .ifEmpty { comp.coreUnits.distinct() }.size
+                Button(
+                    onClick = onCopyCode,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isCodeCopied) WebTeal else WebGold,
+                        contentColor = if (isCodeCopied) WebOnTeal else WebOnGold
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                        .height(52.dp)
+                        .testTag("detail_copy_code_${comp.id}")
+                ) {
+                    Icon(
+                        if (isCodeCopied) Icons.Default.Check else Icons.Default.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (isCodeCopied) "\u2713 Copied \u2014 paste in TFT"
+                        else "\u29c9 Copy comp code \u00b7 $units units",
+                        fontWeight = FontWeight.Bold, fontSize = 15.5.sp
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0x08FFFFFF))
+                    .drawBehind {
+                        drawRoundRect(
+                            color = WebLine,
+                            cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+                            style = Stroke(
+                                width = 1.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(
+                                    floatArrayOf(6.dp.toPx(), 4.dp.toPx())
+                                )
+                            )
+                        )
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    code, color = WebText, fontSize = 12.5.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+            Text(
+                text = "One tap copies it \u2014 paste into TFT's Team Planner. " +
+                    "Champions only: no items, stars or positions.",
+                color = WebMuted, fontSize = 12.5.sp, lineHeight = 18.sp,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CompDetailSheetContent(
@@ -1288,25 +1465,15 @@ fun CompDetailSheetContent(
                     .testTag("comp_detail_stats_${comp.id}"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Website comp page strip has exactly five cells
+                // (AVG/TOP 4/WIN/PICK/GAMES) — the extra TREND cell
+                // was an app-only addition (parity pass 2). Trend
+                // still shows on the comp cards in the list.
                 StatCell("AVG", fmtStat(comp.avgPlacement), WebTeal, Modifier.weight(1f))
                 StatCell("TOP 4", "${fmtStat(comp.top4Rate)}%", WebGold, Modifier.weight(1f))
                 StatCell("WIN", "${fmtStat(comp.winRate)}%", Color(0xFFC084FC), Modifier.weight(1f))
                 StatCell("PICK", "${fmtStat(comp.pickRate)}%", WebTeal, Modifier.weight(1f))
                 StatCell("GAMES", fmtGames(comp.games), WebTeal, Modifier.weight(1f))
-                val trend = trendLabel(comp, trendDataForming)
-                val trendValue = comp.trend
-                StatCell(
-                    "TREND",
-                    when {
-                        trendValue == null || trendDataForming -> "forming"
-                        abs(trendValue) < 0.005 -> "\u2014 steady"
-                        trendValue < 0 ->
-                            "\u25bc ${String.format(Locale.US, "%.2f", abs(trendValue))}"
-                        else -> "\u25b2 ${String.format(Locale.US, "%.2f", trendValue)}"
-                    },
-                    trend.color,
-                    Modifier.weight(1f)
-                )
             }
         } else {
             Box(
@@ -1326,6 +1493,12 @@ fun CompDetailSheetContent(
                 )
             }
         }
+
+        // Website order: the comp code panel sits directly under the
+        // stats strip (parity pass 2) — gold-bordered panel, solid
+        // gold copy button, the code itself in a dashed box. It used
+        // to be a lone outlined button near the bottom of the page.
+        CompCodePanel(comp = comp, isCodeCopied = isCodeCopied, onCopyCode = onCopyCode)
 
         var hexMode by remember(comp.id) { mutableStateOf("normal") }
         val carryPlacement = comp.hexPlacements.firstOrNull { it.isCarry }
@@ -1349,11 +1522,18 @@ fun CompDetailSheetContent(
                 ProofChip(label, hexMode == mode) { hexMode = mode }
             }
         }
-        Text(
-            text = "Mirror / carry-side variants swap left and right only \u2014 same units, " +
-                "same rows. Use the side that puts your carry away from the enemy carry. [Calculated]",
-            color = WebMuted, fontSize = 12.5.sp, lineHeight = 18.sp
-        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "Mirror / carry-side variants swap left and right only \u2014 same units, " +
+                    "same rows. Use the side that puts your carry away from the enemy carry.",
+                color = WebMuted, fontSize = 12.5.sp, lineHeight = 18.sp,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            SrcTag("Calculated")
+        }
         com.example.ui.components.TftInteractiveHexBoard(
             comp = if (mirrored) {
                 comp.copy(hexPlacements = comp.hexPlacements.map { it.copy(col = 6 - it.col) })
@@ -1366,31 +1546,18 @@ fun CompDetailSheetContent(
         )
         HexWhySection(comp, mirrored)
         ItemsByRoleSection(comp)
-        UnlockPathSection(comp, rememberNativeCatalog())
-        HonestNumbersSection(comp)
-
-        CompFullBoardRosterSection(
+        // Website section order (parity pass 2): conditional logic,
+        // stage-by-stage boards, unlock path, honest numbers, then
+        // the overlay CTA row where the website's PLAY IN OVERLAY
+        // button sits, then traits and the roster sections.
+        ConditionalLogicSection(comp, rememberNativeCatalog())
+        CompLevelTransitionGuideSection(
             comp = comp,
             champions = champions,
-            allComps = allComps,
             onChampionClick = onChampionClick
         )
-
-        Text(
-            text = compTrustText(comp) +
-                ". The data does not carry a rank band, so none is shown.",
-            color = WebMuted,
-            fontSize = 12.5.sp
-        )
-        Text(
-            text = buildString {
-                append("Contested: ${contestedBand(comp)}")
-                if (comp.hasRealStats) append(" (from pick rate ${fmtStat(comp.pickRate)}%)")
-                append(" \u00b7 Difficulty: ${comp.difficulty.ifBlank { "Not stated" }}")
-            },
-            color = WebMuted,
-            fontSize = 12.5.sp
-        )
+        UnlockPathSection(comp, rememberNativeCatalog())
+        HonestNumbersSection(comp)
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
@@ -1436,47 +1603,6 @@ fun CompDetailSheetContent(
             }
         }
 
-        if (onCopyCode != null) {
-            val hextech = LocalHextechColors.current
-            val accent = if (isCodeCopied) hextech.buff else MaterialTheme.colorScheme.secondary
-            OutlinedButton(
-                onClick = onCopyCode,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.4.dp, accent.copy(alpha = 0.9f)),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = accent.copy(alpha = if (isCodeCopied) 0.26f else 0.16f),
-                    contentColor = accent
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("detail_copy_code_${comp.id}")
-            ) {
-                Icon(
-                    imageVector = if (isCodeCopied) Icons.Default.Check else Icons.Default.ContentCopy,
-                    contentDescription = if (isCodeCopied) {
-                        "Copied TFT Team Planner code for ${comp.title}"
-                    } else {
-                        "Copy TFT Team Planner code for ${comp.title}"
-                    },
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (isCodeCopied) {
-                        "Copied Team Planner Code"
-                    } else {
-                        "Copy Team Planner Code"
-                    },
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Text(
-                text = "Codes carry champions only \u2014 no items, stars or positions.",
-                color = WebMuted, fontSize = 12.5.sp
-            )
-        }
-
         if (comp.traits.isNotEmpty()) {
             Text(
                 text = "Active Synergies & Traits",
@@ -1493,15 +1619,30 @@ fun CompDetailSheetContent(
             }
         }
 
-        GamePlanSection(comp, allComps, onOpenComp)
-
-        CompLevelTransitionGuideSection(
+        CompFullBoardRosterSection(
             comp = comp,
             champions = champions,
+            allComps = allComps,
             onChampionClick = onChampionClick
         )
 
-        ConditionalLogicSection(comp, rememberNativeCatalog())
+        Text(
+            text = compTrustText(comp) +
+                ". The data does not carry a rank band, so none is shown.",
+            color = WebMuted,
+            fontSize = 12.5.sp
+        )
+        Text(
+            text = buildString {
+                append("Contested: ${contestedBand(comp)}")
+                if (comp.hasRealStats) append(" (from pick rate ${fmtStat(comp.pickRate)}%)")
+                append(" \u00b7 Difficulty: ${comp.difficulty.ifBlank { "Not stated" }}")
+            },
+            color = WebMuted,
+            fontSize = 12.5.sp
+        )
+
+        GamePlanSection(comp, allComps, onOpenComp)
 
         run {
             val shareContext = androidx.compose.ui.platform.LocalContext.current
@@ -1525,11 +1666,18 @@ fun CompDetailSheetContent(
         }
 
         if (comp.augmentPriorities.isNotEmpty()) {
-            Text(
-                text = "Recommended Augments (no win-rates \u2014 that data does not exist in the feed) [Curated]",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Recommended Augments (no win-rates \u2014 that data does not exist in the feed)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                SrcTag("Curated")
+            }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)

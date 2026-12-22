@@ -229,6 +229,12 @@ button.unit{padding:0; text-align:left; width:100%}
 .notice.teal{background:rgba(45,212,191,.08); border-color:rgba(45,212,191,.4)}
 .empty{color:var(--muted); text-align:center; padding:28px 10px}
 .loading{color:var(--muted); text-align:center; padding:40px 10px}
+/* Sweep fix (22 Dec 2026): reserve the first screenful while the app
+   boots so the footer starts below the fold and the data-arrival
+   render causes no layout shift (measured CLS was ~0.93 on every
+   route from this one swap). The box is replaced by the route on
+   first render, so nothing on screen changes visually. */
+.loading{min-height:calc(100dvh - 58px); display:flex; align-items:center; justify-content:center}
 .toast{position:fixed; left:50%; bottom:calc(var(--nav-h) + var(--pill-clear) + 6px); transform:translateX(-50%); background:var(--card2); border:1px solid var(--teal); color:var(--text); padding:10px 16px; border-radius:999px; z-index:80; font-size:14px; box-shadow:0 6px 24px rgba(0,0,0,.5); max-width:92vw; text-align:center}
 /* Live-sync banner: a catalog change (champion/item/augment data) needs a
    reload, because the new icons only ship with the build that published
@@ -1387,6 +1393,11 @@ nav.bottomnav a.dest.solver .orb{width:52px; height:52px; border-radius:50%; bac
   .rail .patchbox .global-patch-switch .env-toggle button{flex:1; text-align:center}
   .rail .principles{font-size:11px; color:var(--muted2); line-height:1.7; padding:10px 6px 0; font-weight:700}
   main, .site-footer{margin-left:228px}
+  /* Sweep fix (22 Dec 2026): main is width:100% capped at 1180px, so
+     with the 228px rail offset it overflowed every viewport between
+     1100px and 1407px by up to 42px. Cap it to the space remaining
+     beside the rail; at 1408px+ the 1180px cap takes over again. */
+  main{max-width:min(var(--content-w), calc(100% - 228px))}
 }
 /* ---------- Tonight ---------- */
 .stamp{display:inline-flex; flex-direction:column; gap:2px; font-size:11px; font-weight:800; letter-spacing:.1em;

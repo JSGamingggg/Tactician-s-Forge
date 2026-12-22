@@ -391,10 +391,28 @@ class LocalPreferencesStore(context: Context) {
         sharedPrefs.edit().putBoolean(KEY_OVERLAY_PEEK_MINIMISED, minimised).apply()
     }
 
+    /* Saved-comps cycle pick for the peek card (competitor item 12):
+       persisted like the minimise state so the cycled comp survives
+       overlay and app restarts; a stale id (comp unfavourited or data
+       refreshed) simply falls back to the head of the cycle list. */
+    fun readOverlayPeekCycleCompId(): String? =
+        sharedPrefs.getString(KEY_OVERLAY_PEEK_CYCLE_COMP, null)?.takeIf { it.isNotBlank() }
+
+    fun saveOverlayPeekCycleCompId(compId: String?) {
+        val editor = sharedPrefs.edit()
+        if (compId.isNullOrBlank()) {
+            editor.remove(KEY_OVERLAY_PEEK_CYCLE_COMP)
+        } else {
+            editor.putString(KEY_OVERLAY_PEEK_CYCLE_COMP, compId)
+        }
+        editor.apply()
+    }
+
     companion object {
         const val KEY_OVERLAY_OPACITY = "overlay_opacity_float"
         const val KEY_OVERLAY_AUTO_HIDE = "overlay_auto_hide"
         const val KEY_OVERLAY_PEEK_MINIMISED = "overlay_peek_minimised"
+        const val KEY_OVERLAY_PEEK_CYCLE_COMP = "overlay_peek_cycle_comp_id"
         const val MIN_OVERLAY_OPACITY = 0.25f
         const val MAX_OVERLAY_OPACITY = 1.0f
         const val DEFAULT_OVERLAY_OPACITY = 0.96f

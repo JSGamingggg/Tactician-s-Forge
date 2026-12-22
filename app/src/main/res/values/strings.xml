@@ -2,6 +2,9 @@
     <string name="app_name">Tactician\'s Forge</string>
     <string name="app_tagline">Unofficial Auto-Battler Meta &amp; Board Companion</string>
     <string name="nav_home">Home</string>
+    <string name="nav_tonight">Tonight</string>
+    <string name="nav_solver">Solver</string>
+    <string name="nav_forge">My Forge</string>
     <string name="nav_meta">Comps</string>
     <string name="nav_tiers">Browse</string>
     <string name="nav_patches">Patches</string>

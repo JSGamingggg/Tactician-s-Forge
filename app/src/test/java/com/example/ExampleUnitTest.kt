@@ -38,7 +38,11 @@ import com.example.overlay.peekPillLabel
 import com.example.overlay.resolveAutoHideDelayMs
 import com.example.overlay.resolveBubbleTapAction
 import com.example.overlay.resolveOverlayTouchPolicy
+import com.example.data.model.FavoriteCompDoc
+import com.example.overlay.nextPeekCycleCompId
+import com.example.overlay.resolveCycledPeekComp
 import com.example.overlay.resolvePeekComp
+import com.example.overlay.resolvePeekCycleComps
 import com.example.overlay.resolvePeekPresentation
 import com.example.overlay.resolvePeekWidthDp
 import com.example.ui.screens.UnlockInfo
@@ -1537,6 +1541,74 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun `peek level now line comes from the comp guide`() {
+        // Competitor item 9: "Level now?" line built from the pinned
+        // comp's first guide stage — label, timing and the stage's
+        // own action tip; nothing invented when the guide is absent.
+        fun compWithStage(tip: String) = MetaComp(
+            id = "x", environment = TftEnvironment.LIVE, title = "X", tier = TierRank.S,
+            playstyle = "Fast 8", avgPlacement = 4.0, top4Rate = 60.0, winRate = 15.0,
+            pickRate = 3.0, trendDelta = "", isTrending = false, patchTag = "19.2",
+            carryName = "Ashe", traits = emptyList(), coreUnits = listOf("Ashe"),
+            hexPlacements = emptyList(), augmentPriorities = emptyList(),
+            levelingGuide = "", notes = "",
+            levelGuideStages = listOf(
+                com.example.data.model.LevelTransitionStage(
+                    levelLabel = "Level 4–5 • Early", stageTiming = "Stage 2-1 → 2-6",
+                    units = listOf("Ashe"), actionTip = tip
+                )
+            ),
+            earlyUnits = emptyList(), earlyItemHolder = "")
+        assertEquals(
+            "LEVEL NOW · Level 4–5 • Early @ Stage 2-1 → 2-6 — Push levels on streak",
+            overlayPeekContent(compWithStage("Push levels on streak")).levelNowLine
+        )
+        assertEquals(
+            "LEVEL NOW · Level 4–5 • Early @ Stage 2-1 → 2-6",
+            overlayPeekContent(compWithStage("")).levelNowLine
+        )
+        val noGuide = compWithStage("").copy(levelGuideStages = emptyList())
+        assertEquals(null, overlayPeekContent(noGuide).levelNowLine)
+    }
+
+    @Test
+    fun `peek saved comps cycle order advance and fallback`() {
+        // Competitor item 12: cycle list = selected first, then
+        // pinned favourites, then other favourites (deduped); the
+        // cycled pick wins while valid and falls back to the head
+        // when stale; advancing wraps and needs 2+ entries.
+        fun comp(id: String) = MetaComp(
+            id = id, environment = TftEnvironment.LIVE, title = id, tier = TierRank.S,
+            playstyle = "Fast 8", avgPlacement = 4.0, top4Rate = 60.0, winRate = 15.0,
+            pickRate = 3.0, trendDelta = "", isTrending = false, patchTag = "19.2",
+            carryName = "Ashe", traits = emptyList(), coreUnits = listOf("Ashe"),
+            hexPlacements = emptyList(), augmentPriorities = emptyList(),
+            levelingGuide = "", notes = "", earlyUnits = emptyList(), earlyItemHolder = "")
+        val a = comp("a"); val b = comp("b"); val c = comp("c")
+        val favs = listOf(
+            FavoriteCompDoc(id = "fav-b", compId = "b", pinnedToOverlay = false),
+            FavoriteCompDoc(id = "fav-c", compId = "c", pinnedToOverlay = true),
+            FavoriteCompDoc(id = "fav-a", compId = "a", pinnedToOverlay = true)
+        )
+        val cycle = resolvePeekCycleComps(listOf(a, b, c), favs, selectedCompId = null)
+        assertEquals(listOf("c", "a", "b"), cycle.map { it.id })
+        val cycleSel = resolvePeekCycleComps(listOf(a, b, c), favs, selectedCompId = "b")
+        assertEquals(listOf("b", "c", "a"), cycleSel.map { it.id })
+        // Head of the cycle == resolvePeekComp's answer.
+        assertEquals(resolvePeekComp(listOf(a, b, c), favs, null)?.id, cycle.first().id)
+        // Cycled pick honoured; stale pick falls back to the head.
+        assertEquals("a", resolveCycledPeekComp(cycle, "a")?.id)
+        assertEquals("c", resolveCycledPeekComp(cycle, "gone")?.id)
+        assertEquals("c", resolveCycledPeekComp(cycle, null)?.id)
+        // Advance walks the list and wraps; <2 entries -> no cycling.
+        assertEquals("a", nextPeekCycleCompId(cycle, "c"))
+        assertEquals("b", nextPeekCycleCompId(cycle, "a"))
+        assertEquals("c", nextPeekCycleCompId(cycle, "b"))
+        assertEquals(null, nextPeekCycleCompId(listOf(a), "a"))
+        assertEquals(null, nextPeekCycleCompId(emptyList(), null))
+    }
+
+    @Test
     fun `peek minimise presentation pill label and tap routing`() {
         // Minimise (Jordon 22 Dec 2026): no peek -> hidden; peek +
         // not minimised -> expanded card; peek + minimised -> pill.
@@ -1548,23 +1620,97 @@ class ExampleUnitTest {
         assertEquals("Ashe Lulu", peekPillLabel("Ashe Lulu"))
         assertEquals(18, peekPillLabel("A Very Long Comp Title Here").length)
         assertTrue(peekPillLabel("A Very Long Comp Title Here").endsWith("…"))
-        // Tap routing: only a minimised peek in bubble state turns the
-        // bubble tap into an expand; everything else toggles the drawer.
+        // Tap routing (tap-behaviour fix, Jordon 22 Dec 2026 11:45):
+        // a bubble/pill tap only toggles pill <-> peek — it can never
+        // open the drawer. Minimised pill tap -> peek card.
         assertEquals(
             OverlayBubbleTapAction.EXPAND_PEEK,
-            resolveBubbleTapAction(isBubbleState = true, hasPeekComp = true, peekMinimised = true)
+            resolveBubbleTapAction(isDrawerOpen = false, hasPeekComp = true, peekMinimised = true)
+        )
+        // Peek card showing -> bubble tap minimises back to the pill.
+        assertEquals(
+            OverlayBubbleTapAction.MINIMISE_PEEK,
+            resolveBubbleTapAction(isDrawerOpen = false, hasPeekComp = true, peekMinimised = false)
+        )
+        // No peek comp pinned -> bubble tap does nothing.
+        assertEquals(
+            OverlayBubbleTapAction.NONE,
+            resolveBubbleTapAction(isDrawerOpen = false, hasPeekComp = false, peekMinimised = true)
         )
         assertEquals(
-            OverlayBubbleTapAction.TOGGLE_DRAWER,
-            resolveBubbleTapAction(isBubbleState = true, hasPeekComp = true, peekMinimised = false)
+            OverlayBubbleTapAction.NONE,
+            resolveBubbleTapAction(isDrawerOpen = false, hasPeekComp = false, peekMinimised = false)
+        )
+        // Drawer already open -> a bubble tap only collapses it.
+        assertEquals(
+            OverlayBubbleTapAction.COLLAPSE_DRAWER,
+            resolveBubbleTapAction(isDrawerOpen = true, hasPeekComp = true, peekMinimised = true)
         )
         assertEquals(
-            OverlayBubbleTapAction.TOGGLE_DRAWER,
-            resolveBubbleTapAction(isBubbleState = true, hasPeekComp = false, peekMinimised = true)
+            OverlayBubbleTapAction.COLLAPSE_DRAWER,
+            resolveBubbleTapAction(isDrawerOpen = true, hasPeekComp = false, peekMinimised = false)
         )
-        assertEquals(
-            OverlayBubbleTapAction.TOGGLE_DRAWER,
-            resolveBubbleTapAction(isBubbleState = false, hasPeekComp = true, peekMinimised = true)
+    }
+
+    @Test
+    fun `no sequence of bubble or pill taps opens the drawer`() {
+        // Simulate every reachable (drawerOpen, hasPeek, minimised)
+        // state and hammer bubble taps: applying the routing result
+        // must never transition into the drawer-open state. The
+        // drawer state is only ever left (collapse), never entered.
+        data class Sim(val drawerOpen: Boolean, val minimised: Boolean)
+        for (hasPeek in listOf(false, true)) {
+            for (start in listOf(Sim(false, false), Sim(false, true), Sim(true, false), Sim(true, true))) {
+                var state = start
+                repeat(12) {
+                    val action = resolveBubbleTapAction(
+                        isDrawerOpen = state.drawerOpen,
+                        hasPeekComp = hasPeek,
+                        peekMinimised = state.minimised
+                    )
+                    assertTrue(
+                        "bubble tap opened the drawer from $state (hasPeek=$hasPeek)",
+                        action != OverlayBubbleTapAction.COLLAPSE_DRAWER || state.drawerOpen
+                    )
+                    state = when (action) {
+                        OverlayBubbleTapAction.EXPAND_PEEK -> state.copy(minimised = false)
+                        OverlayBubbleTapAction.MINIMISE_PEEK -> state.copy(minimised = true)
+                        OverlayBubbleTapAction.COLLAPSE_DRAWER -> state.copy(drawerOpen = false)
+                        OverlayBubbleTapAction.NONE -> state
+                    }
+                    assertTrue(
+                        "bubble tap sequence reached drawer-open from $start (hasPeek=$hasPeek)",
+                        !state.drawerOpen || start.drawerOpen
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `drawer opens only via the peek card explicit expand control`() {
+        // The expand control is live only while the peek card is
+        // actually showing: not from the minimised pill, not with no
+        // peek comp, and not while the drawer is already open.
+        assertTrue(
+            com.example.overlay.resolvePeekExpandControlAction(
+                isDrawerOpen = false, hasPeekComp = true, peekMinimised = false
+            )
+        )
+        assertFalse(
+            com.example.overlay.resolvePeekExpandControlAction(
+                isDrawerOpen = false, hasPeekComp = true, peekMinimised = true
+            )
+        )
+        assertFalse(
+            com.example.overlay.resolvePeekExpandControlAction(
+                isDrawerOpen = false, hasPeekComp = false, peekMinimised = false
+            )
+        )
+        assertFalse(
+            com.example.overlay.resolvePeekExpandControlAction(
+                isDrawerOpen = true, hasPeekComp = true, peekMinimised = false
+            )
         )
     }
 

@@ -452,21 +452,13 @@ fun MetaSnapshotsScreen(
                                     )
                                 }
                             }
-                            // Patch state is global now (overhaul):
-                            // the top-bar switch owns LIVE/PBE for
-                            // every screen, so this page no longer
-                            // carries its own toggle. PBE keeps its
-                            // honesty label wherever it shows.
-                            if (environment == TftEnvironment.PBE) {
-                                Text(
-                                    text = "PBE \u2014 small samples \u2014 stats still forming",
-                                    color = Color(0xFFC4B5FD),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(bottom = 8.dp)
-                                        .testTag("comps_pbe_note")
-                                )
-                            }
+                            WebEnvToggle(
+                                selected = environment,
+                                onSelect = onSelectEnvironment,
+                                livePatch = livePatch,
+                                pbePatch = pbePatch,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
                             // Collapsed "About these stats" details, as web.
                             Text(
                                 text = "About these stats \u00b7 \ud83c\udfaf Comp finder " +
@@ -528,14 +520,12 @@ fun MetaSnapshotsScreen(
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
-                            // Tier deck rail (overhaul): every tier
-                            // with its REAL count from the current
-                            // data; tapping a tier filters the deck.
-                            TierDeckRail(
-                                comps = publishedComps,
-                                effectiveTier = effectiveTier,
-                                onSelect = { selectedTier = it }
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("ALL" to "All tiers", "S" to "S-tier", "A" to "A-tier", "B" to "B-tier")
+                                    .forEach { (key, label) ->
+                                        ProofChip(label, effectiveTier == key) { selectedTier = key }
+                                    }
+                            }
                             Spacer(Modifier.height(8.dp))
                             // Website: Filters is a full-width card row
                             // with a chevron, not a small chip (pass 2).
@@ -1049,85 +1039,6 @@ private fun AboutStatsText(
  * (as on the website), not on the card.
  */
 @OptIn(ExperimentalLayoutApi::class)
-/** Tier deck rail: one box per tier (S/A/B/C/X) with the real comp
- *  count for this environment, plus an All box. Counts come from the
- *  published comp list — never typed in. X is labelled "unrated",
- *  matching the design note. */
-@Composable
-private fun TierDeckRail(
-    comps: List<MetaComp>,
-    effectiveTier: String,
-    onSelect: (String) -> Unit
-) {
-    val counts = remember(comps) { comps.groupingBy { it.tier }.eachCount() }
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth().testTag("comps_tier_rail")
-    ) {
-        TierRailBox(
-            letter = "ALL",
-            count = comps.size,
-            fill = WebCard,
-            onFill = WebText,
-            selected = effectiveTier == "ALL",
-            modifier = Modifier.weight(1f)
-        ) { onSelect("ALL") }
-        TierRank.entries.sortedBy { it.sortOrder }.forEach { tier ->
-            val count = counts[tier] ?: 0
-            if (count == 0) return@forEach
-            TierRailBox(
-                letter = if (tier == TierRank.X) "X" else tier.label,
-                count = count,
-                fill = webTierColor(tier),
-                onFill = webTierOnColor(tier),
-                selected = effectiveTier == tier.label,
-                modifier = Modifier.weight(1f)
-            ) { onSelect(tier.label) }
-        }
-    }
-    if (effectiveTier == "X") {
-        Text(
-            text = "X = new / unrated \u2014 guide only, stats still forming.",
-            color = WebMuted, fontSize = 12.sp,
-            modifier = Modifier.padding(top = 4.dp)
-        )
-    }
-}
-
-@Composable
-private fun TierRailBox(
-    letter: String,
-    count: Int,
-    fill: Color,
-    onFill: Color,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(fill)
-            .border(
-                if (selected) 2.dp else 1.dp,
-                if (selected) WebText else fill,
-                RoundedCornerShape(12.dp)
-            )
-            .clickable { onClick() }
-            .padding(vertical = 7.dp)
-    ) {
-        Text(
-            text = letter,
-            color = onFill, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1
-        )
-        Text(
-            text = "$count",
-            color = onFill, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1
-        )
-    }
-}
-
 @Composable
 private fun MetaCompCard(
     comp: MetaComp,
@@ -1152,25 +1063,8 @@ private fun MetaCompCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Tier deck box (overhaul): the row is judgeable before
-            // opening — tier box first, like the website deck.
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(webTierColor(comp.tier))
-            ) {
-                Text(
-                    text = comp.tier.label,
-                    color = webTierOnColor(comp.tier),
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1
-                )
-            }
             Text(
                 text = comp.title,
                 color = WebTeal,
@@ -1274,45 +1168,6 @@ private fun MetaCompCard(
                     onClick = onChampionClick?.let { cb -> { cb(unit, cost) } }
                 )
             }
-        }
-        // Carry + tank lines (overhaul deck rows): same item-role
-        // rule as the COTD hero and the website — carry holder first,
-        // then frontmost non-carry holders as tanks, only where the
-        // board data actually gives them items.
-        val deckCarry = remember(comp.hexPlacements, comp.carryName) {
-            comp.hexPlacements.firstOrNull { it.isCarry }
-                ?: comp.hexPlacements.firstOrNull {
-                    it.unitName.equals(comp.carryName, ignoreCase = true)
-                }
-        }
-        val deckTanks = remember(comp.hexPlacements, deckCarry) {
-            val holders = comp.hexPlacements.filter { it.items.isNotEmpty() && it !== deckCarry }
-            val frontRow = holders.minOfOrNull { it.row } ?: 99
-            if (frontRow <= 1) holders.filter { it.row == frontRow } else emptyList()
-        }
-        if (deckCarry != null && deckCarry.items.isNotEmpty()) {
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = WebGold, fontWeight = FontWeight.Bold)) {
-                        append("\u2694 Carry: ")
-                    }
-                    append("${deckCarry.unitName} \u2014 ${deckCarry.items.joinToString(" / ")}")
-                },
-                color = WebText, fontSize = 12.5.sp, lineHeight = 17.sp,
-                modifier = Modifier.padding(top = 7.dp)
-            )
-        }
-        deckTanks.forEach { tank ->
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = Color(0xFF7DD3FC), fontWeight = FontWeight.Bold)) {
-                        append("\uD83D\uDEE1 Tank: ")
-                    }
-                    append("${tank.unitName} \u2014 ${tank.items.joinToString(" / ")}")
-                },
-                color = WebText, fontSize = 12.5.sp, lineHeight = 17.sp,
-                modifier = Modifier.padding(top = 3.dp)
-            )
         }
         Text(
             text = if (isFavorite) "\u2605 Saved" else "",
@@ -1662,83 +1517,6 @@ fun CompDetailSheetContent(
         // to be a lone outlined button near the bottom of the page.
         CompCodePanel(comp = comp, isCodeCopied = isCodeCopied, onCopyCode = onCopyCode)
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
-                onClick = onToggleFavorite,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1f).height(52.dp)
-            ) {
-                Icon(
-                    if (isFavorite) Icons.Default.Star else Icons.Outlined.StarOutline,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (isFavorite) "\u2605 Saved" else "\u2606 Save comp",
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            FilledTonalButton(
-                onClick = onTogglePin,
-                shape = RoundedCornerShape(14.dp),
-                // Website comp page: the overlay CTA is a solid teal
-                // block (.rb-overlay-cta) — the app's washed-out tonal
-                // button looked weaker than the site's. Pinned state
-                // flips to solid gold so the state still reads at a
-                // glance. Same tap behaviour as before.
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = if (isPinned) WebGold else WebTeal,
-                    contentColor = if (isPinned) WebOnGold else WebOnTeal
-                ),
-                modifier = Modifier.weight(1f).height(52.dp)
-            ) {
-                Icon(
-                    if (isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (isPinned) "Pinned Overlay" else "Pin to Overlay",
-                    fontWeight = FontWeight.Bold, fontSize = 16.sp
-                )
-            }
-        }
-
-        // Cockpit zones (overhaul): Board / Items / Plan / More as a
-        // tap-switch under the header + Unlock Path strip, instead of
-        // one endless scroll. Every pre-overhaul section lives in
-        // exactly one zone (see APK-NOTES mapping).
-        var zone by remember(comp.id) { mutableStateOf("Board") }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth().testTag("comp_zones_${comp.id}")
-        ) {
-            listOf("Board", "Items", "Plan", "More").forEach { name ->
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (zone == name) WebGold else WebCard)
-                        .border(1.dp, if (zone == name) WebGold else WebLine, RoundedCornerShape(999.dp))
-                        .clickable { zone = name }
-                        .padding(vertical = 8.dp)
-                        .testTag("comp_zone_$name")
-                ) {
-                    Text(
-                        text = name,
-                        color = if (zone == name) WebOnGold else WebMuted,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-
-        if (zone == "Board") {
         var hexMode by remember(comp.id) { mutableStateOf("normal") }
         val carryPlacement = comp.hexPlacements.firstOrNull { it.isCarry }
             ?: comp.hexPlacements.firstOrNull { it.unitName.equals(comp.carryName, true) }
@@ -1787,19 +1565,15 @@ fun CompDetailSheetContent(
             onLockedUnitTap = { unit -> openUnlockPopup(unit.unitName) }
         )
         HexWhySection(comp, mirrored)
-        }
-        if (zone == "Items") {
         ItemsByRoleSection(
             comp,
             lockedUnits = lockedUnits,
             onLockedUnitTap = openUnlockPopup
         )
-        }
         // Website section order (parity pass 2 + unlock move, 22 Dec):
         // conditional logic, stage-by-stage boards, honest numbers,
         // then the overlay CTA row where the website's PLAY IN
         // OVERLAY button sits, then traits and the roster sections.
-        if (zone == "Plan") {
         ConditionalLogicSection(comp, catalog)
         CompLevelTransitionGuideSection(
             comp = comp,
@@ -1809,11 +1583,51 @@ fun CompDetailSheetContent(
             onLockedUnitClick = openUnlockPopup
         )
         HonestNumbersSection(comp)
-        GamePlanSection(comp, allComps, onOpenComp)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = onToggleFavorite,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f).height(52.dp)
+            ) {
+                Icon(
+                    if (isFavorite) Icons.Default.Star else Icons.Outlined.StarOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (isFavorite) "\u2605 Saved" else "\u2606 Save comp",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            FilledTonalButton(
+                onClick = onTogglePin,
+                shape = RoundedCornerShape(14.dp),
+                // Website comp page: the overlay CTA is a solid teal
+                // block (.rb-overlay-cta) — the app's washed-out tonal
+                // button looked weaker than the site's. Pinned state
+                // flips to solid gold so the state still reads at a
+                // glance. Same tap behaviour as before.
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = if (isPinned) WebGold else WebTeal,
+                    contentColor = if (isPinned) WebOnGold else WebOnTeal
+                ),
+                modifier = Modifier.weight(1f).height(52.dp)
+            ) {
+                Icon(
+                    if (isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (isPinned) "Pinned Overlay" else "Pin to Overlay",
+                    fontWeight = FontWeight.Bold, fontSize = 16.sp
+                )
+            }
         }
 
-
-        if (zone == "More") {
         if (comp.traits.isNotEmpty()) {
             Text(
                 text = "Active Synergies & Traits",
@@ -1855,6 +1669,7 @@ fun CompDetailSheetContent(
             fontSize = 12.5.sp
         )
 
+        GamePlanSection(comp, allComps, onOpenComp)
 
         run {
             val shareContext = androidx.compose.ui.platform.LocalContext.current
@@ -1900,7 +1715,6 @@ fun CompDetailSheetContent(
             }
         }
         RiotLegalFooter()
-        }
     }
 
     // Unlock popup: opens when any locked champion on this page is

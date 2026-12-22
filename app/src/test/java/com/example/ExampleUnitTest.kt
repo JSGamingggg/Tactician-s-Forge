@@ -1548,97 +1548,23 @@ class ExampleUnitTest {
         assertEquals("Ashe Lulu", peekPillLabel("Ashe Lulu"))
         assertEquals(18, peekPillLabel("A Very Long Comp Title Here").length)
         assertTrue(peekPillLabel("A Very Long Comp Title Here").endsWith("…"))
-        // Tap routing (tap-behaviour fix, Jordon 22 Dec 2026 11:45):
-        // a bubble/pill tap only toggles pill <-> peek — it can never
-        // open the drawer. Minimised pill tap -> peek card.
+        // Tap routing: only a minimised peek in bubble state turns the
+        // bubble tap into an expand; everything else toggles the drawer.
         assertEquals(
             OverlayBubbleTapAction.EXPAND_PEEK,
-            resolveBubbleTapAction(isDrawerOpen = false, hasPeekComp = true, peekMinimised = true)
-        )
-        // Peek card showing -> bubble tap minimises back to the pill.
-        assertEquals(
-            OverlayBubbleTapAction.MINIMISE_PEEK,
-            resolveBubbleTapAction(isDrawerOpen = false, hasPeekComp = true, peekMinimised = false)
-        )
-        // No peek comp pinned -> bubble tap does nothing.
-        assertEquals(
-            OverlayBubbleTapAction.NONE,
-            resolveBubbleTapAction(isDrawerOpen = false, hasPeekComp = false, peekMinimised = true)
+            resolveBubbleTapAction(isBubbleState = true, hasPeekComp = true, peekMinimised = true)
         )
         assertEquals(
-            OverlayBubbleTapAction.NONE,
-            resolveBubbleTapAction(isDrawerOpen = false, hasPeekComp = false, peekMinimised = false)
-        )
-        // Drawer already open -> a bubble tap only collapses it.
-        assertEquals(
-            OverlayBubbleTapAction.COLLAPSE_DRAWER,
-            resolveBubbleTapAction(isDrawerOpen = true, hasPeekComp = true, peekMinimised = true)
+            OverlayBubbleTapAction.TOGGLE_DRAWER,
+            resolveBubbleTapAction(isBubbleState = true, hasPeekComp = true, peekMinimised = false)
         )
         assertEquals(
-            OverlayBubbleTapAction.COLLAPSE_DRAWER,
-            resolveBubbleTapAction(isDrawerOpen = true, hasPeekComp = false, peekMinimised = false)
+            OverlayBubbleTapAction.TOGGLE_DRAWER,
+            resolveBubbleTapAction(isBubbleState = true, hasPeekComp = false, peekMinimised = true)
         )
-    }
-
-    @Test
-    fun `no sequence of bubble or pill taps opens the drawer`() {
-        // Simulate every reachable (drawerOpen, hasPeek, minimised)
-        // state and hammer bubble taps: applying the routing result
-        // must never transition into the drawer-open state. The
-        // drawer state is only ever left (collapse), never entered.
-        data class Sim(val drawerOpen: Boolean, val minimised: Boolean)
-        for (hasPeek in listOf(false, true)) {
-            for (start in listOf(Sim(false, false), Sim(false, true), Sim(true, false), Sim(true, true))) {
-                var state = start
-                repeat(12) {
-                    val action = resolveBubbleTapAction(
-                        isDrawerOpen = state.drawerOpen,
-                        hasPeekComp = hasPeek,
-                        peekMinimised = state.minimised
-                    )
-                    assertTrue(
-                        "bubble tap opened the drawer from $state (hasPeek=$hasPeek)",
-                        action != OverlayBubbleTapAction.COLLAPSE_DRAWER || state.drawerOpen
-                    )
-                    state = when (action) {
-                        OverlayBubbleTapAction.EXPAND_PEEK -> state.copy(minimised = false)
-                        OverlayBubbleTapAction.MINIMISE_PEEK -> state.copy(minimised = true)
-                        OverlayBubbleTapAction.COLLAPSE_DRAWER -> state.copy(drawerOpen = false)
-                        OverlayBubbleTapAction.NONE -> state
-                    }
-                    assertTrue(
-                        "bubble tap sequence reached drawer-open from $start (hasPeek=$hasPeek)",
-                        !state.drawerOpen || start.drawerOpen
-                    )
-                }
-            }
-        }
-    }
-
-    @Test
-    fun `drawer opens only via the peek card explicit expand control`() {
-        // The expand control is live only while the peek card is
-        // actually showing: not from the minimised pill, not with no
-        // peek comp, and not while the drawer is already open.
-        assertTrue(
-            com.example.overlay.resolvePeekExpandControlAction(
-                isDrawerOpen = false, hasPeekComp = true, peekMinimised = false
-            )
-        )
-        assertFalse(
-            com.example.overlay.resolvePeekExpandControlAction(
-                isDrawerOpen = false, hasPeekComp = true, peekMinimised = true
-            )
-        )
-        assertFalse(
-            com.example.overlay.resolvePeekExpandControlAction(
-                isDrawerOpen = false, hasPeekComp = false, peekMinimised = false
-            )
-        )
-        assertFalse(
-            com.example.overlay.resolvePeekExpandControlAction(
-                isDrawerOpen = true, hasPeekComp = true, peekMinimised = false
-            )
+        assertEquals(
+            OverlayBubbleTapAction.TOGGLE_DRAWER,
+            resolveBubbleTapAction(isBubbleState = false, hasPeekComp = true, peekMinimised = true)
         )
     }
 

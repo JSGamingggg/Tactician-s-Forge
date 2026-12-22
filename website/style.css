@@ -1499,3 +1499,64 @@ html.bigtext body{zoom:1.18}
 .movers-card{margin-top:14px}
 /* Builder board stays visible while scrolling the picker, so tap-place
    feedback and drag-place (picker -> board) both work on a phone. */
+
+/* ---------- Solver phone pass (22 Dec 2026) ----------
+   Jordon: "Solver is a lot better on website than mobile." Measured on
+   the live site at 390x844 before this pass: the quick-picker card
+   pushed the picked strip to y=1045 and the first picker section to
+   y=1264 (viewport 844); after 5 picks the ranked results began
+   1,841px below the fold and the picked strip was off-screen, so
+   picking gave no visible feedback; the chip lists sat in a 220px
+   inner scroll box holding 1,148px of chips (60 champions). Every
+   rule below is inside the phone media query, or display:none
+   outside it — desktop rendering and behaviour are unchanged. */
+.finder-jump{display:none}
+@media (max-width:899px){
+  /* Best-fit bar: rendered by finderJumpPaint once anything is
+     picked; one tap jumps to the results. It floats above the bottom
+     nav (the site's toast/actionbar perch) rather than sticking under
+     the top bar, because the top bar's height is not constant on
+     phones — the LIVE/PBE switch wraps to its own row in the
+     ~380-460px band (measured 61px at 360px wide, 107px at 390px,
+     74px at 600px+), so no single sticky offset sits under it
+     everywhere. The bottom perch is constant at every width. */
+  .finder-jump:not([hidden]){display:flex; align-items:center; gap:10px;
+    position:fixed; left:12px; right:12px; z-index:35;
+    bottom:calc(var(--nav-h) + var(--pill-clear) + 8px);
+    background:var(--card2); border:1.5px solid var(--gold); border-radius:999px;
+    padding:5px 6px 5px 14px; box-shadow:0 6px 20px rgba(0,0,0,.45)}
+  /* While the bar floats, keep the last results clear of it. */
+  .finder-view:has(.finder-jump:not([hidden])){padding-bottom:72px}
+  .finder-jump .fj-text{flex:1; min-width:0; font-size:13.5px; color:var(--muted);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .finder-jump .fj-text b{color:var(--gold)}
+  .finder-jump .fj-btn{flex:none; min-height:44px; padding:8px 14px; border-radius:999px;
+    border:1.5px solid var(--gold); background:var(--gold); color:#241A02;
+    font-weight:900; font-size:13.5px; cursor:pointer}
+  /* Jump target clears the tallest phone top bar (107px, switch row
+     included) with a small margin; at widths where the bar is
+     shorter this just leaves a little air above the results. */
+  .finder-view #finderResults{scroll-margin-top:116px}
+  /* Picker sections in thumb order: units, components (the page's own
+     "direction signal"), items, augments, traits. The two desktop
+     column wrappers dissolve so the sections order as one column;
+     at 900px+ the grid and its DOM order are exactly as before. */
+  .finder-view .builder-layout{display:flex; flex-direction:column}
+  .finder-view .builder-layout>div{display:contents}
+  .finder-view .finder-sec-units{order:1}
+  .finder-view .finder-sec-comps{order:2}
+  .finder-view .finder-sec-items{order:3}
+  .finder-view .finder-sec-augs{order:4}
+  .finder-view .finder-sec-traits{order:5}
+  /* Chip lists get a phone-sized scroll area instead of a 220px slit. */
+  .finder-view .finder-chips{max-height:52dvh}
+  /* 16px search text stops iOS Safari's focus auto-zoom. */
+  .finder-view .search{font-size:16px}
+  /* Quick picker: JS wraps it in this details at phone widths only
+     (condWrappedHtml); its own card goes flush inside, and its h2 is
+     the summary's job there. */
+  .cond-details>summary{cursor:pointer; font-weight:800; font-size:16px; color:var(--text);
+    display:flex; align-items:center; gap:6px}
+  .cond-details .cond-box{border:none; background:transparent; padding:0; margin:10px 0 0; width:auto}
+  .cond-details .cond-box h2{display:none}
+}

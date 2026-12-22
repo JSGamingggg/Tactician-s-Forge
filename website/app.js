@@ -4976,22 +4976,30 @@ function finderListHtml(kind) {
     ${list.length > shown.length ? `<p class="muted small">Showing ${shown.length} of ${list.length} — search to narrow the list. Selected ones always come first.</p>` : ""}`;
 }
 function finderSelectorHtml(kind, title, desc, placeholder) {
-  /* Every option section starts collapsed; tap the heading to open it. */
-  return `<details class="card finder-section">
+  /* Every option section starts collapsed; tap the heading to open it.
+     The finder-sec-<kind> class lets the phone layout re-order the
+     sections by usefulness (units, components, items, augments, traits)
+     without touching the desktop two-column DOM order. */
+  return `<details class="card finder-section finder-sec-${kind}">
     <summary>${esc(title)} <span class="pill" id="finderCount-${kind}">${finderUI[kind].length} selected</span></summary>
     <p class="meta">${esc(desc)}</p>
     <input class="search" type="search" data-fq="${kind}" placeholder="${esc(placeholder)}" value="${esc(finderUI.q[kind])}" autocomplete="off" style="margin-top:10px">
     <div id="finderList-${kind}">${finderListHtml(kind)}</div>
   </details>`;
 }
-function finderResultsHtml() {
+/* The Solver ranking, shared by the results list and the phone
+   jump bar (finderJumpPaint). Same overlap order as always — this
+   extraction changes no ranking, it just lets both surfaces read
+   one computation. finderLastSummary is refreshed on every call. */
+let finderLastSummary = { total: 0, count: 0, top: null };
+function finderScored() {
   const owned = {
     units: new Set(finderUI.units), items: new Set(finderUI.items),
     augs: new Set(finderUI.augs), traits: new Set(finderUI.traits),
     comps: new Set(finderUI.comps || [])
   };
   const total = owned.units.size + owned.items.size + owned.augs.size + owned.traits.size + owned.comps.size;
-  if (!total) return `<div class="empty">What do I play? Tick what your spot already has — early units, components, items or augments — and several lines will be ranked by overlap, never one dictated answer.</div>`;
+  if (!total) return { total: 0, scored: [] };
   const scored = compsForEnv().map(c => {
     const boardUnits = (c.hex || []).map(h => h.unit);
     const boardItems = Array.from(new Set((c.hex || []).flatMap(h => h.items || [])));
@@ -5022,6 +5030,12 @@ function finderResultsHtml() {
       (b.mTraits.length - a.mTraits.length) ||
       ((a.c.avgPlacement ?? 99) - (b.c.avgPlacement ?? 99)) ||
       a.c.title.localeCompare(b.c.title));
+  return { total, scored };
+}
+function finderResultsHtml() {
+  const { total, scored } = finderScored();
+  finderLastSummary = { total, count: scored.length, top: scored.length ? scored[0].c.title : null };
+  if (!total) return `<div class="empty">What do I play? Tick what your spot already has — early units, components, items or augments — and several lines will be ranked by overlap, never one dictated answer.</div>`;
   if (!scored.length) return `<div class="empty">No ${env === "pbe" ? "PBE" : "LIVE"} comp overlaps with that selection yet.</div>`;
   const shown = scored.slice(0, 20);
   const augDataMissing = !compsForEnv().some(c => (c.augments || []).length);
@@ -5089,7 +5103,37 @@ function finderPaint() {
   if (results) results.innerHTML = finderResultsHtml();
   const picked = $("#finderPicked");
   if (picked) picked.innerHTML = finderPickedHtml();
+  finderJumpPaint();
   finderSave();
+}
+/* Phone jump bar (22 Dec 2026): on a phone the ranked results sit far
+   below the pickers, so picking gave no visible feedback. This slim
+   bar floats above the bottom nav once anything is picked and names
+   the current best fit; its button jumps straight to the results.
+   It is display:none at desktop widths (CSS), so desktop is untouched. */
+function finderJumpPaint() {
+  const bar = $("#finderJump");
+  if (!bar) return;
+  const s = finderLastSummary;
+  if (s.total > 0 && s.count > 0 && s.top) {
+    bar.innerHTML = `<span class="fj-text">★ <b>${esc(s.top)}</b> · ${s.count} match${s.count === 1 ? "" : "es"} · ${s.total} pick${s.total === 1 ? "" : "s"}</span><button type="button" class="fj-btn" data-fjump>Best matches ↓</button>`;
+    bar.hidden = false;
+  } else {
+    bar.hidden = true;
+    bar.innerHTML = "";
+  }
+}
+/* On phones the "I got…" quick picker is a whole second tool stacked
+   above the Solver — it pushed the picked strip and the first picker
+   past the first screen. There it starts collapsed behind its own
+   heading (the site's collapsed-by-default rule); desktop renders it
+   open exactly as before. Decided at render time from the width. */
+function condWrappedHtml() {
+  const inner = condHtml();
+  if (window.matchMedia && window.matchMedia("(max-width: 899px)").matches) {
+    return `<details class="card cond-details"><summary>🎯 I got… what do I play? <span class="muted small">— quick pick</span></summary>${inner}</details>`;
+  }
+  return inner;
 }
 function renderFinder() {
   $("#view").innerHTML = `
@@ -5098,8 +5142,9 @@ function renderFinder() {
     <h1>Solver — what do I play?</h1>
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · Tick your early units, components, items and augments and several lines are ranked by plain overlap — units first, then components that build into the board. You choose; nothing here reads your live game.${compsUpdatedLine() ? " " + esc(compsUpdatedLine()) + "." : ""}</p>
     ${envMirrorLineHtml()}
-    ${condHtml()}
+    ${condWrappedHtml()}
     <div id="finderPicked">${finderPickedHtml()}</div>
+    <div id="finderJump" class="finder-jump" hidden></div>
     <h2>Fine-tune with everything you have</h2>
     <p class="muted small">Tick units, components, items, augments and traits together for a full overlap ranking.</p>
     <p><button type="button" class="fav-toggle" id="finderClear">✕ Clear selection</button>
@@ -5125,6 +5170,7 @@ function renderFinder() {
     if (list) list.innerHTML = finderListHtml(kind);
   }));
   condBindSearch();
+  finderJumpPaint();
   $("#finderClear").addEventListener("click", () => {
     finderUI.units = []; finderUI.items = []; finderUI.augs = []; finderUI.traits = []; finderUI.comps = []; finderUI.contested = false;
     renderFinder();
@@ -5143,6 +5189,12 @@ document.addEventListener("click", e => {
   const i = arr.indexOf(name);
   if (i >= 0) arr.splice(i, 1); else arr.push(name);
   finderPaint();
+});
+document.addEventListener("click", e => {
+  const btn = e.target && e.target.closest ? e.target.closest("[data-fjump]") : null;
+  if (!btn) return;
+  const r = $("#finderResults");
+  if (r) r.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
 /* ---------- PLAYER LOOKUP (Riot ID) ----------

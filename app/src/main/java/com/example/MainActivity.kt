@@ -635,8 +635,21 @@ private fun MainWorkspace(
                                 .fillMaxSize()
                                 .padding(bottom = if (useNavRail) 72.dp else 62.dp)
                             val tabStateHolder = rememberSaveableStateHolder()
+                            // Hoisted + remembered (Part B fluidity): this set was rebuilt inline
+                            // on every recomposition at two call sites below.
+                            val favouriteCompIds = remember(favoritesState) {
+                                (favoritesState as? UiState.Success)?.data
+                                    .orEmpty().map { it.compId.ifBlank { it.id } }.toSet()
+                            }
                             if (overlayPage.isNotBlank()) {
-                                when (overlayPage) {
+                                // Same short fade as the tab Crossfade below, so overlay
+                                // pages no longer hard-cut (Part B fluidity).
+                                Crossfade(
+                                    targetState = overlayPage,
+                                    animationSpec = tween(durationMillis = 135),
+                                    label = "overlayPageCrossfade"
+                                ) { page ->
+                                when (page) {
                                     "builder" -> NativeBuilderScreen(
                                         environment = environment,
                                         onSelectEnvironment = mainViewModel::setEnvironment,
@@ -731,8 +744,7 @@ private fun MainWorkspace(
                                     )
                                     "personal" -> NativePersonalToolsScreen(
                                         comps = metaComps,
-                                        favouriteIds = (favoritesState as? UiState.Success)?.data
-                                            .orEmpty().map { it.compId.ifBlank { it.id } }.toSet(),
+                                        favouriteIds = favouriteCompIds,
                                         onToggleFavourite = mainViewModel::toggleFavorite,
                                         onBack = { overlayPage = "" },
                                         modifier = contentModifier
@@ -753,6 +765,7 @@ private fun MainWorkspace(
                                         modifier = contentModifier
                                     )
                                     else -> Unit
+                                }
                                 }
                             } else {
                         Crossfade(
@@ -775,8 +788,7 @@ private fun MainWorkspace(
                                         liveVersionInfo = liveVersionInfo,
                                         environment = environment,
                                         comps = metaComps,
-                                        favouriteCompIds = (favoritesState as? UiState.Success)?.data
-                                            .orEmpty().map { it.compId.ifBlank { it.id } }.toSet(),
+                                        favouriteCompIds = favouriteCompIds,
                                         onOpenComp = { compId ->
                                             openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
                                             navigateToTab(AppTab.META)

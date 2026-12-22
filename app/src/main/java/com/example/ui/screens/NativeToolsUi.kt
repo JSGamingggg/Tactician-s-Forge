@@ -218,7 +218,7 @@ internal fun WebSelect(label: String, value: String, options: List<String>,
                 Column {
                     if (searchable) WebSearch(q, "Search…", { q = it })
                     LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                        items(shown) { option ->
+                        items(shown, key = { it }) { option ->
                             Text(option, color = if (option == value) WebGold else WebText,
                                 fontSize = 15.sp, modifier = Modifier.fillMaxWidth()
                                     .clickable { onSelect(option); open = false }

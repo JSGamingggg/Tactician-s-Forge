@@ -742,7 +742,7 @@ function champPopupHtml(name, contextItems, hasContextItems) {
     : `<span class="muted small">${hasContextItems ? "No items on this board." : "No suggested items."}</span>`;
   return `<button class="champ-pop-close" data-champpop-close aria-label="Close">✕</button>
     <div class="champ-pop-head">
-      <span class="face${cost ? " c" + cost : ""}"><span class="init">${esc(initials(displayName))}</span>${iconUrl ? `<img src="${esc(iconUrl)}" alt="${esc(displayName)}">` : ""}</span>
+      <span class="face${cost ? " c" + cost : ""}"><span class="init">${esc(initials(displayName))}</span>${iconUrl ? `<img src="${esc(iconUrl)}" alt="${esc(displayName)}" loading="lazy" decoding="async">` : ""}</span>
       <div><b>${esc(displayName)}</b>
       <div class="tag-row" style="margin:4px 0 0">${cost ? costPill(cost) : ""}<span class="pill gold">Set ${LIVE_SET_NUM}</span></div></div>
     </div>

@@ -88,6 +88,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
@@ -103,6 +104,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -119,6 +121,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -202,6 +206,7 @@ import com.example.ui.screens.patchChipsFor
 import com.example.ui.screens.relAgoText
 import com.example.ui.screens.rememberNativeCatalog
 import com.example.ui.screens.unlockFor
+import com.example.ui.screens.UnlockInfo
 import com.example.ui.screens.groupCompsByTier
 import com.example.data.model.hasRealStats
 import com.example.ui.theme.ArcaneCyan
@@ -495,6 +500,104 @@ internal fun resolvePeekWidthDp(screenWidthDp: Int, screenHeightDp: Int): Int {
     return if (screenWidthDp > screenHeightDp) minOf(420, usable) else minOf(320, usable)
 }
 
+/* ---- Peek minimise + lock awareness (Jordon 22 Dec 2026) ----
+   "Make it so the pinned item is able to be minimised as its too big
+   and obnoxious" + "overlay does not show locked champions". The
+   expanded peek card carries a minimise control; minimised it is a
+   small pill only. A manual minimise is persisted (LocalPreferencesStore)
+   and is NEVER undone by stage changes, timers or restarts — only his
+   tap on the minimised bubble/pill expands it again, and that tap
+   re-expands the card instead of opening the drawer. */
+enum class OverlayPeekPresentation {
+    HIDDEN,
+    EXPANDED,
+    MINIMISED
+}
+
+internal fun resolvePeekPresentation(
+    hasPeek: Boolean,
+    minimised: Boolean
+): OverlayPeekPresentation = when {
+    !hasPeek -> OverlayPeekPresentation.HIDDEN
+    minimised -> OverlayPeekPresentation.MINIMISED
+    else -> OverlayPeekPresentation.EXPANDED
+}
+
+/** Short label for the minimised pill: the comp title, capped so the
+ *  pill stays a pill. */
+internal fun peekPillLabel(title: String): String {
+    val clean = title.trim()
+    return if (clean.length <= 18) clean else clean.take(17).trimEnd() + "…"
+}
+
+enum class OverlayBubbleTapAction {
+    TOGGLE_DRAWER,
+    EXPAND_PEEK
+}
+
+/** A bubble tap while the peek is minimised re-expands the card; every
+ *  other tap keeps the long-standing toggle-drawer behaviour. */
+internal fun resolveBubbleTapAction(
+    isBubbleState: Boolean,
+    hasPeekComp: Boolean,
+    peekMinimised: Boolean
+): OverlayBubbleTapAction =
+    if (isBubbleState && hasPeekComp && peekMinimised) {
+        OverlayBubbleTapAction.EXPAND_PEEK
+    } else {
+        OverlayBubbleTapAction.TOGGLE_DRAWER
+    }
+
+/** Temporary item holder while a locked unit is unavailable: the
+ *  comp's early item holder when it is not itself locked, else the
+ *  first non-locked opener. Null when the comp names neither. */
+internal fun overlayLockHolder(comp: MetaComp, lockedNames: Set<String>): String? {
+    val holder = comp.earlyItemHolder.trim()
+    if (holder.isNotEmpty() && holder !in lockedNames) return holder
+    return comp.earlyUnits.firstOrNull { it !in lockedNames }
+}
+
+/** One glanceable lock line for the peek card. When a unit in the
+ *  current (first) stage plan is locked, the coach says who holds
+ *  items until it unlocks; otherwise it just names the locked units.
+ *  Real unlock data only — null when nothing is locked. */
+internal fun overlayPeekLockLine(comp: MetaComp, locked: List<UnlockInfo>): String? {
+    if (locked.isEmpty()) return null
+    val lockedNames = locked.map { it.name }.toSet()
+    val stage = comp.levelGuideStages.firstOrNull()
+    val stageUnits = stage?.units?.takeIf { it.isNotEmpty() }
+        ?: overlayPeekContent(comp).boardUnits.take(4)
+    val lockedInStage = locked.firstOrNull { it.name in stageUnits }
+    if (lockedInStage != null) {
+        val holder = overlayLockHolder(comp, lockedNames)
+        return if (holder != null) {
+            "🔓 ${lockedInStage.name} locked — hold items on $holder until it unlocks"
+        } else {
+            "🔓 ${lockedInStage.name} locked — quest in the overlay unlock path"
+        }
+    }
+    return "🔓 Locked: " + locked.joinToString(", ") { it.name }
+}
+
+/** Stage-coach lock line for the drawer: the first stage whose units
+ *  include a locked unit gets a hold-items call, from the same real
+ *  unlock data. Null when no stage involves a locked unit. */
+internal fun overlayStageLockLine(comp: MetaComp, locked: List<UnlockInfo>): String? {
+    if (locked.isEmpty()) return null
+    val lockedNames = locked.map { it.name }.toSet()
+    val stage = comp.levelGuideStages.firstOrNull { s ->
+        s.units.any { it in lockedNames }
+    } ?: return null
+    val lockedName = stage.units.first { it in lockedNames }
+    val label = stage.levelLabel.ifBlank { "This stage" }
+    val holder = overlayLockHolder(comp, lockedNames)
+    return if (holder != null) {
+        "🔓 $label: $lockedName is locked — hold its items on $holder until it unlocks."
+    } else {
+        "🔓 $label: $lockedName is locked — finish its quest first (Unlock path below)."
+    }
+}
+
 data class OverlayDrawerDimensions(
     val widthDp: Dp,
     val maxHeightDp: Dp,
@@ -648,6 +751,8 @@ internal class OverlayBaubleGestureController(
     private val onDraggingChanged: (Boolean) -> Unit,
     private val onPositionUpdated: (Int, Int) -> Unit,
     private val onTap: () -> Unit,
+    private val secondaryTapRegionProvider: () -> IntArray? = { null },
+    private val onSecondaryTap: () -> Unit = {},
     private val isOverCloseZoneProvider: (Int, Int, Int, Int, OverlayWindowBounds) -> Boolean = { _, _, _, _, _ -> false },
     private val onCloseZoneHoverChanged: (Boolean) -> Unit = {},
     private val onDropInCloseZone: () -> Unit = {}
@@ -728,7 +833,19 @@ internal class OverlayBaubleGestureController(
                     )
                     onPositionUpdated(clampedX, clampedY)
                 } else {
-                    onTap()
+                    // A tap inside the secondary region (the peek
+                    // card's minimise control) is a secondary tap,
+                    // not a bubble tap — children never see touches,
+                    // so the region is checked here in raw coords.
+                    val region = secondaryTapRegionProvider()
+                    if (region != null && region.size == 4 &&
+                        rawX >= region[0] && rawX < region[2] &&
+                        rawY >= region[1] && rawY < region[3]
+                    ) {
+                        onSecondaryTap()
+                    } else {
+                        onTap()
+                    }
                 }
                 moved = false
                 true
@@ -790,6 +907,10 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     private val ghostModeState = mutableStateOf(false)
     private val autoHideState = mutableStateOf(false)
     private var autoHideJob: Job? = null
+    private val peekMinimisedState = mutableStateOf(false)
+    // Minimise control bounds inside the bubble window ([l,t,r,b] px),
+    // reported by the peek card; converted to screen coords at tap time.
+    private var peekMinimiseBoundsInWindowPx: IntArray? = null
     private val customWidthDpState = mutableStateOf<Float?>(null)
     private val customHeightDpState = mutableStateOf<Float?>(null)
     private var savedExpandedOriginPx: Pair<Int, Int>? = null
@@ -835,6 +956,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         prefsStore = LocalPreferencesStore(this)
         overlayOpacityState.floatValue = prefsStore.readOverlayOpacity()
         autoHideState.value = prefsStore.readOverlayAutoHide()
+        peekMinimisedState.value = prefsStore.readOverlayPeekMinimised()
         // Ghost never restarts click-through: it is session-only by design.
         ghostModeState.value = false
         metaRepository = MetaRepository(this)
@@ -1395,12 +1517,35 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         syncDrawerWindowState(isOpen)
     }
 
+    /** Manual peek minimise/expand. Persisted immediately: a minimise
+     *  survives stage changes, overlay restarts and app restarts, and
+     *  nothing but his own tap on the minimised bubble/pill undoes it. */
+    private fun setPeekMinimised(minimised: Boolean) {
+        peekMinimisedState.value = minimised
+        prefsStore.saveOverlayPeekMinimised(minimised)
+    }
+
     private fun toggleDrawerExpanded() {
         // Bubble is the ghost escape hatch: tapping it leaves ghost mode
         // and collapses to the pinned-comp peek bubble.
         if (ghostModeState.value) {
             setGhostMode(false)
             transitionDisplayState(OverlayDisplayState.BUBBLE)
+            return
+        }
+        // Minimised peek: the first tap re-expands the card instead of
+        // opening the drawer (Jordon 22 Dec 2026).
+        val tapAction = resolveBubbleTapAction(
+            isBubbleState = displayState.value == OverlayDisplayState.BUBBLE,
+            hasPeekComp = resolvePeekComp(
+                allComps = allCompsState.value,
+                favoriteDocs = favoriteDocsState.value,
+                selectedCompId = sessionState.selectedCompId
+            ) != null,
+            peekMinimised = peekMinimisedState.value
+        )
+        if (tapAction == OverlayBubbleTapAction.EXPAND_PEEK) {
+            setPeekMinimised(false)
             return
         }
         val nextState = toggleOverlayDisplayState(displayState.value)
@@ -1656,7 +1801,12 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                             favoriteDocs = favoriteDocsState.value,
                             selectedCompId = sessionState.selectedCompId
                         ),
-                        ghostMode = ghostModeState.value
+                        ghostMode = ghostModeState.value,
+                        peekMinimised = peekMinimisedState.value,
+                        onMinimisePeek = { setPeekMinimised(true) },
+                        onMinimiseBoundsChanged = { bounds ->
+                            peekMinimiseBoundsInWindowPx = bounds
+                        }
                     )
                 }
             }
@@ -1685,6 +1835,30 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                     }
                 },
                 onTap = { performClick() },
+                secondaryTapRegionProvider = {
+                    // The minimise control only exists while the
+                    // expanded peek card is actually on screen.
+                    val local = peekMinimiseBoundsInWindowPx
+                    val peekOnScreen = displayState.value == OverlayDisplayState.BUBBLE &&
+                        !peekMinimisedState.value &&
+                        !isDraggingState.value &&
+                        resolvePeekComp(
+                            allComps = allCompsState.value,
+                            favoriteDocs = favoriteDocsState.value,
+                            selectedCompId = sessionState.selectedCompId
+                        ) != null
+                    if (local == null || !peekOnScreen) {
+                        null
+                    } else {
+                        intArrayOf(
+                            bubbleLayoutParams.x + local[0],
+                            bubbleLayoutParams.y + local[1],
+                            bubbleLayoutParams.x + local[2],
+                            bubbleLayoutParams.y + local[3]
+                        )
+                    }
+                },
+                onSecondaryTap = { setPeekMinimised(true) },
                 isOverCloseZoneProvider = { bubbleLeft, bubbleTop, bubbleW, bubbleH, bounds ->
                     isBaubleInCloseZone(
                         bubbleLeftPx = bubbleLeft,
@@ -1823,7 +1997,10 @@ private fun OverlayFloatingBauble(
     overlayOpacity: Float,
     onToggleDrawer: () -> Unit,
     peekComp: MetaComp? = null,
-    ghostMode: Boolean = false
+    ghostMode: Boolean = false,
+    peekMinimised: Boolean = false,
+    onMinimisePeek: () -> Unit = {},
+    onMinimiseBoundsChanged: (IntArray?) -> Unit = {}
 ) {
     val dragScale by animateFloatAsState(
         targetValue = when {
@@ -1856,13 +2033,36 @@ private fun OverlayFloatingBauble(
             "Ghost mode on: panel is click-through. Tap bubble to exit ghost and collapse"
         isDrawerOpen ->
             "Collapse Tactician's Forge Live Match Overlay or drag to bottom to close"
+        peekComp != null && peekMinimised ->
+            "Pinned comp ${peekComp.title} is minimised. Tap to show the card again, drag to move, drag to bottom to close"
         peekComp != null ->
             "Pinned comp ${peekComp.title}. Tap to open overlay, drag to move, drag to bottom to close"
         else ->
             "Open Tactician's Forge Live Match Overlay or drag to bottom to close"
     }
     val configuration = LocalConfiguration.current
-    val peek = if (!isDrawerOpen && !isDragging) peekComp?.let { overlayPeekContent(it) } else null
+    val peekContent = if (!isDrawerOpen && !isDragging) peekComp?.let { overlayPeekContent(it) } else null
+    val presentation = resolvePeekPresentation(peekContent != null, peekMinimised)
+    val peek = if (presentation == OverlayPeekPresentation.EXPANDED) peekContent else null
+    // Lock awareness: same guides unlock data as the app (32 unlockable
+    // champions); locked units are badged in the roster line and get a
+    // coach line under the stage plan.
+    val catalog = rememberNativeCatalog()
+    val lockedInfos = remember(peekComp, catalog) {
+        val comp = peekComp
+        if (comp == null || catalog == null) {
+            emptyList()
+        } else {
+            val names = (comp.hexPlacements.map { it.unitName } + comp.coreUnits).distinct()
+            names.mapNotNull { catalog.unlockFor(it) }
+        }
+    }
+    val lockedNames = remember(lockedInfos) { lockedInfos.map { it.name }.toSet() }
+    val lockLine = if (peek != null && peekComp != null) {
+        overlayPeekLockLine(peekComp, lockedInfos)
+    } else {
+        null
+    }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
 
@@ -1944,16 +2144,65 @@ private fun OverlayFloatingBauble(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "📌 " + peek.title,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = BrightGold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    // Minimise control (Jordon 22 Dec 2026). Physical
+                    // taps never reach children — the root gesture
+                    // controller owns every touch — so this chip only
+                    // REPORTS its bounds; the service turns a tap
+                    // inside them into the minimise. The semantics
+                    // click covers switch/TalkBack activation.
+                    DisposableEffect(Unit) {
+                        onDispose { onMinimiseBoundsChanged(null) }
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(SlateElevated)
+                            .border(1.dp, SlateOutline, CircleShape)
+                            .onGloballyPositioned { coords ->
+                                val pos = coords.positionInWindow()
+                                onMinimiseBoundsChanged(
+                                    intArrayOf(
+                                        pos.x.roundToInt(),
+                                        pos.y.roundToInt(),
+                                        (pos.x + coords.size.width).roundToInt(),
+                                        (pos.y + coords.size.height).roundToInt()
+                                    )
+                                )
+                            }
+                            .semantics {
+                                contentDescription = "Minimise pinned comp card"
+                                onClick(label = "Minimise pinned comp card") {
+                                    onMinimisePeek()
+                                    true
+                                }
+                            }
+                            .testTag("overlay_peek_minimise")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Remove,
+                            contentDescription = null,
+                            tint = MistText,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
                 Text(
-                    text = "📌 " + peek.title,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = BrightGold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = peek.boardUnits.joinToString(" · "),
+                    text = peek.boardUnits.joinToString(" · ") { name ->
+                        if (name in lockedNames) "$name 🔒" else name
+                    },
                     fontSize = 11.sp,
                     color = MistText,
                     maxLines = 2,
@@ -1986,6 +2235,52 @@ private fun OverlayFloatingBauble(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                lockLine?.let { line ->
+                    Text(
+                        text = line,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = BrightGold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+    if (presentation == OverlayPeekPresentation.MINIMISED && peekContent != null) {
+        Spacer(Modifier.width(6.dp))
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = DeepSlate.copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, BrightGold.copy(alpha = 0.65f)),
+            shadowElevation = 8.dp,
+            modifier = Modifier
+                .graphicsLayer {
+                    alpha = clampOverlayOpacity(overlayOpacity).coerceAtLeast(0.85f)
+                }
+                .testTag("overlay_peek_pill")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(text = "📌", fontSize = 10.sp, maxLines = 1)
+                Text(
+                    text = peekPillLabel(peekContent.title),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = BrightGold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = BrightGold,
+                    modifier = Modifier.size(13.dp)
+                )
             }
         }
     }
@@ -2690,6 +2985,12 @@ private fun OverlayDrawerContent(
                                                     )
                                                 }
                                             }
+                                            val inspectorCatalog = rememberNativeCatalog()
+                                            OverlayUnlockCard(
+                                                info = inspectorCatalog?.unlockFor(profile.name),
+                                                comp = selectedComp,
+                                                onClose = null
+                                            )
                                             ChampionDetailSheetContent(
                                                 profile = profile,
                                                 onClose = null,
@@ -3624,6 +3925,23 @@ private fun OverlayCompLeftDetailPane(
                 fontSize = 10.sp,
                 color = MutedSlateText
             )
+            // Lock awareness (Jordon 22 Dec 2026): the overlay never
+            // passed lock data down, so locked units were unbadged on
+            // the board and roster and tapping one did nothing. Same
+            // guides unlock data as the app; tapping a locked unit
+            // opens its unlock card right here in the overlay.
+            val detailCatalog = rememberNativeCatalog()
+            val lockedUnits = remember(comp.id, detailCatalog) {
+                if (detailCatalog == null) {
+                    emptySet()
+                } else {
+                    (comp.hexPlacements.map { it.unitName } + comp.coreUnits)
+                        .distinct()
+                        .filter { detailCatalog.unlockFor(it) != null }
+                        .toSet()
+                }
+            }
+            var unlockPopupInfo by remember(comp.id) { mutableStateOf<UnlockInfo?>(null) }
             TftInteractiveHexBoard(
                 comp = if (mirrored) {
                     comp.copy(hexPlacements = comp.hexPlacements.map { it.copy(col = 6 - it.col) })
@@ -3632,8 +3950,19 @@ private fun OverlayCompLeftDetailPane(
                 },
                 champions = champions,
                 onChampionClick = onChampionClick,
-                compact = true
+                compact = true,
+                lockedUnits = lockedUnits,
+                onLockedUnitTap = { unit ->
+                    unlockPopupInfo = detailCatalog?.unlockFor(unit.unitName)
+                }
             )
+            unlockPopupInfo?.let { info ->
+                OverlayUnlockCard(
+                    info = info,
+                    comp = comp,
+                    onClose = { unlockPopupInfo = null }
+                )
+            }
             OverlayProofSections(comp = comp)
 
             CompFullBoardRosterSection(
@@ -3641,7 +3970,11 @@ private fun OverlayCompLeftDetailPane(
                 champions = champions,
                 allComps = allComps,
                 onChampionClick = onChampionClick,
-                compact = true
+                compact = true,
+                lockedUnits = lockedUnits,
+                onLockedUnitClick = { name ->
+                    unlockPopupInfo = detailCatalog?.unlockFor(name)
+                }
             )
 
             if (comp.augmentPriorities.isNotEmpty()) {
@@ -3696,6 +4029,27 @@ private fun OverlayLevelGuideRightPane(
                 onChampionClick = onChampionClick,
                 compact = true
             )
+            // Stage coach accounts for locks: if a stage fields a
+            // locked unit, say who holds its items until it unlocks.
+            val guideCatalog = rememberNativeCatalog()
+            val guideLocked = remember(comp.id, guideCatalog) {
+                if (guideCatalog == null) {
+                    emptyList()
+                } else {
+                    (comp.hexPlacements.map { it.unitName } + comp.coreUnits)
+                        .distinct()
+                        .mapNotNull { guideCatalog.unlockFor(it) }
+                }
+            }
+            overlayStageLockLine(comp, guideLocked)?.let { line ->
+                Text(
+                    text = line,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = BrightGold,
+                    modifier = Modifier.testTag("overlay_stage_lock_line")
+                )
+            }
             OverlayConditionalLines(comp)
         }
     }
@@ -4199,6 +4553,96 @@ private fun OverlayOpacityPresetChip(
     }
 }
 
+
+/* Compact unlock card shown inside the overlay when a locked unit
+   is tapped (board, roster) or inspected: exact quest + level gate +
+   until-they-unlock holder advice, same guides data and wording as
+   the app's unlock popup. Renders nothing for unlocked champions. */
+@Composable
+private fun OverlayUnlockCard(
+    info: UnlockInfo?,
+    comp: MetaComp?,
+    onClose: (() -> Unit)?
+) {
+    if (info == null) return
+    val catalog = rememberNativeCatalog()
+    val holder = remember(info.name, comp?.id, catalog) {
+        val c = comp ?: return@remember null
+        val lockedNames = if (catalog == null) {
+            setOf(info.name)
+        } else {
+            (c.hexPlacements.map { it.unitName } + c.coreUnits)
+                .distinct()
+                .filter { catalog.unlockFor(it) != null }
+                .toSet()
+        }
+        overlayLockHolder(c, lockedNames)
+    }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = DeepSlate,
+        border = BorderStroke(1.2.dp, BrightGold.copy(alpha = 0.8f)),
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("overlay_unlock_card_${info.name}")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "🔓 ${info.name} — how to unlock",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = BrightGold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (onClose != null) {
+                    Spacer(Modifier.width(6.dp))
+                    Surface(
+                        onClick = onClose,
+                        shape = CircleShape,
+                        color = SlateElevated,
+                        border = BorderStroke(1.dp, SlateOutline),
+                        modifier = Modifier.size(22.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close unlock card",
+                                tint = MistText,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                text = "${info.condition} " +
+                    (info.level?.let { "Level $it required." } ?: "No level gate.") +
+                    " [Riot fact]",
+                fontSize = 11.sp,
+                color = MistText,
+                lineHeight = 15.sp
+            )
+            Text(
+                text = if (holder != null) {
+                    "Until it unlocks: hold its items on $holder, then swap across. [Curated]"
+                } else {
+                    "Until it unlocks: field your strongest shop units and hold items " +
+                        "on a temporary holder, then swap across. [Curated]"
+                },
+                fontSize = 11.sp,
+                color = MistText,
+                lineHeight = 15.sp
+            )
+        }
+    }
+}
 
 /* ---- Overlay A+B proof sections (20 Dec 2026) ----
    Reads the same guides/patch-diff data as the app screens via

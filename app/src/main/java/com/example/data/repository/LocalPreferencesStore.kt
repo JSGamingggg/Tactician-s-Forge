@@ -381,9 +381,20 @@ class LocalPreferencesStore(context: Context) {
         sharedPrefs.edit().putBoolean(KEY_OVERLAY_AUTO_HIDE, enabled).apply()
     }
 
+    /* Pinned-comp peek minimise (Jordon 22 Dec 2026): once he minimises
+       the peek card it stays minimised across stage changes, overlay
+       restarts and app restarts until he expands it again. */
+    fun readOverlayPeekMinimised(): Boolean =
+        sharedPrefs.getBoolean(KEY_OVERLAY_PEEK_MINIMISED, false)
+
+    fun saveOverlayPeekMinimised(minimised: Boolean) {
+        sharedPrefs.edit().putBoolean(KEY_OVERLAY_PEEK_MINIMISED, minimised).apply()
+    }
+
     companion object {
         const val KEY_OVERLAY_OPACITY = "overlay_opacity_float"
         const val KEY_OVERLAY_AUTO_HIDE = "overlay_auto_hide"
+        const val KEY_OVERLAY_PEEK_MINIMISED = "overlay_peek_minimised"
         const val MIN_OVERLAY_OPACITY = 0.25f
         const val MAX_OVERLAY_OPACITY = 1.0f
         const val DEFAULT_OVERLAY_OPACITY = 0.96f

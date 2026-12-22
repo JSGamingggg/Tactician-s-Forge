@@ -546,6 +546,7 @@ fun TftInteractiveHexBoard(
                                 unit = unit,
                                 environment = comp.environment,
                                 isSelected = isSelected,
+                                locked = unit.unitName in lockedUnits,
                                 hexWidth = hexW,
                                 hexHeight = hexH,
                                 itemIconSize = itemIconSize,
@@ -829,6 +830,7 @@ private fun TftHexUnitBadgesOverlay(
     unit: HexUnitPlacement,
     environment: TftEnvironment,
     isSelected: Boolean,
+    locked: Boolean = false,
     hexWidth: Dp,
     hexHeight: Dp,
     itemIconSize: Dp,
@@ -903,6 +905,28 @@ private fun TftHexUnitBadgesOverlay(
                         }
                     }
                 }
+            }
+        }
+
+        // Padlock badge, top-left of the hex — same dark pill + glyph
+        // as the square board / app faces (Jordon 22 Dec 2026: the
+        // overlay hex board never badged locked units, so locks were
+        // invisible mid-game). Top-left mirrors the carry badge.
+        if (locked) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = 6.dp, y = 3.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xD90A1128))
+                    .padding(horizontal = 1.dp)
+                    .testTag("hex_unit_locked_${unit.row}_${unit.col}")
+            ) {
+                Text(
+                    text = "\uD83D\uDD13",
+                    fontSize = 9.sp,
+                    maxLines = 1
+                )
             }
         }
 

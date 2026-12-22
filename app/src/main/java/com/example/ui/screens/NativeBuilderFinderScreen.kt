@@ -365,8 +365,12 @@ fun NativeBuilderScreen(
                     { traitFilter = it }, Modifier.weight(1f), searchable = true)
             }
             Spacer(Modifier.height(10.dp))
-            val onBoard = units.associate { it.second.name to it.first }
-            val list = data.champions.sortedWith(
+            val onBoard = remember(units) { units.associate { it.second.name to it.first } }
+            // Remembered (Part B fluidity): sorting/filtering the whole champion
+            // catalogue (with per-champion trait lookups) was redone on every
+            // recomposition, e.g. every board tap.
+            val list = remember(data, q, costFilter, traitFilter) {
+                data.champions.sortedWith(
                 compareBy<org.json.JSONObject> { it.optInt("cost") }.thenBy { it.optString("name") })
                 .filter { champ ->
                     (costFilter == "All costs" || champ.optInt("cost").toString() == costFilter.first().toString()) &&
@@ -377,11 +381,12 @@ fun NativeBuilderScreen(
                             it.contains(q, true) || data.traitDisplay(it).contains(q, true)
                         })
                 }
+            }
             if (list.isEmpty()) WebNotice("No champions match that filter.")
             else LazyVerticalGrid(GridCells.Fixed(4), Modifier.height(520.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(list) { champ ->
+                items(list, key = { it.optString("name") }, contentType = { "champion_picker_cell" }) { champ ->
                     val name = champ.optString("name"); val cell = onBoard[name]
                     Column(Modifier.clip(RoundedCornerShape(12.dp)).background(WebBg2)
                         .border(1.dp, if (selected == cell && cell != null) WebGold else WebLine,
@@ -774,7 +779,7 @@ fun NativeFinderScreen(
             "Search augments…", selected.getValue("augs")) { toggle("augs", it) }
 
         WebH2("Best matches")
-        val envComps = comps.filter { it.environment == environment }
+        val envComps = remember(comps, environment) { comps.filter { it.environment == environment } }
         val total = selected.values.sumOf { it.size }
         if (total == 0) {
             WebNotice("What do I play? Tick what your spot already has — early units, components, items or augments — and several lines will be ranked by overlap, never one dictated answer.")
@@ -783,7 +788,10 @@ fun NativeFinderScreen(
         data class Scored(val comp: MetaComp, val boardUnits: List<String>, val boardItems: List<String>,
                           val units: List<String>, val items: List<String>, val augs: List<String>,
                           val traits: List<String>, val compsHeld: List<String>, val need: List<String>)
-        val scored = envComps.map { comp ->
+        // Remembered (Part B fluidity): ranking every comp (with catalogue
+        // champion/item lookups per comp) was redone on every recomposition.
+        val scored = remember(envComps, selected, contested, data) {
+            envComps.map { comp ->
             val boardUnits = comp.hexPlacements.map { it.unitName }
             val boardItems = comp.hexPlacements.flatMap { it.items }.distinct()
             val compTraits = comp.traits.map {
@@ -811,6 +819,7 @@ fun NativeFinderScreen(
                 .thenByDescending { it.traits.size }
                 .thenBy { if (it.comp.avgPlacement > 0) it.comp.avgPlacement else 99.0 }
                 .thenBy { it.comp.title })
+        }
         if (scored.isEmpty()) {
             WebNotice("No ${environment.label} comp overlaps with that selection yet.")
             return@NativePage
@@ -942,7 +951,10 @@ private fun FinderSelector(data: NativeCatalog, kind: String, title: String, des
                            onToggle: (String) -> Unit) {
     var q by rememberSaveable(kind) { mutableStateOf("") }
     data class Option(val name: String, val label: String, val sub: String, val icon: String?)
-    val options = when (kind) {
+    // Remembered (Part B fluidity): building options sorts/maps the whole
+    // catalogue and resolves an icon URL per entry; it was redone on every
+    // recomposition (every keystroke and toggle in this selector).
+    val options = remember(data, kind) { when (kind) {
         "units" -> data.champions.sortedWith(
             compareBy<JSONObject> { it.optInt("cost") }.thenBy { it.optString("name") })
             .map { Option(it.optString("name"), it.optString("name"),
@@ -966,7 +978,7 @@ private fun FinderSelector(data: NativeCatalog, kind: String, title: String, des
         else -> data.traitNames.map {
             Option(it, data.traitDisplay(it), data.traitBreakpoints(it), data.icon("trait", it))
         }
-    }
+    } }
     var open by rememberSaveable(kind) { mutableStateOf(false) }
     WebCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -978,9 +990,11 @@ private fun FinderSelector(data: NativeCatalog, kind: String, title: String, des
         WebCardMeta(desc)
         Spacer(Modifier.height(10.dp))
         WebSearch(q, placeholder, { q = it })
-        val filtered = options.filter {
-            q.isBlank() || it.name.contains(q, true) || it.label.contains(q, true)
-        }.sortedWith(compareByDescending<Option> { it.name in selected }.thenBy { it.name })
+        val filtered = remember(options, q, selected) {
+            options.filter {
+                q.isBlank() || it.name.contains(q, true) || it.label.contains(q, true)
+            }.sortedWith(compareByDescending<Option> { it.name in selected }.thenBy { it.name })
+        }
         val shown = filtered.take(60)
         if (shown.isEmpty()) WebMutedText("Nothing matches that search.")
         else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),

@@ -29,11 +29,19 @@ import com.example.ui.screens.ShareCard
 import com.example.ui.screens.discordShareText
 import com.example.ui.screens.conditionalLogicLines
 import com.example.ui.screens.pivotComps
+import com.example.overlay.OverlayBubbleTapAction
+import com.example.overlay.OverlayPeekPresentation
 import com.example.overlay.overlayPeekContent
+import com.example.overlay.overlayPeekLockLine
+import com.example.overlay.overlayStageLockLine
+import com.example.overlay.peekPillLabel
 import com.example.overlay.resolveAutoHideDelayMs
+import com.example.overlay.resolveBubbleTapAction
 import com.example.overlay.resolveOverlayTouchPolicy
 import com.example.overlay.resolvePeekComp
+import com.example.overlay.resolvePeekPresentation
 import com.example.overlay.resolvePeekWidthDp
+import com.example.ui.screens.UnlockInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -1526,6 +1534,80 @@ class ExampleUnitTest {
         assertEquals(listOf("⚔ Carry items", "🛡 Tank & frontline items", "✦ Other item holders"), roles.map { it.label })
         assertEquals(listOf("Taric", "Annie"), roles[1].holders.map { it.first })
         assertEquals(listOf("Lulu"), roles[2].holders.map { it.first })
+    }
+
+    @Test
+    fun `peek minimise presentation pill label and tap routing`() {
+        // Minimise (Jordon 22 Dec 2026): no peek -> hidden; peek +
+        // not minimised -> expanded card; peek + minimised -> pill.
+        assertEquals(OverlayPeekPresentation.HIDDEN, resolvePeekPresentation(hasPeek = false, minimised = false))
+        assertEquals(OverlayPeekPresentation.HIDDEN, resolvePeekPresentation(hasPeek = false, minimised = true))
+        assertEquals(OverlayPeekPresentation.EXPANDED, resolvePeekPresentation(hasPeek = true, minimised = false))
+        assertEquals(OverlayPeekPresentation.MINIMISED, resolvePeekPresentation(hasPeek = true, minimised = true))
+        // Pill label: short titles pass through, long ones are capped.
+        assertEquals("Ashe Lulu", peekPillLabel("Ashe Lulu"))
+        assertEquals(18, peekPillLabel("A Very Long Comp Title Here").length)
+        assertTrue(peekPillLabel("A Very Long Comp Title Here").endsWith("…"))
+        // Tap routing: only a minimised peek in bubble state turns the
+        // bubble tap into an expand; everything else toggles the drawer.
+        assertEquals(
+            OverlayBubbleTapAction.EXPAND_PEEK,
+            resolveBubbleTapAction(isBubbleState = true, hasPeekComp = true, peekMinimised = true)
+        )
+        assertEquals(
+            OverlayBubbleTapAction.TOGGLE_DRAWER,
+            resolveBubbleTapAction(isBubbleState = true, hasPeekComp = true, peekMinimised = false)
+        )
+        assertEquals(
+            OverlayBubbleTapAction.TOGGLE_DRAWER,
+            resolveBubbleTapAction(isBubbleState = true, hasPeekComp = false, peekMinimised = true)
+        )
+        assertEquals(
+            OverlayBubbleTapAction.TOGGLE_DRAWER,
+            resolveBubbleTapAction(isBubbleState = false, hasPeekComp = true, peekMinimised = true)
+        )
+    }
+
+    @Test
+    fun `peek and stage coach lock lines use real unlock data`() {
+        val comp = MetaComp(
+            id = "ashe-lulu", environment = TftEnvironment.LIVE, title = "Ashe Lulu",
+            tier = TierRank.S, playstyle = "2-Cost Reroll", avgPlacement = 4.01,
+            top4Rate = 60.9, winRate = 11.8, pickRate = 3.52, trendDelta = "",
+            isTrending = false, patchTag = "19.2", carryName = "Ashe",
+            traits = listOf("3 Beach Pop"), coreUnits = listOf("Taric", "Annie", "Ashe", "Lulu"),
+            hexPlacements = listOf(
+                HexUnitPlacement("Taric", 0, 2, 1, listOf("Gargoyle Stoneplate")),
+                HexUnitPlacement("Ashe", 3, 0, 2, listOf("Deathblade"), isCarry = true),
+                HexUnitPlacement("Lulu", 3, 1, 2)
+            ),
+            augmentPriorities = listOf("Trade Sector"), levelingGuide = "", notes = "",
+            levelGuideStages = listOf(
+                com.example.data.model.LevelTransitionStage(
+                    levelLabel = "Level 4–5 • Early", stageTiming = "Stage 2-1 → 2-6",
+                    units = listOf("Annie", "Ashe", "Lulu"), actionTip = ""
+                )
+            ),
+            earlyUnits = listOf("Annie", "Ashe"), earlyItemHolder = "Annie")
+        val asheLocked = listOf(UnlockInfo("Ashe", "Field a Beach Pop champion with 2 items.", null))
+        val taricLocked = listOf(UnlockInfo("Taric", "Some other quest.", 5))
+        // No locks -> no lines at all.
+        assertEquals(null, overlayPeekLockLine(comp, emptyList()))
+        assertEquals(null, overlayStageLockLine(comp, emptyList()))
+        // Ashe is in the first stage plan and locked: both lines name
+        // the opener (Annie, the early item holder) as the holder.
+        assertEquals(
+            "🔓 Ashe locked — hold items on Annie until it unlocks",
+            overlayPeekLockLine(comp, asheLocked)
+        )
+        assertEquals(
+            "🔓 Level 4–5 • Early: Ashe is locked — hold its items on Annie until it unlocks.",
+            overlayStageLockLine(comp, asheLocked)
+        )
+        // Taric is locked but not in the stage plan: the peek falls
+        // back to naming locked units, and the stage coach stays silent.
+        assertEquals("🔓 Locked: Taric", overlayPeekLockLine(comp, taricLocked))
+        assertEquals(null, overlayStageLockLine(comp, taricLocked))
     }
 
     @Test

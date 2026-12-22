@@ -40,11 +40,18 @@ import com.example.overlay.resolveBubbleTapAction
 import com.example.overlay.resolveOverlayTouchPolicy
 import com.example.data.model.FavoriteCompDoc
 import com.example.overlay.nextPeekCycleCompId
+import com.example.overlay.peekBrowseNavLabel
 import com.example.overlay.resolveCycledPeekComp
+import com.example.overlay.resolvePeekAutoAdvanceDue
+import com.example.overlay.resolvePeekBrowseComps
 import com.example.overlay.resolvePeekComp
 import com.example.overlay.resolvePeekCycleComps
+import com.example.overlay.resolvePeekCycleLocked
 import com.example.overlay.resolvePeekPresentation
 import com.example.overlay.resolvePeekWidthDp
+import com.example.overlay.stepPeekCompId
+import com.example.overlay.PEEK_AUTO_CYCLE_INTERVAL_MS
+import com.example.overlay.PEEK_CYCLE_PAUSE_AFTER_INTERACT_MS
 import com.example.ui.screens.UnlockInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1563,6 +1570,108 @@ class ExampleUnitTest {
         assertEquals("c", nextPeekCycleCompId(cycle, "b"))
         assertEquals(null, nextPeekCycleCompId(listOf(a), "a"))
         assertEquals(null, nextPeekCycleCompId(emptyList(), null))
+    }
+
+    @Test
+    fun `dynamic peek browse order lock steppers and auto-advance rules`() {
+        // Dynamic peek (Jordon 22 Dec 2026 16:37, "soo static / it
+        // auto chooses a army / I have to manually click open to see
+        // armys"): browse candidates = saved comps first (item-12
+        // order), then the env's comps by tier S-first; the cycle
+        // locks while he has selected a comp or pinned a favourite;
+        // steppers wrap both ways; auto-advance only when unlocked,
+        // visible, untouched for the pause window and due.
+        fun comp(id: String, tier: TierRank, env: TftEnvironment = TftEnvironment.LIVE) = MetaComp(
+            id = id, environment = env, title = id, tier = tier,
+            playstyle = "Fast 8", avgPlacement = 4.0, top4Rate = 60.0, winRate = 15.0,
+            pickRate = 3.0, trendDelta = "", isTrending = false, patchTag = "19.2",
+            carryName = "Ashe", traits = emptyList(), coreUnits = listOf("Ashe"),
+            hexPlacements = emptyList(), augmentPriorities = emptyList(),
+            levelingGuide = "", notes = "", earlyUnits = emptyList(), earlyItemHolder = "")
+        val s1 = comp("s1", TierRank.S)
+        val s2 = comp("s2", TierRank.S)
+        val a1 = comp("a1", TierRank.A)
+        val b1 = comp("b1", TierRank.B)
+        val pbe1 = comp("pbe1", TierRank.S, TftEnvironment.PBE)
+        val all = listOf(b1, a1, s2, pbe1, s1) // deliberately unscrambled input
+        val favS2 = listOf(FavoriteCompDoc(id = "fav-s2", compId = "s2", pinnedToOverlay = false))
+
+        // Order: saved first, then tier S before A before B; the
+        // other env never leaks into the list.
+        val browse = resolvePeekBrowseComps(all, favS2, selectedCompId = null, environment = TftEnvironment.LIVE)
+        assertEquals(listOf("s2", "s1", "a1", "b1"), browse.map { it.id })
+        // No favourites at all: the peek still has armies to show —
+        // pure tier order for the env (stable within a tier).
+        val browseNoFavs = resolvePeekBrowseComps(all, emptyList(), selectedCompId = null, environment = TftEnvironment.LIVE)
+        assertEquals(listOf("s2", "s1", "a1", "b1"), browseNoFavs.map { it.id })
+        assertEquals(listOf("pbe1"), resolvePeekBrowseComps(all, emptyList(), null, TftEnvironment.PBE).map { it.id })
+
+        // Lock: a live selection locks; a pinned favourite locks; a
+        // merely-saved favourite does NOT lock; stale ids never lock.
+        assertTrue(resolvePeekCycleLocked(all, emptyList(), selectedCompId = "s1"))
+        assertFalse(resolvePeekCycleLocked(all, emptyList(), selectedCompId = "gone"))
+        assertFalse(resolvePeekCycleLocked(all, emptyList(), selectedCompId = null))
+        assertTrue(
+            resolvePeekCycleLocked(
+                all,
+                listOf(FavoriteCompDoc(id = "fav-a1", compId = "a1", pinnedToOverlay = true)),
+                selectedCompId = null
+            )
+        )
+        assertFalse(resolvePeekCycleLocked(all, favS2, selectedCompId = null))
+        assertFalse(
+            resolvePeekCycleLocked(
+                all,
+                listOf(FavoriteCompDoc(id = "fav-x", compId = "gone", pinnedToOverlay = true)),
+                selectedCompId = null
+            )
+        )
+
+        // Steppers wrap at both ends; stale current steps from head;
+        // <2 candidates -> no step.
+        assertEquals("s1", stepPeekCompId(browse, "s2", 1))
+        assertEquals("s2", stepPeekCompId(browse, "s1", -1))
+        assertEquals("b1", stepPeekCompId(browse, "s2", -1))
+        assertEquals("s2", stepPeekCompId(browse, "b1", 1))
+        assertEquals("s1", stepPeekCompId(browse, "gone", 1))
+        assertEquals(null, stepPeekCompId(listOf(s1), "s1", 1))
+        assertEquals(null, stepPeekCompId(browse, "s2", 0))
+
+        // Nav label only while browsing with 2+ candidates.
+        assertEquals("1 of 4", peekBrowseNavLabel(browse, "s2", locked = false))
+        assertEquals("4 of 4", peekBrowseNavLabel(browse, "b1", locked = false))
+        assertEquals(null, peekBrowseNavLabel(browse, "s2", locked = true))
+        assertEquals(null, peekBrowseNavLabel(listOf(s1), "s1", locked = false))
+        assertEquals(null, peekBrowseNavLabel(browse, "gone", locked = false))
+
+        // Auto-advance: due only when unlocked, 2+ candidates,
+        // drawer closed, not dragging, card expanded, no quest open,
+        // interaction pause served and the ~6s interval elapsed.
+        fun due(
+            locked: Boolean = false,
+            count: Int = 4,
+            drawer: Boolean = false,
+            dragging: Boolean = false,
+            minimised: Boolean = false,
+            quest: Boolean = false,
+            sinceInteract: Long = PEEK_CYCLE_PAUSE_AFTER_INTERACT_MS,
+            sinceAdvance: Long = PEEK_AUTO_CYCLE_INTERVAL_MS
+        ) = resolvePeekAutoAdvanceDue(
+            locked = locked, candidateCount = count, isDrawerOpen = drawer,
+            isDragging = dragging, peekMinimised = minimised, questOpen = quest,
+            millisSinceInteraction = sinceInteract, millisSinceAdvance = sinceAdvance
+        )
+        assertTrue(due())
+        assertFalse(due(locked = true))
+        assertFalse(due(count = 1))
+        assertFalse(due(drawer = true))
+        assertFalse(due(dragging = true))
+        assertFalse(due(minimised = true))
+        assertFalse(due(quest = true))
+        assertFalse(due(sinceInteract = PEEK_CYCLE_PAUSE_AFTER_INTERACT_MS - 1))
+        assertFalse(due(sinceAdvance = PEEK_AUTO_CYCLE_INTERVAL_MS - 1))
+        assertEquals(6_000L, PEEK_AUTO_CYCLE_INTERVAL_MS)
+        assertEquals(15_000L, PEEK_CYCLE_PAUSE_AFTER_INTERACT_MS)
     }
 
     @Test

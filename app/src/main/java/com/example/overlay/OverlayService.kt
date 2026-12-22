@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Gravity
@@ -32,12 +33,15 @@ import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -506,6 +510,115 @@ internal fun nextPeekCycleCompId(
     val idx = cycleComps.indexOfFirst { it.id == currentId }
     return cycleComps[(idx + 1) % cycleComps.size].id
 }
+
+/* ---- Dynamic peek (Jordon 22 Dec 2026 16:37) ----
+   "I mean it works but its soo static / It auto chooses a army / I
+   have to manually click open / To see armys". The peek no longer
+   sits frozen on one comp: when he has NOT chosen what it shows, it
+   browses — auto-advancing every ~6s through his saved comps first,
+   then the top comps by tier for the current env, with ◀ ▶ steppers
+   on the card so he can flick through armies himself. Choosing is
+   the lock: a comp selected in the drawer, or a favourite pinned to
+   the overlay, freezes the peek on resolvePeekComp's answer exactly
+   as before — no cycling, no steppers. Any manual interaction with
+   the peek pauses the auto-cycle for ~15s so it never swaps away
+   while he is reading it. */
+internal const val PEEK_AUTO_CYCLE_INTERVAL_MS = 6_000L
+internal const val PEEK_CYCLE_PAUSE_AFTER_INTERACT_MS = 15_000L
+internal const val PEEK_BROWSE_MAX_CANDIDATES = 12
+
+/** True when HE has chosen what the peek shows: a comp selected in
+ *  the drawer (and still present), or a favourite pinned to the
+ *  overlay (pinnedToOverlay is a deliberate pin in the app, distinct
+ *  from merely saving the comp). While locked the peek never cycles. */
+internal fun resolvePeekCycleLocked(
+    allComps: List<MetaComp>,
+    favoriteDocs: List<FavoriteCompDoc>,
+    selectedCompId: String?
+): Boolean {
+    if (selectedCompId != null && allComps.any { it.id == selectedCompId }) return true
+    return favoriteDocs.any { fav ->
+        fav.pinnedToOverlay && allComps.any { it.id == (fav.compId.ifBlank { fav.id }) }
+    }
+}
+
+/** The browse candidates for the dynamic peek, in show order: the
+ *  saved-comps cycle list first (selected, pinned favourites, other
+ *  favourites — the item-12 order), then the current env's comps by
+ *  tier (S first, stable within a tier), deduped by comp id and
+ *  capped so the tail stays a browsable shortlist. Saved comps are
+ *  never dropped by the cap. */
+internal fun resolvePeekBrowseComps(
+    allComps: List<MetaComp>,
+    favoriteDocs: List<FavoriteCompDoc>,
+    selectedCompId: String?,
+    environment: TftEnvironment
+): List<MetaComp> {
+    val ordered = LinkedHashMap<String, MetaComp>()
+    resolvePeekCycleComps(allComps, favoriteDocs, selectedCompId).forEach {
+        ordered[it.id] = it
+    }
+    val tail = allComps
+        .filter { it.environment == environment }
+        .sortedBy { it.tier.sortOrder }
+    for (comp in tail) {
+        if (ordered.size >= PEEK_BROWSE_MAX_CANDIDATES) break
+        ordered.putIfAbsent(comp.id, comp)
+    }
+    return ordered.values.toList()
+}
+
+/** The comp [direction] steps from [currentId] in the list,
+ *  wrapping at both ends (direction -1 steps back). A stale/missing
+ *  current id steps from the head. Null when fewer than 2 entries. */
+internal fun stepPeekCompId(
+    cycleComps: List<MetaComp>,
+    currentId: String?,
+    direction: Int
+): String? {
+    if (cycleComps.size < 2 || direction == 0) return null
+    val idx = cycleComps.indexOfFirst { it.id == currentId }
+    val base = if (idx >= 0) idx else 0
+    val size = cycleComps.size
+    val next = ((base + direction) % size + size) % size
+    return cycleComps[next].id
+}
+
+/** "n of N" for the peek's stepper row; null hides the row (locked,
+ *  or fewer than two candidates to step between). */
+internal fun peekBrowseNavLabel(
+    browseComps: List<MetaComp>,
+    currentCompId: String?,
+    locked: Boolean
+): String? {
+    if (locked || browseComps.size < 2) return null
+    val idx = browseComps.indexOfFirst { it.id == currentCompId }
+    if (idx < 0) return null
+    return "${idx + 1} of ${browseComps.size}"
+}
+
+/** Whether the auto-cycle may advance the peek right now. Every
+ *  condition is a hard pause: locked by his pick, drawer open, mid
+ *  drag, card minimised to the pill, unlock-quest popover open, too
+ *  few candidates, inside the post-interaction pause, or the ~6s
+ *  interval not yet elapsed since the last advance. */
+internal fun resolvePeekAutoAdvanceDue(
+    locked: Boolean,
+    candidateCount: Int,
+    isDrawerOpen: Boolean,
+    isDragging: Boolean,
+    peekMinimised: Boolean,
+    questOpen: Boolean,
+    millisSinceInteraction: Long,
+    millisSinceAdvance: Long
+): Boolean = !locked &&
+    candidateCount >= 2 &&
+    !isDrawerOpen &&
+    !isDragging &&
+    !peekMinimised &&
+    !questOpen &&
+    millisSinceInteraction >= PEEK_CYCLE_PAUSE_AFTER_INTERACT_MS &&
+    millisSinceAdvance >= PEEK_AUTO_CYCLE_INTERVAL_MS
 
 /* Reborn prefill (21 Dec 2026): selecting/pinning a comp prefills the
    whole peek — board, carry items, TANK items (frontmost non-carry
@@ -1081,6 +1194,18 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     // reporting pattern; the cycled comp id is persisted in prefs.
     private var peekCycleBoundsInWindowPx: IntArray? = null
     private val peekCycleCompIdState = mutableStateOf<String?>(null)
+    // Dynamic peek (Jordon 22 Dec 2026 16:37): prev-stepper bounds
+    // (same reporting pattern as the next/cycle chip), the browse
+    // pick (in-memory only — the persisted cycle pick above belongs
+    // to the locked favourites cycle), the slide direction for the
+    // card transition, and the auto-cycle bookkeeping. Timestamps
+    // use elapsedRealtime so wall-clock changes can't skew them.
+    private var peekPrevBoundsInWindowPx: IntArray? = null
+    private val peekBrowseCompIdState = mutableStateOf<String?>(null)
+    private val peekTransitionDirectionState = mutableIntStateOf(1)
+    private var peekAutoCycleJob: Job? = null
+    private var lastPeekInteractionMs = 0L
+    private var lastPeekAutoAdvanceMs = 0L
     // Peek card locked-unit row bounds, keyed by champion name; a tap
     // opens that unit's unlock quest popover inside the overlay.
     private val peekLockedBoundsInWindowPx = mutableMapOf<String, IntArray>()
@@ -1145,6 +1270,12 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         reloadCompsFromCache()
         observeCacheAndFavorites()
         startOverlayAutoSyncLoop()
+        // Dynamic peek: first auto-advance is due one interval after
+        // the overlay starts; the interaction clock starts at "long
+        // ago" so the opening comp is never treated as just-touched.
+        lastPeekAutoAdvanceMs = SystemClock.elapsedRealtime()
+        lastPeekInteractionMs = 0L
+        startPeekAutoCycleLoop()
         warmTeamPlannerMappings()
 
         TftNotificationHelper.ensureChannels(this)
@@ -1717,47 +1848,119 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         if (minimised) peekQuestUnitState.value = null
         peekMinimisedState.value = minimised
         prefsStore.saveOverlayPeekMinimised(minimised)
+        notePeekInteraction()
     }
 
-    /** The comp the peek currently shows: the saved-comps cycle list
-     *  resolved through the persisted cycle pick. */
-    private fun currentPeekComp(): MetaComp? = resolveCycledPeekComp(
-        cycleComps = resolvePeekCycleComps(
-            allComps = allCompsState.value,
-            favoriteDocs = favoriteDocsState.value,
-            selectedCompId = sessionState.selectedCompId
-        ),
-        cycleCompId = peekCycleCompIdState.value
+    /** True while HE has chosen the peek's comp (drawer selection or
+     *  a favourite pinned to the overlay): the peek is locked on it
+     *  and the dynamic cycle/steppers stay out of the way. */
+    private fun isPeekCycleLocked(): Boolean = resolvePeekCycleLocked(
+        allComps = allCompsState.value,
+        favoriteDocs = favoriteDocsState.value,
+        selectedCompId = sessionState.selectedCompId
     )
 
-    /** "n of N" for the peek card's cycle chip; null hides the chip
-     *  (fewer than two saved comps to cycle between). */
-    private fun currentPeekCycleLabel(): String? {
-        val cycle = resolvePeekCycleComps(
-            allComps = allCompsState.value,
-            favoriteDocs = favoriteDocsState.value,
-            selectedCompId = sessionState.selectedCompId
-        )
-        if (cycle.size < 2) return null
-        val current = resolveCycledPeekComp(cycle, peekCycleCompIdState.value) ?: return null
-        val idx = cycle.indexOfFirst { it.id == current.id }
-        return "${idx + 1} of ${cycle.size}"
+    /** The dynamic-peek browse candidates for the current env:
+     *  saved comps first, then top comps by tier. */
+    private fun currentPeekBrowseComps(): List<MetaComp> = resolvePeekBrowseComps(
+        allComps = allCompsState.value,
+        favoriteDocs = favoriteDocsState.value,
+        selectedCompId = sessionState.selectedCompId,
+        environment = sessionState.envFilter
+    )
+
+    /** The comp the peek currently shows. Locked: the saved-comps
+     *  cycle list resolved through the persisted cycle pick (the
+     *  pre-dynamic behaviour, unchanged). Browsing: the browse list
+     *  resolved through the in-memory browse pick, falling back to
+     *  the list head — so with nothing saved at all the peek now
+     *  shows the top comp for the env instead of nothing. */
+    private fun currentPeekComp(): MetaComp? {
+        if (isPeekCycleLocked()) {
+            return resolveCycledPeekComp(
+                cycleComps = resolvePeekCycleComps(
+                    allComps = allCompsState.value,
+                    favoriteDocs = favoriteDocsState.value,
+                    selectedCompId = sessionState.selectedCompId
+                ),
+                cycleCompId = peekCycleCompIdState.value
+            )
+        }
+        val browse = currentPeekBrowseComps()
+        if (browse.isEmpty()) return null
+        return resolveCycledPeekComp(browse, peekBrowseCompIdState.value)
     }
 
-    /** Advance the peek to the next saved comp, wrapping to the first.
-     *  The pick is persisted immediately, so it survives overlay and
-     *  app restarts exactly like the minimise state. */
-    private fun cyclePeekComp() {
-        val cycle = resolvePeekCycleComps(
-            allComps = allCompsState.value,
-            favoriteDocs = favoriteDocsState.value,
-            selectedCompId = sessionState.selectedCompId
-        )
-        val current = resolveCycledPeekComp(cycle, peekCycleCompIdState.value)
-        val nextId = nextPeekCycleCompId(cycle, current?.id) ?: return
+    /** "n of N" for the peek card's stepper row; null hides the row
+     *  (locked, or fewer than two candidates to step between). */
+    private fun currentPeekNavLabel(): String? {
+        val browse = currentPeekBrowseComps()
+        val current = resolveCycledPeekComp(browse, peekBrowseCompIdState.value)
+            ?: return null
+        return peekBrowseNavLabel(browse, current.id, isPeekCycleLocked())
+    }
+
+    /** Any manual interaction with the peek (steppers, bubble/pill
+     *  taps, minimise, quest rows, the Open control) pauses the
+     *  auto-cycle for PEEK_CYCLE_PAUSE_AFTER_INTERACT_MS so the card
+     *  never swaps away mid-read. */
+    private fun notePeekInteraction() {
+        lastPeekInteractionMs = SystemClock.elapsedRealtime()
+    }
+
+    /** Step the browse peek [direction] comps (+1 next, -1 previous),
+     *  wrapping at both ends. Locked peeks ignore steps entirely —
+     *  his pick stays on screen. Manual steps are NOT persisted: the
+     *  persisted cycle pick belongs to the locked favourites cycle. */
+    private fun stepPeekComp(direction: Int) {
+        if (isPeekCycleLocked()) return
+        val browse = currentPeekBrowseComps()
+        val current = resolveCycledPeekComp(browse, peekBrowseCompIdState.value) ?: return
+        val nextId = stepPeekCompId(browse, current.id, direction) ?: return
         peekQuestUnitState.value = null
-        peekCycleCompIdState.value = nextId
-        prefsStore.saveOverlayPeekCycleCompId(nextId)
+        peekBrowseCompIdState.value = nextId
+        peekTransitionDirectionState.intValue = if (direction >= 0) 1 else -1
+        notePeekInteraction()
+    }
+
+    /** Auto-cycle ticker: checks once a second whether the peek may
+     *  advance (see resolvePeekAutoAdvanceDue for the pause rules)
+     *  and steps it forward when due. Runs for the life of the
+     *  service; every pause condition is re-evaluated per tick, so
+     *  locking, minimising, opening the drawer or touching the peek
+     *  all stop the advance without any extra wiring. */
+    private fun startPeekAutoCycleLoop() {
+        peekAutoCycleJob?.cancel()
+        peekAutoCycleJob = serviceScope.launch {
+            while (isActive) {
+                delay(1_000L)
+                val now = SystemClock.elapsedRealtime()
+                val browse = currentPeekBrowseComps()
+                val due = resolvePeekAutoAdvanceDue(
+                    locked = isPeekCycleLocked(),
+                    candidateCount = browse.size,
+                    isDrawerOpen = displayState.value == OverlayDisplayState.EXPANDED,
+                    isDragging = isDraggingState.value,
+                    peekMinimised = peekMinimisedState.value,
+                    questOpen = peekQuestUnitState.value != null,
+                    millisSinceInteraction = if (lastPeekInteractionMs == 0L) {
+                        Long.MAX_VALUE
+                    } else {
+                        now - lastPeekInteractionMs
+                    },
+                    millisSinceAdvance = now - lastPeekAutoAdvanceMs
+                )
+                if (due) {
+                    val current = resolveCycledPeekComp(browse, peekBrowseCompIdState.value)
+                    val nextId = stepPeekCompId(browse, current?.id, direction = 1)
+                    if (nextId != null) {
+                        peekBrowseCompIdState.value = nextId
+                        peekTransitionDirectionState.intValue = 1
+                    }
+                    lastPeekAutoAdvanceMs = now
+                }
+            }
+        }
     }
 
     /** Bubble/pill tap routing — TAP-BEHAVIOUR FIX (Jordon, 22 Dec
@@ -1767,6 +1970,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
      *  there is no open-drawer result). The drawer opens solely via
      *  [openDrawerFromPeekControl]. */
     private fun handleBubbleTap() {
+        notePeekInteraction()
         // Bubble is the ghost escape hatch: tapping it leaves ghost mode
         // and collapses to the pinned-comp peek bubble.
         if (ghostModeState.value) {
@@ -1776,11 +1980,12 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         }
         val tapAction = resolveBubbleTapAction(
             isDrawerOpen = displayState.value == OverlayDisplayState.EXPANDED,
-            hasPeekComp = resolvePeekComp(
-                allComps = allCompsState.value,
-                favoriteDocs = favoriteDocsState.value,
-                selectedCompId = sessionState.selectedCompId
-            ) != null,
+            // The DISPLAYED comp (locked pick or browse pick): with
+            // the dynamic peek a card can be on screen with nothing
+            // selected/pinned/saved, and its bubble tap must still
+            // toggle pill <-> card. Truly no comps at all -> NONE,
+            // exactly as before.
+            hasPeekComp = currentPeekComp() != null,
             peekMinimised = peekMinimisedState.value
         )
         when (tapAction) {
@@ -1807,6 +2012,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
             peekMinimised = peekMinimisedState.value
         )
         if (!allowed) return
+        notePeekInteraction()
         peekQuestUnitState.value = null
         transitionDisplayState(OverlayDisplayState.EXPANDED)
         scheduleAutoHide()
@@ -1815,6 +2021,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     /** Tapping a locked-unit row on the peek card opens (or closes)
      *  that unit's unlock quest popover inside the overlay. */
     private fun togglePeekQuest(unitName: String) {
+        notePeekInteraction()
         peekQuestUnitState.value =
             if (peekQuestUnitState.value == unitName) null else unitName
     }
@@ -2079,11 +2286,15 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                         onExpandBoundsChanged = { bounds ->
                             peekExpandBoundsInWindowPx = bounds
                         },
-                        peekCycleLabel = currentPeekCycleLabel(),
-                        onCyclePeekComp = { cyclePeekComp() },
+                        peekNavLabel = currentPeekNavLabel(),
+                        onStepPeekComp = { direction -> stepPeekComp(direction) },
                         onCycleBoundsChanged = { bounds ->
                             peekCycleBoundsInWindowPx = bounds
                         },
+                        onPrevBoundsChanged = { bounds ->
+                            peekPrevBoundsInWindowPx = bounds
+                        },
+                        peekTransitionDirection = peekTransitionDirectionState.intValue,
                         questUnitName = peekQuestUnitState.value,
                         onLockedUnitTap = { unitName -> togglePeekQuest(unitName) },
                         onLockedUnitBoundsChanged = { unitName, bounds ->
@@ -2134,11 +2345,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                     val peekOnScreen = displayState.value == OverlayDisplayState.BUBBLE &&
                         !peekMinimisedState.value &&
                         !isDraggingState.value &&
-                        resolvePeekComp(
-                            allComps = allCompsState.value,
-                            favoriteDocs = favoriteDocsState.value,
-                            selectedCompId = sessionState.selectedCompId
-                        ) != null
+                        currentPeekComp() != null
                     if (local == null || !peekOnScreen) {
                         null
                     } else {
@@ -2150,11 +2357,11 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                     // Named regions: "expand" (the explicit drawer
                     // control — the ONLY region that may open the
                     // drawer) exists on the expanded peek card AND on
-                    // the no-comp Open pill; "cycle" (the saved-comps
-                    // cycle chip) and "locked:<name>" rows (quest
-                    // popover) exist on the expanded card only. Bubble
-                    // and pill taps fall through to onTap, which can
-                    // only toggle pill <-> peek.
+                    // the no-comp Open pill; "cycle"/"cycle_prev"
+                    // (the peek stepper chips) and "locked:<name>"
+                    // rows (quest popover) exist on the expanded card
+                    // only. Bubble and pill taps fall through to
+                    // onTap, which can only toggle pill <-> peek.
                     val isBubble = displayState.value == OverlayDisplayState.BUBBLE &&
                         !isDraggingState.value
                     val peekCompNow = currentPeekComp()
@@ -2174,6 +2381,9 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                                 peekCycleBoundsInWindowPx?.let { local ->
                                     add("cycle" to local.copyOf())
                                 }
+                                peekPrevBoundsInWindowPx?.let { local ->
+                                    add("cycle_prev" to local.copyOf())
+                                }
                                 peekLockedBoundsInWindowPx.forEach { (name, local) ->
                                     add("locked:$name" to local.copyOf())
                                 }
@@ -2184,7 +2394,8 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                 onExtraTapRegion = { regionId ->
                     when {
                         regionId == "expand" -> openDrawerFromPeekControl()
-                        regionId == "cycle" -> cyclePeekComp()
+                        regionId == "cycle" -> stepPeekComp(1)
+                        regionId == "cycle_prev" -> stepPeekComp(-1)
                         regionId.startsWith("locked:") ->
                             togglePeekQuest(regionId.removePrefix("locked:"))
                     }
@@ -2280,6 +2491,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         copyFeedbackClearJob?.cancel()
         closeTargetHideJob?.cancel()
         autoHideJob?.cancel()
+        peekAutoCycleJob?.cancel()
         ghostModeState.value = false
         copiedCompIdState.value = null
         copyBannerMessageState.value = null
@@ -2341,9 +2553,11 @@ private fun OverlayFloatingBauble(
     onMinimiseBoundsChanged: (IntArray?) -> Unit = {},
     onOpenDrawerFromPeek: () -> Unit = {},
     onExpandBoundsChanged: (IntArray?) -> Unit = {},
-    peekCycleLabel: String? = null,
-    onCyclePeekComp: () -> Unit = {},
+    peekNavLabel: String? = null,
+    onStepPeekComp: (Int) -> Unit = {},
     onCycleBoundsChanged: (IntArray?) -> Unit = {},
+    onPrevBoundsChanged: (IntArray?) -> Unit = {},
+    peekTransitionDirection: Int = 1,
     questUnitName: String? = null,
     onLockedUnitTap: (String) -> Unit = {},
     onLockedUnitBoundsChanged: (String, IntArray?) -> Unit = { _, _ -> },
@@ -2404,11 +2618,18 @@ private fun OverlayFloatingBauble(
             names.mapNotNull { catalog.unlockFor(it) }
         }
     }
-    val lockedNames = remember(lockedInfos) { lockedInfos.map { it.name }.toSet() }
-    val lockLine = if (peek != null && peekComp != null) {
-        overlayPeekLockLine(peekComp, lockedInfos)
-    } else {
-        null
+    // Tier accent (overlay visual pass, Jordon 22 Dec 2026): the
+    // shown comp's own tier colour drives the peek card's border
+    // gradient, the wash behind its content and the pill dot, so an
+    // S-tier army reads gold-hot while a C-tier one stays quiet —
+    // the same tier language as the drawer's tier rows.
+    val peekTierColor = when (peekComp?.tier) {
+        TierRank.S -> TierSColor
+        TierRank.A -> TierAColor
+        TierRank.B -> TierBColor
+        TierRank.C -> TierCColor
+        TierRank.X -> TierXColor
+        null -> BrightGold
     }
 
     // Overhaul overlay (mock 09-11): bubble + peek/pill in a row, and
@@ -2477,7 +2698,15 @@ private fun OverlayFloatingBauble(
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = DeepSlate.copy(alpha = 0.94f),
-            border = BorderStroke(1.dp, BrightGold.copy(alpha = 0.65f)),
+            border = BorderStroke(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    listOf(
+                        peekTierColor.copy(alpha = 0.85f),
+                        BrightGold.copy(alpha = 0.38f)
+                    )
+                )
+            ),
             shadowElevation = 10.dp,
             modifier = Modifier
                 .width(
@@ -2492,19 +2721,52 @@ private fun OverlayFloatingBauble(
                 .testTag("overlay_peek_card")
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                modifier = Modifier
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                peekTierColor.copy(alpha = 0.13f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "📌 " + peek.title,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = BrightGold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                    // Tier dot: the shown comp's tier colour, matching
+                    // the card border + drawer tier rows.
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(peekTierColor)
                     )
+                    Spacer(Modifier.width(6.dp))
+                    // Title crossfades on a comp change (the body
+                    // slides — see below); a plain Text here would
+                    // hard-swap and read as a jump cut.
+                    AnimatedContent(
+                        targetState = peek.title,
+                        transitionSpec = {
+                            fadeIn(
+                                tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                            ) togetherWith fadeOut(
+                                tween(durationMillis = 150, easing = FastOutSlowInEasing)
+                            )
+                        },
+                        label = "overlayPeekTitle",
+                        modifier = Modifier.weight(1f)
+                    ) { animatedTitle ->
+                        Text(
+                            text = "📌 " + animatedTitle,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = BrightGold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Spacer(Modifier.width(6.dp))
                     // Minimise control (Jordon 22 Dec 2026). Physical
                     // taps never reach children — the root gesture
@@ -2598,86 +2860,145 @@ private fun OverlayFloatingBauble(
                 }
                 // Coach order (mock 09 — the comp's Plan zone
                 // miniaturised): NOW stage line first, then the mini
-                // board with padlocks, carry/tank one-liners, the
-                // lock-aware coach line and the locked-unit rows.
-                peek.stageLine?.let { line ->
-                    Text(
-                        text = line,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ArcaneCyan,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                peek.levelNowLine?.let { line ->
-                    Text(
-                        text = line,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = BrightGold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (peekComp != null && peekComp.hexPlacements.isNotEmpty()) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        modifier = Modifier.padding(vertical = 2.dp)
-                    ) {
-                        peekComp.hexPlacements
-                            .sortedWith(compareBy({ it.row }, { it.col }))
-                            .take(10)
-                            .forEach { placement ->
-                                TftChampionAvatar(
-                                    name = placement.unitName,
-                                    cost = placement.cost,
-                                    isCarry = placement.isCarry ||
-                                        placement.unitName.equals(peekComp.carryName, ignoreCase = true),
-                                    size = 26.dp,
-                                    environment = peekComp.environment,
-                                    locked = placement.unitName in lockedNames
-                                )
-                            }
+                // board with padlocks, carry/tank one-liners and the
+                // lock-aware coach line. (The locked-unit rows below
+                // stay outside the animation — they report tap
+                // bounds, and bounds reporters never move mid-
+                // transition, so the 264 tap routing stays exact.)
+                //
+                // Dynamic peek transition: the body slides + fades
+                // between comps (direction-aware, eased) instead of
+                // jump-cutting, whether the change came from the
+                // auto-cycle or a stepper tap.
+                AnimatedContent(
+                    targetState = peekComp,
+                    transitionSpec = {
+                        val dir = if (peekTransitionDirection >= 0) 1 else -1
+                        (slideInHorizontally(
+                            animationSpec = tween(
+                                durationMillis = 280,
+                                easing = FastOutSlowInEasing
+                            )
+                        ) { width -> dir * width / 3 } + fadeIn(
+                            animationSpec = tween(
+                                durationMillis = 280,
+                                easing = FastOutSlowInEasing
+                            )
+                        )) togetherWith (slideOutHorizontally(
+                            animationSpec = tween(
+                                durationMillis = 200,
+                                easing = FastOutSlowInEasing
+                            )
+                        ) { width -> -dir * width / 3 } + fadeOut(
+                            animationSpec = tween(
+                                durationMillis = 200,
+                                easing = FastOutSlowInEasing
+                            )
+                        ))
+                    },
+                    label = "overlayPeekBody"
+                ) { animatedComp ->
+                    val animatedContent = remember(animatedComp) {
+                        animatedComp?.let { overlayPeekContent(it) }
                     }
-                } else {
-                    Text(
-                        text = peek.boardUnits.joinToString(" · ") { name ->
-                            if (name in lockedNames) "$name 🔒" else name
-                        },
-                        fontSize = 11.sp,
-                        color = MistText,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                peek.carryLine?.let { line ->
-                    Text(
-                        text = line,
-                        fontSize = 11.sp,
-                        color = ArcaneCyan,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                peek.tankLine?.let { line ->
-                    Text(
-                        text = line,
-                        fontSize = 11.sp,
-                        color = MistText,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                lockLine?.let { line ->
-                    Text(
-                        text = line,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = BrightGold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    val animatedLockedInfos = remember(animatedComp, catalog) {
+                        val comp = animatedComp
+                        if (comp == null || catalog == null) {
+                            emptyList()
+                        } else {
+                            val names = (comp.hexPlacements.map { it.unitName } + comp.coreUnits).distinct()
+                            names.mapNotNull { catalog.unlockFor(it) }
+                        }
+                    }
+                    val animatedLockedNames = remember(animatedLockedInfos) {
+                        animatedLockedInfos.map { it.name }.toSet()
+                    }
+                    val animatedLockLine = if (animatedComp != null) {
+                        overlayPeekLockLine(animatedComp, animatedLockedInfos)
+                    } else {
+                        null
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        animatedContent?.stageLine?.let { line ->
+                            Text(
+                                text = line,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ArcaneCyan,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        animatedContent?.levelNowLine?.let { line ->
+                            Text(
+                                text = line,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = BrightGold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (animatedComp != null && animatedComp.hexPlacements.isNotEmpty()) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier.padding(vertical = 2.dp)
+                            ) {
+                                animatedComp.hexPlacements
+                                    .sortedWith(compareBy({ it.row }, { it.col }))
+                                    .take(10)
+                                    .forEach { placement ->
+                                        TftChampionAvatar(
+                                            name = placement.unitName,
+                                            cost = placement.cost,
+                                            isCarry = placement.isCarry ||
+                                                placement.unitName.equals(animatedComp.carryName, ignoreCase = true),
+                                            size = 30.dp,
+                                            environment = animatedComp.environment,
+                                            locked = placement.unitName in animatedLockedNames
+                                        )
+                                    }
+                            }
+                        } else if (animatedContent != null) {
+                            Text(
+                                text = animatedContent.boardUnits.joinToString(" · ") { name ->
+                                    if (name in animatedLockedNames) "$name 🔒" else name
+                                },
+                                fontSize = 11.sp,
+                                color = MistText,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        animatedContent?.carryLine?.let { line ->
+                            Text(
+                                text = line,
+                                fontSize = 11.sp,
+                                color = ArcaneCyan,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        animatedContent?.tankLine?.let { line ->
+                            Text(
+                                text = line,
+                                fontSize = 11.sp,
+                                color = MistText,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        animatedLockLine?.let { line ->
+                            Text(
+                                text = line,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = BrightGold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
                 // Locked-unit rows: tap one to open its unlock quest
                 // popover inside the overlay (mock 10). Like the
@@ -2726,26 +3047,78 @@ private fun OverlayFloatingBauble(
                         )
                     }
                 }
-                // Saved-comps cycle (competitor item 12): one tap
-                // swaps the whole peek to the next saved comp. Like
-                // the other card controls it only REPORTS its
-                // bounds; the gesture controller routes the tap to
-                // the "cycle" region. Shown only when there is more
-                // than one saved comp to cycle between.
-                if (peekCycleLabel != null) {
+                // Peek steppers (dynamic peek, Jordon 22 Dec 2026
+                // 16:37 — replaces the item-12 "Next saved comp"
+                // chip): ◀ "n of N" ▶ along the card's bottom edge,
+                // so he can flick through armies himself without
+                // opening the drawer. Like every other card control
+                // the chips only REPORT their bounds; the gesture
+                // controller routes taps to the "cycle_prev" /
+                // "cycle" regions. Shown only while browsing —
+                // peekNavLabel is null when the peek is locked on
+                // his own pick and when there is nothing to step to.
+                if (peekNavLabel != null) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        DisposableEffect(Unit) {
+                            onDispose { onPrevBoundsChanged(null) }
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(ArcaneCyan.copy(alpha = 0.14f))
+                                .border(1.dp, ArcaneCyan.copy(alpha = 0.6f), CircleShape)
+                                .onGloballyPositioned { coords ->
+                                    val pos = coords.positionInWindow()
+                                    onPrevBoundsChanged(
+                                        intArrayOf(
+                                            pos.x.roundToInt(),
+                                            pos.y.roundToInt(),
+                                            (pos.x + coords.size.width).roundToInt(),
+                                            (pos.y + coords.size.height).roundToInt()
+                                        )
+                                    )
+                                }
+                                .semantics {
+                                    contentDescription = "Show previous comp"
+                                    onClick(label = "Show previous comp") {
+                                        onStepPeekComp(-1)
+                                        true
+                                    }
+                                }
+                                .testTag("overlay_peek_prev")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = null,
+                                tint = ArcaneCyan,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        Text(
+                            text = peekNavLabel,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MutedSlateText,
+                            maxLines = 1
+                        )
                         DisposableEffect(Unit) {
                             onDispose { onCycleBoundsChanged(null) }
                         }
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
+                                .size(24.dp)
+                                .clip(CircleShape)
                                 .background(ArcaneCyan.copy(alpha = 0.14f))
-                                .border(1.dp, ArcaneCyan.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                                .border(1.dp, ArcaneCyan.copy(alpha = 0.6f), CircleShape)
                                 .onGloballyPositioned { coords ->
                                     val pos = coords.positionInWindow()
                                     onCycleBoundsChanged(
@@ -2758,21 +3131,19 @@ private fun OverlayFloatingBauble(
                                     )
                                 }
                                 .semantics {
-                                    contentDescription = "Show next saved comp"
-                                    onClick(label = "Show next saved comp") {
-                                        onCyclePeekComp()
+                                    contentDescription = "Show next comp"
+                                    onClick(label = "Show next comp") {
+                                        onStepPeekComp(1)
                                         true
                                     }
                                 }
                                 .testTag("overlay_peek_cycle")
                         ) {
-                            Text(
-                                text = "Next saved comp ›  $peekCycleLabel",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = ArcaneCyan,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = ArcaneCyan,
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                     }
@@ -2785,7 +3156,7 @@ private fun OverlayFloatingBauble(
         Surface(
             shape = RoundedCornerShape(999.dp),
             color = DeepSlate.copy(alpha = 0.94f),
-            border = BorderStroke(1.dp, BrightGold.copy(alpha = 0.65f)),
+            border = BorderStroke(1.dp, peekTierColor.copy(alpha = 0.65f)),
             shadowElevation = 8.dp,
             modifier = Modifier
                 .graphicsLayer {
@@ -2803,6 +3174,12 @@ private fun OverlayFloatingBauble(
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(16.dp).clip(CircleShape)
+                )
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(peekTierColor)
                 )
                 Text(
                     text = peekPillLabel(peekContent.title),
@@ -3165,7 +3542,7 @@ private fun OverlayDrawerContent(
                     .padding(
                         start = 14.dp,
                         end = 14.dp,
-                        top = 8.dp,
+                        top = 6.dp,
                         bottom = 12.dp
                     )
             ) {
@@ -3370,7 +3747,7 @@ private fun OverlayDrawerContent(
                                 maxLines = 2,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 4.dp)
+                                    .padding(top = 2.dp)
                                     .testTag("overlay_freshness_line")
                             )
                         }
@@ -3381,7 +3758,7 @@ private fun OverlayDrawerContent(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState())
-                                    .padding(top = 4.dp, bottom = 6.dp),
+                                    .padding(top = 2.dp, bottom = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -4158,13 +4535,44 @@ private fun OverlayTierSubHeader(
     val previewCarries = remember(comps) {
         comps.map { it.carryName }.filter { it.isNotBlank() }.distinct().take(3)
     }
+    // Tier hierarchy (overlay visual pass, Jordon 22 Dec 2026): S
+    // rows are the richest — strongest colour wash, full-strength
+    // border, taller accent bar — and every lower tier steps down,
+    // so the collapsed list reads in priority order at a glance.
+    // X (unrated) sits mid-pack: visible, never dressed as premium.
+    val washAlpha = when (tier) {
+        TierRank.S -> if (expanded) 0.26f else 0.20f
+        TierRank.A -> if (expanded) 0.20f else 0.14f
+        TierRank.B -> if (expanded) 0.15f else 0.10f
+        TierRank.C -> if (expanded) 0.10f else 0.06f
+        TierRank.X -> if (expanded) 0.17f else 0.12f
+    }
+    val borderWidth = when (tier) {
+        TierRank.S -> 1.4.dp
+        TierRank.A -> 1.2.dp
+        TierRank.B -> 1.dp
+        TierRank.C -> 1.dp
+        TierRank.X -> 1.1.dp
+    }
+    val borderAlpha = when (tier) {
+        TierRank.S -> 1f
+        TierRank.A -> 0.8f
+        TierRank.B -> 0.62f
+        TierRank.C -> 0.4f
+        TierRank.X -> 0.7f
+    }
+    // The collapsed row names its top comp (the tier list is in
+    // priority order) — the row used to be badge + count + dead
+    // space, so the best army in the tier was invisible until the
+    // row was opened.
+    val topTitle = comps.firstOrNull()?.title?.takeIf { it.isNotBlank() }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
         color = if (expanded) SlateElevated else DeepSlate,
         border = BorderStroke(
-            width = if (expanded) 1.3.dp else 1.dp,
-            color = if (expanded) tierColor else tierColor.copy(alpha = 0.42f)
+            width = borderWidth,
+            color = tierColor.copy(alpha = if (expanded) 1f else borderAlpha)
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -4176,7 +4584,7 @@ private fun OverlayTierSubHeader(
                 .background(
                     Brush.horizontalGradient(
                         listOf(
-                            tierColor.copy(alpha = if (expanded) 0.16f else 0.08f),
+                            tierColor.copy(alpha = washAlpha),
                             Color.Transparent
                         )
                     )
@@ -4185,7 +4593,7 @@ private fun OverlayTierSubHeader(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -4196,8 +4604,8 @@ private fun OverlayTierSubHeader(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(3.dp)
-                            .height(22.dp)
+                            .width(if (tier == TierRank.S) 4.dp else 3.dp)
+                            .height(if (tier == TierRank.S) 28.dp else 22.dp)
                             .clip(RoundedCornerShape(2.dp))
                             .background(tierColor)
                     )
@@ -4206,19 +4614,33 @@ private fun OverlayTierSubHeader(
                         text = "${comps.size} ${if (comps.size == 1) "Comp" else "Comps"}",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (expanded) MistText else MistText
+                        color = MistText
                     )
+                    if (!expanded && topTitle != null) {
+                        Text(
+                            text = topTitle,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MutedSlateText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (!expanded && previewCarries.isNotEmpty()) {
-                        val stackW = (20 + (previewCarries.size - 1) * 12).dp
+                        // Bigger stacked portraits (18dp -> 26dp):
+                        // recognisable carries at a glance instead
+                        // of a smudge of colour at the row's edge.
+                        val stackW = (26 + (previewCarries.size - 1) * 17).dp
                         Box(
                             modifier = Modifier
                                 .width(stackW)
-                                .height(20.dp),
+                                .height(26.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             previewCarries.forEachIndexed { idx, carry ->
@@ -4226,8 +4648,8 @@ private fun OverlayTierSubHeader(
                                     name = carry,
                                     cost = 4,
                                     isCarry = false,
-                                    size = 18.dp,
-                                    modifier = Modifier.offset(x = (idx * 12).dp)
+                                    size = 26.dp,
+                                    modifier = Modifier.offset(x = (idx * 17).dp)
                                 )
                             }
                         }
@@ -4996,10 +5418,15 @@ private fun OverlayEnvChip(
         shape = RoundedCornerShape(9.dp),
         color = if (selected) accentColor.copy(alpha = 0.24f) else SlateElevated,
         border = BorderStroke(1.dp, if (selected) accentColor else SlateOutline),
-        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+        // Slimmed (visual pass, Jordon 22 Dec 2026): the chip row is
+        // once-per-game controls — 48dp min height ate vertical
+        // space the comp list needs. 40dp keeps a comfortable tap
+        // target in the drawer window (children receive touches
+        // here, unlike the bubble window).
+        modifier = Modifier.defaultMinSize(minHeight = 40.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {

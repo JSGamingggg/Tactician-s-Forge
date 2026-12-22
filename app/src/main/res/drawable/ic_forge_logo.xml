@@ -1,0 +1,41 @@
+<!-- New Tactician's Forge brand mark (approved overhaul logo,
+     recreated flat from ~/workspace/tft-overhaul-assets/logo.svg:
+     gold hex ring, teal compass star, gold crown on deep ink.
+     Gradients in the source are flattened to the mid gold #F6B73C
+     and the deep ink #0A1128 so the vector renders identically
+     everywhere. Launcher mipmaps are unchanged. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="512dp"
+    android:height="512dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <path
+        android:pathData="M118,6 L394,6 A112,112 0 0 1 506,118 L506,394 A112,112 0 0 1 394,506 L118,506 A112,112 0 0 1 6,394 L6,118 A112,112 0 0 1 118,6 Z"
+        android:fillColor="#0A1128" />
+    <path
+        android:pathData="M256,66 L425.7,164 L425.7,360 L256,458 L86.3,360 L86.3,164 Z"
+        android:strokeColor="#8A5E0B"
+        android:strokeWidth="17" />
+    <path
+        android:pathData="M256,84 L410.2,173 L410.2,351 L256,440 L101.8,351 L101.8,173 Z"
+        android:strokeColor="#F6B73C"
+        android:strokeWidth="13" />
+    <path
+        android:pathData="M256,130 L279.7,204.7 L332.4,185.6 L304,242.1 L388,262 L313.3,285.7 L332.4,338.4 L275.9,310 L256,394 L232.3,319.3 L179.6,338.4 L208,281.9 L124,262 L198.7,238.3 L179.6,185.6 L236.1,214 Z"
+        android:fillColor="#2BB3A3" />
+    <path
+        android:pathData="M183,224 m-14,0 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0"
+        android:fillColor="#FFD34D" />
+    <path
+        android:pathData="M256,202 m-14,0 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0"
+        android:fillColor="#FFD34D" />
+    <path
+        android:pathData="M329,224 m-14,0 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0"
+        android:fillColor="#FFD34D" />
+    <path
+        android:pathData="M183,246 L219,282 L256,232 L293,282 L329,246 L329,318 L183,318 Z"
+        android:fillColor="#F6B73C" />
+    <path
+        android:pathData="M256,278 L270,292 L256,306 L242,292 Z"
+        android:fillColor="#0E5A50" />
+</vector>

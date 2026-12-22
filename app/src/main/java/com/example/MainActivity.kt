@@ -187,25 +187,32 @@ import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.UiState
 import com.example.update.AppUpdateStatus
 
+/* Overhaul navigation (22 Dec 2026, approved design): four
+   destinations — Tonight / Comps / Solver / My Forge — same order as
+   the website. Solver is the raised centre destination. Search is a
+   persistent top-bar action, not a tab. Everything that used to be a
+   tab (Browse/tier lists, Patches, About) now lives behind My Forge
+   hub entries as overlay pages, so nothing became unreachable.
+   Keys "home"/"meta" are kept for Tonight/Comps so saved state and
+   deep links from older builds keep landing in the right place. */
 enum class AppTab(
     val key: String,
     val labelRes: Int,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    HOME("home", R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home),
-    TIERS("tiers", R.string.nav_tiers, Icons.Filled.Apps, Icons.Outlined.Apps),
-    META("meta", R.string.nav_meta, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
-    PATCHES("patches", R.string.nav_patches, Icons.AutoMirrored.Filled.Article, Icons.AutoMirrored.Outlined.Article),
-    ABOUT("about", R.string.nav_about, Icons.Filled.Info, Icons.Outlined.Info);
+    TONIGHT("home", R.string.nav_tonight, Icons.Filled.Home, Icons.Outlined.Home),
+    COMPS("meta", R.string.nav_meta, Icons.Filled.Apps, Icons.Outlined.Apps),
+    SOLVER("solver", R.string.nav_solver, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
+    FORGE("forge", R.string.nav_forge, Icons.Filled.Info, Icons.Outlined.Info);
 
     companion object {
         fun fromKey(key: String?): AppTab = when (key?.lowercase()) {
-            "tiers", "browse" -> TIERS
-            "meta", "comps" -> META
-            "patches" -> PATCHES
-            "about", "alerts" -> ABOUT
-            else -> HOME
+            "meta", "comps" -> COMPS
+            "solver", "finder" -> SOLVER
+            // Former tabs now live inside My Forge.
+            "forge", "tiers", "browse", "patches", "about", "alerts", "saved" -> FORGE
+            else -> TONIGHT
         }
     }
 }
@@ -437,6 +444,14 @@ private fun MainWorkspace(
     LaunchedEffect(pendingTabKey, pendingEnvironmentKey) {
         if (!pendingTabKey.isNullOrBlank()) {
             navigateToTab(AppTab.fromKey(pendingTabKey))
+            // Deep links to the former tabs land on their My Forge
+            // overlay pages (navigateToTab cleared overlayPage first).
+            when (pendingTabKey.lowercase()) {
+                "patches" -> overlayPage = "patches"
+                "about", "alerts" -> overlayPage = "about"
+                "tiers", "browse" -> overlayPage = "browse"
+                "saved" -> overlayPage = "favourites"
+            }
         }
         if (!pendingEnvironmentKey.isNullOrBlank()) {
             mainViewModel.setEnvironment(TftEnvironment.fromRaw(pendingEnvironmentKey))
@@ -588,7 +603,7 @@ private fun MainWorkspace(
                                         NavGlyph(
                                             tab = tab,
                                             color = if (selected) BrushedGold else MutedSlateText,
-                                            showPatchDot = tab == AppTab.PATCHES && hasUnreadPatchUpdate
+                                            showPatchDot = tab == AppTab.FORGE && hasUnreadPatchUpdate
                                         )
                                     },
                                     label = {
@@ -609,6 +624,13 @@ private fun MainWorkspace(
                             .weight(1f)
                             .fillMaxSize()
                     ) {
+                        ForgeTopBar(
+                            environment = environment,
+                            livePatch = liveVersionInfo?.livePatchVersion?.takeIf { it.isNotBlank() },
+                            pbePatch = liveVersionInfo?.pbePatchVersion?.takeIf { it.isNotBlank() },
+                            onSelectEnvironment = mainViewModel::setEnvironment,
+                            onSearch = { overlayPage = "search" }
+                        )
                         AppUpdateInAppBanner(
                             updateState = appUpdateState,
                             onOpenDetails = mainViewModel::openAppUpdateDialog,
@@ -641,6 +663,11 @@ private fun MainWorkspace(
                                 (favoritesState as? UiState.Success)?.data
                                     .orEmpty().map { it.compId.ifBlank { it.id } }.toSet()
                             }
+                            val pinnedCompIds = remember(favoritesState) {
+                                (favoritesState as? UiState.Success)?.data
+                                    .orEmpty().filter { it.pinnedToOverlay }
+                                    .map { it.compId.ifBlank { it.id } }.toSet()
+                            }
                             if (overlayPage.isNotBlank()) {
                                 // Same short fade as the tab Crossfade below, so overlay
                                 // pages no longer hard-cut (Part B fluidity).
@@ -657,7 +684,7 @@ private fun MainWorkspace(
                                         initialCompId = builderCompId.ifBlank { null },
                                         onBack = { overlayPage = "" },
                                         onOpenFinder = { overlayPage = "finder" },
-                                        onOpenComps = { navigateToTab(AppTab.META) },
+                                        onOpenComps = { navigateToTab(AppTab.COMPS) },
                                         modifier = contentModifier
                                     )
                                     "finder" -> NativeFinderScreen(
@@ -669,10 +696,10 @@ private fun MainWorkspace(
                                             builderCompId = compId.orEmpty()
                                             overlayPage = "builder"
                                         },
-                                        onOpenComps = { navigateToTab(AppTab.META) },
+                                        onOpenComps = { navigateToTab(AppTab.COMPS) },
                                         onOpenComp = { compId ->
                                             openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
-                                            navigateToTab(AppTab.META)
+                                            navigateToTab(AppTab.COMPS)
                                         },
                                         modifier = contentModifier
                                     )
@@ -694,8 +721,8 @@ private fun MainWorkspace(
                                         comps = metaComps,
                                         liveVersionInfo = liveVersionInfo,
                                         onBack = { overlayPage = "" },
-                                        onOpenChampions = { navigateToTab(AppTab.TIERS) },
-                                        onOpenComps = { navigateToTab(AppTab.META) },
+                                        onOpenChampions = { overlayPage = "browse" },
+                                        onOpenComps = { navigateToTab(AppTab.COMPS) },
                                         modifier = contentModifier
                                     )
                                     "search" -> GlobalSearchPage(
@@ -707,22 +734,22 @@ private fun MainWorkspace(
                                         liveCompCount = activeEnvSnapshot.liveCompCount,
                                         pbeCompCount = activeEnvSnapshot.pbeCompCount,
                                         onBack = { overlayPage = "" },
-                                        onOpenComps = { navigateToTab(AppTab.META) },
-                                        onOpenBrowse = { navigateToTab(AppTab.TIERS) },
+                                        onOpenComps = { navigateToTab(AppTab.COMPS) },
+                                        onOpenBrowse = { overlayPage = "browse" },
                                         onOpenBuilder = {
                                             builderCompId = ""
                                             overlayPage = "builder"
                                         },
                                         onOpenComp = { compId ->
                                             openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
-                                            navigateToTab(AppTab.META)
+                                            navigateToTab(AppTab.COMPS)
                                         },
                                         modifier = contentModifier
                                     )
                                     "guides" -> NativeGuidesScreen(
                                         onBack = { overlayPage = "" },
                                         onOpenNative = { page -> overlayPage = page },
-                                        onOpenPatches = { navigateToTab(AppTab.PATCHES) },
+                                        onOpenPatches = { overlayPage = "patches" },
                                         modifier = contentModifier
                                     )
                                     "daily" -> NativeDailyScreen(
@@ -734,7 +761,7 @@ private fun MainWorkspace(
                                         onBack = { overlayPage = "" },
                                         onOpenComp = { compId ->
                                             openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
-                                            navigateToTab(AppTab.META)
+                                            navigateToTab(AppTab.COMPS)
                                         },
                                         modifier = contentModifier
                                     )
@@ -759,95 +786,12 @@ private fun MainWorkspace(
                                             }
                                             val compId = favourite.compId.ifBlank { favourite.id }
                                             openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
-                                            navigateToTab(AppTab.META)
+                                            navigateToTab(AppTab.COMPS)
                                         },
                                         onClearLocalData = mainViewModel::clearLocalAppData,
                                         modifier = contentModifier
                                     )
-                                    else -> Unit
-                                }
-                                }
-                            } else {
-                        Crossfade(
-                            targetState = currentTab,
-                            animationSpec = tween(durationMillis = 135),
-                            label = "mainTabCrossfade"
-                        ) { tab ->
-                            tabStateHolder.SaveableStateProvider(
-                                when {
-                                    tab == lastResetTab -> tab.key + "-reset-" + tabResetCount
-                                    tab == AppTab.META -> tab.key
-                                    else -> tab.key + "-" + tabVisitCount
-                                }
-                            ) {
-                                when (tab) {
-                                     AppTab.HOME -> HomeScreen(
-                                        championCount = championTiers.size,
-                                        liveCompCount = activeEnvSnapshot.liveCompCount,
-                                        pbeCompCount = activeEnvSnapshot.pbeCompCount,
-                                        liveVersionInfo = liveVersionInfo,
-                                        environment = environment,
-                                        comps = metaComps,
-                                        favouriteCompIds = favouriteCompIds,
-                                        onOpenComp = { compId ->
-                                            openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
-                                            navigateToTab(AppTab.META)
-                                        },
-                                        onCopyCode = mainViewModel::copyCompTeamCode,
-                                        onBrowse = { navigateToTab(AppTab.TIERS) },
-                                        onComps = { navigateToTab(AppTab.META) },
-                                        onOpenTool = { page ->
-                                            when (page) {
-                                                "builder" -> {
-                                                    builderCompId = ""
-                                                    overlayPage = page
-                                                }
-                                                "browse" -> navigateToTab(AppTab.TIERS)
-                                                "patches" -> navigateToTab(AppTab.PATCHES)
-                                                "unlocks" -> overlayPage = "guides"
-                                                else -> overlayPage = page
-                                            }
-                                        },
-                                        modifier = contentModifier
-                                    )
-                                     AppTab.META -> MetaSnapshotsScreen(
-                                        environment = environment,
-                                        onSelectEnvironment = mainViewModel::setEnvironment,
-                                        comps = metaComps,
-                                        favoritesState = favoritesState,
-                                        liveVersionInfo = liveVersionInfo,
-                                        offlineCacheStatus = offlineCacheStatus,
-                                        isRefreshing = isRefreshingVersions,
-                                        isCheckingAppUpdate = appUpdateState.status is AppUpdateStatus.Checking,
-                                        isGuestMode = true,
-                                        isOverlayRunning = isOverlayRunning,
-                                        onRefreshSync = {
-                                            mainViewModel.refreshPatchVersions(notifyIfUpdated = true)
-                                        },
-                                        onCheckAppUpdates = {
-                                            mainViewModel.checkForAppUpdate(userInitiated = true)
-                                        },
-                                        onSignInRequested = {},
-                                        onToggleOverlay = toggleOverlayAction,
-                                        onToggleFavorite = mainViewModel::toggleFavorite,
-                                        onTogglePin = mainViewModel::toggleOverlayPin,
-                                        onCreateCustomComp = mainViewModel::saveCustomFavorite,
-                                        copiedCompId = copiedCompId,
-                                        onCopyCompCode = mainViewModel::copyCompTeamCode,
-                                        patches = patchFeed,
-                                        favouritesSignal = favouritesSignal,
-                                        openCompSignal = openCompSignal,
-                                        onGoHome = { navigateToTab(AppTab.HOME) },
-                                        onOpenFinder = { overlayPage = "finder" },
-                                        onOpenBuilder = {
-                                            builderCompId = ""
-                                            overlayPage = "builder"
-                                        },
-                                        champions = championTiers,
-                                        items = itemTiers,
-                                        modifier = contentModifier
-                                    )
-                                    AppTab.TIERS -> {
+"browse" -> {
                                         val currentFavorites = (favoritesState as? UiState.Success)?.data.orEmpty()
                                         val favIds = remember(currentFavorites) {
                                             currentFavorites.map { it.compId.ifBlank { it.id } }.toSet()
@@ -880,18 +824,18 @@ private fun MainWorkspace(
                                             onTogglePin = mainViewModel::toggleOverlayPin,
                                             copiedCompId = copiedCompId,
                                             onCopyCompCode = mainViewModel::copyCompTeamCode,
-                                            onOpenComps = { navigateToTab(AppTab.META) },
-                                            onOpenPatches = { navigateToTab(AppTab.PATCHES) },
+                                            onOpenComps = { navigateToTab(AppTab.COMPS) },
+                                            onOpenPatches = { overlayPage = "patches" },
                                             onOpenComp = { compId ->
                                                 openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
-                                                navigateToTab(AppTab.META)
+                                                navigateToTab(AppTab.COMPS)
                                             },
-                                            onGoHome = { navigateToTab(AppTab.HOME) },
+                                            onGoHome = { navigateToTab(AppTab.TONIGHT) },
                                             modifier = contentModifier
                                         )
                                     }
 
-                                    AppTab.PATCHES -> PatchesScreen(
+                                    "patches" -> PatchesScreen(
                                         environment = environment,
                                         onSelectEnvironment = mainViewModel::setEnvironment,
                                         patches = patchFeed,
@@ -899,16 +843,16 @@ private fun MainWorkspace(
                                         isRefreshingVersions = isRefreshingVersions,
                                         onRefreshVersions = { mainViewModel.refreshPatchVersions(notifyIfUpdated = true) },
                                         modifier = contentModifier,
-                                        onNavigateHome = { navigateToTab(AppTab.HOME) },
+                                        onNavigateHome = { overlayPage = "" },
                                         // "Meta comps - PBE" link: the PBE card
                                         // only shows with PBE already selected,
                                         // so the shared environment is correct.
-                                        onOpenComps = { navigateToTab(AppTab.META) },
+                                        onOpenComps = { navigateToTab(AppTab.COMPS) },
                                         championCount = championTiers.size.takeIf { it > 0 },
                                         pbeCompCount = activeEnvSnapshot.pbeCompCount.takeIf { it > 0 }
                                     )
 
-                                    AppTab.ABOUT -> AboutScreen(
+                                    "about" -> AboutScreen(
                                         environment = environment,
                                         patches = patchFeed,
                                         preferences = preferences,
@@ -934,10 +878,119 @@ private fun MainWorkspace(
                                          onShowMessage = mainViewModel::showMessage,
                                          onClearLocalData = mainViewModel::clearLocalAppData,
                                          modifier = contentModifier,
-                                         onNavigateHome = { navigateToTab(AppTab.HOME) },
-                                         onBrowseComps = { navigateToTab(AppTab.META) },
+                                         onNavigateHome = { overlayPage = "" },
+                                         onBrowseComps = { navigateToTab(AppTab.COMPS) },
                                          liveVersionInfo = liveVersionInfo
                                      )
+                                    else -> Unit
+                                }
+                                }
+                            } else {
+                        Crossfade(
+                            targetState = currentTab,
+                            animationSpec = tween(durationMillis = 135),
+                            label = "mainTabCrossfade"
+                        ) { tab ->
+                            tabStateHolder.SaveableStateProvider(
+                                when {
+                                    tab == lastResetTab -> tab.key + "-reset-" + tabResetCount
+                                    tab == AppTab.COMPS -> tab.key
+                                    else -> tab.key + "-" + tabVisitCount
+                                }
+                            ) {
+                                when (tab) {
+                                     AppTab.TONIGHT -> HomeScreen(
+                                        championCount = championTiers.size,
+                                        liveCompCount = activeEnvSnapshot.liveCompCount,
+                                        pbeCompCount = activeEnvSnapshot.pbeCompCount,
+                                        liveVersionInfo = liveVersionInfo,
+                                        environment = environment,
+                                        comps = metaComps,
+                                        favouriteCompIds = favouriteCompIds,
+                                        pinnedCompIds = pinnedCompIds,
+                                        onTogglePin = mainViewModel::toggleOverlayPin,
+                                        onOpenComp = { compId ->
+                                            openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
+                                            navigateToTab(AppTab.COMPS)
+                                        },
+                                        onCopyCode = mainViewModel::copyCompTeamCode,
+                                        onBrowse = { navigateToTab(AppTab.FORGE) },
+                                        onComps = { navigateToTab(AppTab.COMPS) },
+                                        onOpenTool = { page ->
+                                            when (page) {
+                                                "builder" -> {
+                                                    builderCompId = ""
+                                                    overlayPage = page
+                                                }
+                                                "browse" -> overlayPage = "browse"
+                                                "patches" -> overlayPage = "patches"
+                                                "finder" -> navigateToTab(AppTab.SOLVER)
+                                                "unlocks" -> overlayPage = "guides"
+                                                else -> overlayPage = page
+                                            }
+                                        },
+                                        modifier = contentModifier
+                                    )
+                                     AppTab.COMPS -> MetaSnapshotsScreen(
+                                        environment = environment,
+                                        onSelectEnvironment = mainViewModel::setEnvironment,
+                                        comps = metaComps,
+                                        favoritesState = favoritesState,
+                                        liveVersionInfo = liveVersionInfo,
+                                        offlineCacheStatus = offlineCacheStatus,
+                                        isRefreshing = isRefreshingVersions,
+                                        isCheckingAppUpdate = appUpdateState.status is AppUpdateStatus.Checking,
+                                        isGuestMode = true,
+                                        isOverlayRunning = isOverlayRunning,
+                                        onRefreshSync = {
+                                            mainViewModel.refreshPatchVersions(notifyIfUpdated = true)
+                                        },
+                                        onCheckAppUpdates = {
+                                            mainViewModel.checkForAppUpdate(userInitiated = true)
+                                        },
+                                        onSignInRequested = {},
+                                        onToggleOverlay = toggleOverlayAction,
+                                        onToggleFavorite = mainViewModel::toggleFavorite,
+                                        onTogglePin = mainViewModel::toggleOverlayPin,
+                                        onCreateCustomComp = mainViewModel::saveCustomFavorite,
+                                        copiedCompId = copiedCompId,
+                                        onCopyCompCode = mainViewModel::copyCompTeamCode,
+                                        patches = patchFeed,
+                                        favouritesSignal = favouritesSignal,
+                                        openCompSignal = openCompSignal,
+                                        onGoHome = { navigateToTab(AppTab.TONIGHT) },
+                                        onOpenFinder = { overlayPage = "finder" },
+                                        onOpenBuilder = {
+                                            builderCompId = ""
+                                            overlayPage = "builder"
+                                        },
+                                        champions = championTiers,
+                                        items = itemTiers,
+                                        modifier = contentModifier
+                                    )
+AppTab.SOLVER -> NativeFinderScreen(
+                                        environment = environment,
+                                        onSelectEnvironment = mainViewModel::setEnvironment,
+                                        comps = metaComps,
+                                        onBack = { navigateToTab(AppTab.TONIGHT) },
+                                        onOpenBuilder = { compId ->
+                                            builderCompId = compId.orEmpty()
+                                            overlayPage = "builder"
+                                        },
+                                        onOpenComps = { navigateToTab(AppTab.COMPS) },
+                                        onOpenComp = { compId ->
+                                            openCompSignal = compId to ((openCompSignal?.second ?: 0) + 1)
+                                            navigateToTab(AppTab.COMPS)
+                                        },
+                                        modifier = contentModifier
+                                    )
+                                    AppTab.FORGE -> MyForgeHub(
+                                        savedCount = favouriteCompIds.size,
+                                        hasUnreadPatchUpdate = hasUnreadPatchUpdate,
+                                        onOpenPage = { page -> overlayPage = page },
+                                        modifier = contentModifier
+                                    )
+                                    
                                  }
                              }
                          }
@@ -978,11 +1031,10 @@ private val WebOnTeal = Color(0xFF04211D)
 @Composable
 private fun NavGlyph(tab: AppTab, color: Color, showPatchDot: Boolean) {
     val glyph = when (tab) {
-        AppTab.HOME -> "\u2302"
-        AppTab.TIERS -> "\u25A6"
-        AppTab.META -> "\u265B"
-        AppTab.PATCHES -> "\u25A4"
-        AppTab.ABOUT -> "\u24D8"
+        AppTab.TONIGHT -> "\u2302"
+        AppTab.COMPS -> "\u265B"
+        AppTab.SOLVER -> "\u2726"
+        AppTab.FORGE -> "\u2692"
     }
     Box(contentAlignment = Alignment.Center) {
         Text(
@@ -1016,22 +1068,18 @@ private fun BottomNavBar(
     onSearch: () -> Unit,
     onSaved: () -> Unit
 ) {
-    // Proof-approved declutter (20 Dec 2026): one bottom nav only —
-    // Home / Comps / Search / Browse / Saved. Discord lives on About;
-    // Patches is a Home tile. Internal tabs are unchanged.
-    data class NavItem(val key: String, val glyph: String, val label: String,
-                       val selected: Boolean, val onClick: () -> Unit)
+    // Overhaul nav (22 Dec 2026): four destinations — Tonight /
+    // Comps / Solver / My Forge — same order as the website. Solver
+    // is the raised centre gold orb (it is the mid-game action).
+    // Search is a persistent top-bar action, not a destination;
+    // onSearch/onSaved stay in the signature for the call site but
+    // are no longer nav items (Saved lives in My Forge).
+    data class NavItem(val tab: AppTab, val glyph: String, val label: String)
     val items = listOf(
-        NavItem("home", "\u2302", "Home",
-            overlayPage.isBlank() && currentTab == AppTab.HOME) { onSelectTab(AppTab.HOME) },
-        NavItem("comps", "\u265B", "Comps",
-            overlayPage.isBlank() && currentTab == AppTab.META) { onSelectTab(AppTab.META) },
-        NavItem("search", "\uD83D\uDD0D", "Search",
-            overlayPage == "search") { onSearch() },
-        NavItem("browse", "\u25A6", "Browse",
-            overlayPage.isBlank() && currentTab == AppTab.TIERS) { onSelectTab(AppTab.TIERS) },
-        NavItem("saved", "\u2605", "Saved",
-            overlayPage == "favourites") { onSaved() }
+        NavItem(AppTab.TONIGHT, "\u2302", "Tonight"),
+        NavItem(AppTab.COMPS, "\u265B", "Comps"),
+        NavItem(AppTab.SOLVER, "\u2726", "Solver"),
+        NavItem(AppTab.FORGE, "\u2692", "My Forge")
     )
     Column(
         modifier = Modifier
@@ -1041,45 +1089,244 @@ private fun BottomNavBar(
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SlateOutline))
         Row(modifier = Modifier.fillMaxWidth().height(62.dp)) {
             items.forEach { item ->
-                val color = if (item.selected) BrushedGold else MutedSlateText
+                val selected = overlayPage.isBlank() && currentTab == item.tab
+                val color = if (selected) BrushedGold else MutedSlateText
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clickable { item.onClick() }
-                        .padding(top = 9.dp, bottom = 10.dp)
-                        .testTag("nav_${item.key}"),
+                        .clickable { onSelectTab(item.tab) }
+                        .padding(top = if (item.tab == AppTab.SOLVER) 0.dp else 9.dp, bottom = 10.dp)
+                        .testTag("nav_${item.tab.key}"),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = item.glyph,
-                            color = color,
-                            fontSize = 19.sp,
-                            lineHeight = 21.sp
-                        )
-                        if (item.key == "browse" && hasUnreadPatchUpdate) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 7.dp, y = (-1).dp)
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(BrushedGold)
+                    if (item.tab == AppTab.SOLVER) {
+                        // Raised gold orb, per the approved mocks.
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .offset(y = (-12).dp)
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(BrushedGold)
+                                .border(3.dp, ObsidianVoid, CircleShape)
+                        ) {
+                            Text(
+                                text = item.glyph,
+                                color = DeepGoldOnPrimary,
+                                fontSize = 22.sp,
+                                lineHeight = 24.sp
                             )
                         }
+                        Text(
+                            text = item.label,
+                            color = BrushedGold,
+                            fontSize = 12.5.sp,
+                            lineHeight = 15.sp,
+                            maxLines = 1,
+                            modifier = Modifier.offset(y = (-8).dp)
+                        )
+                    } else {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = item.glyph,
+                                color = color,
+                                fontSize = 19.sp,
+                                lineHeight = 21.sp
+                            )
+                            if (item.tab == AppTab.FORGE && hasUnreadPatchUpdate) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 7.dp, y = (-1).dp)
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(BrushedGold)
+                                )
+                            }
+                        }
+                        Text(
+                            text = item.label,
+                            color = color,
+                            fontSize = 12.5.sp,
+                            lineHeight = 15.sp,
+                            maxLines = 1
+                        )
                     }
-                    Text(
-                        text = item.label,
-                        color = color,
-                        fontSize = 12.5.sp,
-                        lineHeight = 15.sp,
-                        maxLines = 1
-                    )
                 }
             }
         }
+    }
+}
+
+/** Persistent top bar (overhaul, 22 Dec 2026): new brand mark, the
+ *  ONE global LIVE/PBE patch switch, and search as a persistent
+ *  action on every screen. The patch state itself lives in
+ *  MainViewModel (persisted via LocalPreferencesStore,
+ *  "selected_environment"); this switch — like every screen — only
+ *  reads and writes that single state. PBE always carries the
+ *  small-samples honesty label. */
+@Composable
+private fun ForgeTopBar(
+    environment: TftEnvironment,
+    livePatch: String?,
+    pbePatch: String?,
+    onSelectEnvironment: (TftEnvironment) -> Unit,
+    onSearch: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth().background(WebBg2)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.ic_forge_logo),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(32.dp).clip(RoundedCornerShape(9.dp))
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Tactician's Forge",
+                    color = MistText, fontSize = 16.sp, lineHeight = 19.sp,
+                    fontWeight = FontWeight.ExtraBold, maxLines = 1
+                )
+                Text(
+                    "TACTICIAN'S FORGE",
+                    color = BrushedGold, fontSize = 9.sp, lineHeight = 11.sp,
+                    fontWeight = FontWeight.ExtraBold, maxLines = 1
+                )
+            }
+            // Global patch switch: LIVE / PBE segmented pill.
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(DeepSlate)
+                    .border(1.dp, SlateOutline, RoundedCornerShape(999.dp))
+                    .padding(3.dp)
+                    .testTag("global_patch_switch")
+            ) {
+                listOf(TftEnvironment.LIVE, TftEnvironment.PBE).forEach { env ->
+                    val patch = if (env == TftEnvironment.LIVE) livePatch else pbePatch
+                    val label = env.label + if (patch != null) " $patch" else ""
+                    val selected = environment == env
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                when {
+                                    !selected -> Color.Transparent
+                                    env == TftEnvironment.PBE -> Color(0xFFC4B5FD)
+                                    else -> WebTeal
+                                }
+                            )
+                            .clickable { onSelectEnvironment(env) }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .testTag("global_patch_${env.name.lowercase()}")
+                    ) {
+                        Text(
+                            label,
+                            color = if (selected) {
+                                if (env == TftEnvironment.PBE) Color(0xFF1D1440) else WebOnTeal
+                            } else {
+                                MutedSlateText
+                            },
+                            fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1
+                        )
+                    }
+                }
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(DeepSlate)
+                    .border(1.dp, SlateOutline, RoundedCornerShape(12.dp))
+                    .clickable { onSearch() }
+                    .testTag("topbar_search")
+            ) {
+                Text("\uD83D\uDD0D", fontSize = 16.sp)
+            }
+        }
+        if (environment == TftEnvironment.PBE) {
+            Text(
+                "PBE \u2014 small samples \u2014 stats still forming",
+                color = Color(0xFFC4B5FD), fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
+                    .testTag("global_pbe_note")
+            )
+        }
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SlateOutline))
+    }
+}
+
+/** My Forge hub (overhaul): Saved comps, Builder, Unlocks and Patch
+ *  are the headline entries; every other existing screen (tier
+ *  lists, calculators, daily, early boards, tier builder, personal
+ *  tools, about) stays one tap away here — nothing became
+ *  unreachable when the bottom nav went to four destinations. */
+@Composable
+private fun MyForgeHub(
+    savedCount: Int,
+    hasUnreadPatchUpdate: Boolean,
+    onOpenPage: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    WebPage(modifier = modifier) {
+        PageH1("My Forge")
+        PageSub("Your stuff, kept on this device only \u2014 favourites and Riot ID never leave the phone.")
+        data class Entry(val page: String, val title: String, val sub: String, val badge: String? = null)
+        val entries = listOf(
+            Entry("favourites", "\u2605 Saved comps",
+                if (savedCount > 0) "$savedCount saved \u2014 tap to open, pin or clear" else "Comps you save land here",
+                if (savedCount > 0) "$savedCount" else null),
+            Entry("builder", "\uD83E\uDDE9 Builder", "Build a board, copy a Team Planner code"),
+            Entry("guides", "\uD83D\uDD13 Unlocks", "All 32 locked champions and their exact quests"),
+            Entry("patches", "\u25A4 Patch", "Patch notes and what changed",
+                if (hasUnreadPatchUpdate) "NEW" else null),
+            Entry("browse", "\u25A6 Champions, items & augments", "Tier lists and browse for every unit, item and augment"),
+            Entry("tierlist", "\uD83C\uDFC6 Champion tier list", "S\u2013X tiers plus not-in-a-comp rows"),
+            Entry("tools", "\uD83E\uDDEE Calculators", "Gold, XP and shop odds calculators"),
+            Entry("daily", "\uD83C\uDFB2 Daily game", "Six guesses, local streak \u2014 no account"),
+            Entry("early", "\uD83C\uDF05 Early boards", "Strongest openers from the current comps"),
+            Entry("tierbuilder", "\uD83D\uDEE0 Tier builder", "Make your own tier list"),
+            Entry("personal", "\uD83D\uDC64 Personal tools", "Riot ID and favourite-comp tools, local only"),
+            Entry("about", "\u24D8 About", "App info, updates and settings")
+        )
+        entries.forEach { entry ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF101830))
+                    .border(1.dp, SlateOutline, RoundedCornerShape(14.dp))
+                    .clickable { onOpenPage(entry.page) }
+                    .padding(horizontal = 14.dp, vertical = 13.dp)
+                    .testTag("forge_entry_${entry.page}")
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(entry.title, color = MistText, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                    Text(entry.sub, color = MutedSlateText, fontSize = 12.5.sp, lineHeight = 16.sp)
+                }
+                if (entry.badge != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(BrushedGold)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(entry.badge, color = DeepGoldOnPrimary, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                Text("\u203A", color = BrushedGold, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        RiotLegalFooter()
     }
 }
 
@@ -1234,6 +1481,8 @@ private fun HomeScreen(
     environment: TftEnvironment,
     comps: List<MetaComp> = emptyList(),
     favouriteCompIds: Set<String> = emptySet(),
+    pinnedCompIds: Set<String> = emptySet(),
+    onTogglePin: (String, Boolean) -> Unit = { _, _ -> },
     onOpenComp: (String) -> Unit = {},
     onCopyCode: (MetaComp) -> Unit = {},
     onBrowse: () -> Unit,
@@ -1257,11 +1506,12 @@ private fun HomeScreen(
                 .padding(start = 14.dp, end = 14.dp, top = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Reborn home (22 Dec 2026), parity with the website: home is
-            // today's game, not a menu. Patch stamp, one search, Comp of
-            // the Day hero, top-comp rows, favourites patch-diff rows and
-            // Play Tonight rows. The splash-art halves and the giant gold
-            // button row are gone, exactly as on js-tft.co.uk.
+            // Tonight home (overhaul, 22 Dec 2026): a decision
+            // surface only — Comp of the Day hero, Play Tonight deck
+            // rows, Your Forge saved strip. The old link-farm tool
+            // tiles are gone; tools live in My Forge. (The in-page
+            // search box stays: it opens the same global search as
+            // the top-bar action.)
             HomeRebornBrand()
             HomePatchStamp(
                 liveCompCount = liveCompCount,
@@ -1290,7 +1540,9 @@ private fun HomeScreen(
                 HomeCotdCard(
                     comp = cotd,
                     onOpen = { onOpenComp(cotd.id) },
-                    onCopyCode = { onCopyCode(cotd) }
+                    onCopyCode = { onCopyCode(cotd) },
+                    pinned = cotd.id in pinnedCompIds,
+                    onTogglePin = { onTogglePin(cotd.id, cotd.id !in pinnedCompIds) }
                 )
             }
             HomeTopCompRows(
@@ -1308,7 +1560,6 @@ private fun HomeScreen(
                 liveCompCount = liveCompCount,
                 onOpenTool = onOpenTool
             )
-            HomeToolTiles(onOpenTool = onOpenTool)
             Text(
                 text = "Unofficial companion \u2014 not endorsed by Riot Games. " +
                     "No ads \u00b7 no account \u00b7 works offline once installed. " +
@@ -1448,7 +1699,13 @@ private fun HomePatchStamp(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HomeCotdCard(comp: MetaComp, onOpen: () -> Unit, onCopyCode: () -> Unit) {
+private fun HomeCotdCard(
+    comp: MetaComp,
+    onOpen: () -> Unit,
+    onCopyCode: () -> Unit,
+    pinned: Boolean = false,
+    onTogglePin: () -> Unit = {}
+) {
     // Padlocks on home faces (Jordon, 22 Dec 11:11): the COTD roster
     // never passed `locked`, so locked champions showed no badge here
     // while the same faces were badged on the comp page. Same unlock
@@ -1578,6 +1835,22 @@ private fun HomeCotdCard(comp: MetaComp, onOpen: () -> Unit, onCopyCode: () -> U
             ) {
                 Text("Open the comp", color = MistText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (pinned) BrushedGold else WebTeal)
+                    .clickable { onTogglePin() }
+                    .testTag("home_cotd_pin"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (pinned) "\uD83D\uDCCC Pinned" else "\uD83D\uDCCC Pin to Overlay",
+                    color = if (pinned) DeepGoldOnPrimary else WebOnTeal,
+                    fontSize = 15.sp, fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }
@@ -1654,7 +1927,7 @@ private fun HomeFavPatchRows(
 ) {
     val favs = comps.filter { it.id in favouriteCompIds }.take(3)
     if (favs.isEmpty()) return
-    HomeSectionHead("YOUR FAVOURITES \u2014 PATCH DIFF", Color(0xFFF472B6))
+    HomeSectionHead("YOUR FORGE \u2014 SAVED COMPS", Color(0xFFF472B6))
     favs.forEach { comp ->
         Row(
             verticalAlignment = Alignment.CenterVertically,

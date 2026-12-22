@@ -1307,3 +1307,143 @@ body{background:var(--bg)}
   .rb-cotd{margin-top:14px}
   .rb-cotd-title{font-size:28px}
 }
+
+/* ============================================================
+   OVERHAUL (22 Dec 2026) — "Tonight" shell: 4 destinations
+   (Tonight / Comps / Solver / My Forge), one global LIVE/PBE
+   switch, tier-deck comps, comp cockpit zones. Tokens and
+   components follow build/forge.css from the approved mocks;
+   board geometry above (v1.0.250) is untouched.
+   ============================================================ */
+:root{
+  --bg:#060A15; --bg2:#090F1F; --card:#0D1526; --card2:#111C36; --line:#22335C;
+  --gold:#F6B73C; --gold-dim:#D99A1F; --teal:#2DD4BF; --teal-dim:#0E3B36;
+  --text:#EDF2FF; --muted:#93A4C8; --muted2:#6B7CA3;
+  --tierS:#F6B73C; --tierA:#2DD4BF; --tierB:#7DD3FC; --tierC:#C4B5FD; --tierX:#FB7185;
+}
+/* ---------- shell: mobile top bar ---------- */
+header.topbar{position:sticky; top:0; z-index:40; display:flex; align-items:center; gap:10px;
+  padding:10px 14px; background:rgba(6,10,21,.92); backdrop-filter:blur(8px); border-bottom:1px solid var(--line)}
+header.topbar:has(.mobile-back:not(.show)){display:flex}
+header.topbar .brand{display:flex; align-items:center; gap:9px; color:var(--text); font-weight:900; font-size:16px; min-width:0}
+header.topbar .brand img{width:32px; height:32px; border-radius:9px; flex:none}
+header.topbar .brand .sub{display:block; font-size:9px; font-weight:800; letter-spacing:.22em; color:var(--gold)}
+header.topbar .brand-text{line-height:1.15; white-space:nowrap}
+.topbar-switch{margin-left:auto; display:flex; flex-direction:column; align-items:flex-end; gap:2px}
+.global-patch-note{font-size:10.5px; font-weight:700; color:#C4B5FD}
+.searchbtn{width:38px; height:38px; flex:none; border-radius:12px; border:1.5px solid var(--line);
+  background:var(--card2); display:flex; align-items:center; justify-content:center; font-size:16px}
+/* the global switch reuses .env-toggle markup, restyled as a pill */
+.global-patch-switch .env-toggle{display:flex; background:var(--card2); border:1.5px solid var(--line); border-radius:999px; padding:3px; margin:0}
+.global-patch-switch .env-toggle button{font-size:11.5px; font-weight:900; letter-spacing:.05em; padding:6px 11px; border-radius:999px; color:var(--muted)}
+.global-patch-switch .env-toggle button.on{background:var(--teal); color:#06251F}
+.global-patch-switch .env-toggle button.on[data-env="pbe"]{background:#C4B5FD; color:#1D1440}
+.env-mirror{font-size:12.5px; color:var(--muted); margin:0 0 10px}
+/* ---------- shell: bottom nav (mobile) ---------- */
+nav.bottomnav{background:rgba(9,15,31,.97); border-top:1.5px solid var(--line)}
+nav.bottomnav .nav-in{display:flex; align-items:flex-end; gap:4px; padding:8px 10px calc(10px + env(safe-area-inset-bottom, 0px)); max-width:none}
+nav.bottomnav a.dest{flex:1; display:flex; flex-direction:column; align-items:center; gap:3px;
+  font-size:10.5px; font-weight:800; letter-spacing:.08em; color:var(--muted); padding:6px 0 2px}
+nav.bottomnav a.dest .ic{font-size:19px; line-height:1}
+nav.bottomnav a.dest.on{color:var(--gold)}
+nav.bottomnav a.dest.solver{color:var(--gold); margin-top:-22px}
+nav.bottomnav a.dest.solver .orb{width:52px; height:52px; border-radius:50%; background:var(--gold);
+  display:flex; align-items:center; justify-content:center; font-size:22px; color:#241A02;
+  box-shadow:0 6px 18px rgba(246,183,60,.35); border:3px solid var(--bg)}
+/* ---------- shell: desktop rail ---------- */
+.rail{display:none}
+@media (min-width:1100px){
+  header.topbar{display:none}
+  nav.bottomnav{display:none}
+  body{padding-bottom:24px}
+  .rail{display:flex; position:fixed; left:0; top:0; bottom:0; width:228px; z-index:30;
+    background:var(--bg2); border-right:1.5px solid var(--line); padding:22px 16px; flex-direction:column; gap:6px}
+  .rail .brand{display:flex; align-items:center; gap:10px; padding:2px 6px 18px; color:var(--text)}
+  .rail .brand img{width:40px; height:40px; border-radius:11px}
+  .rail .brand b{font-size:17px; line-height:1.1}
+  .rail .brand .sub{display:block; font-size:9px; font-weight:800; letter-spacing:.22em; color:var(--gold); margin-top:3px}
+  .rail-dests{display:flex; flex-direction:column; gap:6px}
+  .rail-dests a{display:flex; align-items:center; gap:12px; padding:12px; border-radius:13px; font-weight:800; font-size:14.5px; color:var(--muted)}
+  .rail-dests a .ic{font-size:18px; width:22px; text-align:center}
+  .rail-dests a.on{background:var(--card2); color:var(--text); box-shadow:inset 0 0 0 1.5px var(--line)}
+  .rail-dests a.on .ic{color:var(--gold)}
+  .rail-dests a .tag{margin-left:auto; font-size:9.5px; font-weight:900; letter-spacing:.1em; background:var(--gold); color:#241A02; border-radius:6px; padding:3px 6px}
+  .rail .spacer{flex:1}
+  .rail .patchbox{background:var(--card); border:1.5px solid var(--line); border-radius:14px; padding:12px}
+  .rail .patchbox .h-label{font-size:11px; font-weight:800; letter-spacing:.14em; color:var(--muted); text-transform:uppercase}
+  .rail .patchbox .global-patch-switch{margin-top:10px}
+  .rail .patchbox .global-patch-switch .env-toggle{width:100%}
+  .rail .patchbox .global-patch-switch .env-toggle button{flex:1; text-align:center}
+  .rail .principles{font-size:11px; color:var(--muted2); line-height:1.7; padding:10px 6px 0; font-weight:700}
+  main, .site-footer{margin-left:228px}
+}
+/* ---------- Tonight ---------- */
+.stamp{display:inline-flex; flex-direction:column; gap:2px; font-size:11px; font-weight:800; letter-spacing:.1em;
+  padding:8px 12px; border-radius:14px; border:1.5px solid var(--teal); color:var(--teal); background:rgba(45,212,191,.07); margin-bottom:14px}
+.stamp .rb-stamp-main{display:flex; align-items:center; gap:7px}
+.stamp .dot{width:7px; height:7px; border-radius:50%; background:var(--teal)}
+.stamp.pbe{border-color:#C4B5FD; color:#C4B5FD; background:rgba(196,181,253,.07)}
+.stamp.pbe .dot{background:#C4B5FD}
+.stamp .rb-stamp-sub{letter-spacing:0; font-weight:600; color:var(--muted); font-size:12px}
+.stats-line{color:#4ADE80 !important; font-weight:700}
+/* ---------- tier deck (Comps) ---------- */
+.tier-rail{display:flex; gap:8px; flex-wrap:wrap; margin:0 0 12px}
+.tier-chip{display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:900; padding:8px 13px;
+  border-radius:999px; border:1.5px solid var(--line); background:var(--card2); color:var(--muted)}
+.tier-chip b{font-size:12px; background:rgba(255,255,255,.08); border-radius:6px; padding:1px 6px}
+.tier-chip.on{color:#131313; background:var(--gold); border-color:var(--gold)}
+.tier-chip.tier-S.on{background:var(--tierS)} .tier-chip.tier-A.on{background:var(--tierA)}
+.tier-chip.tier-B.on{background:var(--tierB)} .tier-chip.tier-C.on{background:var(--tierC)}
+.tier-chip.tier-X.on{background:var(--tierX)}
+.comp-card.deckrow{border-radius:18px}
+.roleline{display:flex; gap:8px; align-items:baseline; font-size:13.5px; line-height:1.45; margin-top:3px}
+.roleline .tag{font-weight:900; flex:none; font-size:11.5px; letter-spacing:.06em}
+.roleline .tag.carry{color:var(--gold)} .roleline .tag.tank{color:#7DD3FC}
+.roleline .unit{font-weight:800}
+.roleline .items{color:var(--text)}
+.rb-row.deckrow .rb-row-sub.stats-line{color:#4ADE80}
+/* ---------- comp cockpit ---------- */
+.cockpit-head{display:flex; gap:14px; align-items:flex-start; margin-bottom:10px}
+.tierbox{width:52px; height:52px; border-radius:13px; display:flex; align-items:center; justify-content:center;
+  font-size:26px; font-weight:900; color:#131313; flex:none}
+.tierbox.S{background:var(--tierS)} .tierbox.A{background:var(--tierA)} .tierbox.B{background:var(--tierB)}
+.tierbox.C{background:var(--tierC)} .tierbox.X{background:var(--tierX)}
+.cockpit-title{min-width:0}
+.cockpit-title h1{margin:0 0 2px}
+.zones{display:flex; background:var(--card2); border:1.5px solid var(--line); border-radius:14px; padding:4px; gap:4px; margin:14px 0}
+.zones .zone-tab{flex:1; text-align:center; font-size:13px; font-weight:900; letter-spacing:.04em; padding:10px 0; border-radius:10px; color:var(--muted)}
+.zones .zone-tab.on{background:var(--gold); color:#241A02}
+.zone-panel{display:none; min-width:0}
+.zone-panel.on{display:block}
+@media (min-width:1100px){
+  .zones{display:none}
+  .cockpit{display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr); gap:16px; align-items:start}
+  .zone-panel{display:block}
+  .zone-more{grid-column:1 / -1}
+}
+/* ---------- Solver picked strip ---------- */
+.picked{display:flex; gap:9px; flex-wrap:wrap; margin:10px 0}
+.pickslot{position:relative; width:64px; min-height:64px; border-radius:14px; border:2px solid var(--gold);
+  background:var(--card); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:4px; gap:2px}
+.pickslot .face,.pickslot .thumb{width:40px; height:40px; border-radius:8px}
+.pickslot .pick-name{font-size:9.5px; font-weight:700; text-align:center; line-height:1.15; color:var(--muted)}
+.pickslot .pick-lock{position:absolute; right:-6px; top:-6px; font-size:12px; background:rgba(4,8,18,.9); border-radius:6px; padding:2px 3px; line-height:1}
+
+/* Overhaul fixes from the first local render pass (22 Dec 2026):
+   the :has() top-bar rule outranked the desktop media query, so the
+   mobile top bar stayed visible over the rail at >=1100px; and at
+   390px the brand name truncated beside the patch switch. */
+@media (min-width:1100px){
+  header.topbar:has(.mobile-back){display:none}
+}
+@media (max-width:520px){
+  header.topbar{gap:7px; padding:9px 10px}
+  header.topbar .brand{font-size:13.5px; gap:7px}
+  header.topbar .brand img{width:28px; height:28px}
+  header.topbar .brand .sub{font-size:8px}
+  .global-patch-switch .env-toggle button{font-size:10.5px; padding:5px 8px; white-space:nowrap}
+  .searchbtn{width:34px; height:34px}
+}
+@media (min-width:1100px){
+  header.topbar:has(.mobile-back:not(.show)), header.topbar:has(.mobile-back.show){display:none}
+}

@@ -6,7 +6,7 @@
 const CACHE = "tfh-__BUILD_HASH__";
 const CORE = [
   "./", "index.html", "overlay.html", "style.css", "app.js",
-  "manifest.webmanifest", "icon-192.png", "icon-512.png",
+  "manifest.webmanifest", "logo.svg", "icon-192.png", "icon-512.png",
   "apple-touch-icon.png", "favicon.ico",
   "data/set19_pbe_catalog_preload.json", "data/set19_comps.json",
   "data/set19_guides.json", "data/set19_trait_details.json",

@@ -744,9 +744,14 @@ fun NativeFinderScreen(
                 modifier = Modifier.clickable { onOpenBuilder(null) })
         }
         Spacer(Modifier.height(6.dp))
-        WebH1("What do I play? — Comp finder, Set 19")
+        WebH1("Solver — what do I play?")
         WebSub("Set 19 · Prismatic Tour · ${environment.label} · Tick your early units, components, items and augments and several lines are ranked by plain overlap — units first, then components that build into the board. You choose; nothing here reads your live game.")
-        EnvironmentToggleBar(environment, onSelectEnvironment, modifier = Modifier.padding(bottom = 12.dp))
+        // Patch state is global (overhaul): the top-bar switch owns
+        // LIVE/PBE for every screen, so the Solver no longer carries
+        // its own toggle. PBE keeps its honesty label.
+        if (environment == TftEnvironment.PBE) {
+            WebNotice("PBE — small samples — stats still forming")
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WebButton("✕ Clear selection", "ghost") {
                 selected = mapOf("units" to emptySet(), "items" to emptySet(),

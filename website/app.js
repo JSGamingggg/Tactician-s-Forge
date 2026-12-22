@@ -122,6 +122,21 @@ function envToggleHtml() {
     <button class="${env === "pbe" ? "on" : ""}" data-env="pbe">PBE · ${esc(pbePatchLabel())}</button>
   </div>`;
 }
+/* Overhaul (22 Dec 2026): ONE global LIVE/PBE state. `env` above is
+   the single source of truth, persisted in localStorage; the shell
+   switch (top bar on mobile, rail on desktop) is painted from it on
+   every route, and every screen reads compsForEnv()/envLabel().
+   In-page toggles no longer exist — pages show a mirror line only. */
+function paintGlobalPatchSwitch() {
+  $$(".global-patch-switch").forEach(el => { el.innerHTML = envToggleHtml(); });
+  $$(".global-patch-note").forEach(el => {
+    el.textContent = env === "pbe" ? "PBE \u2014 small samples, stats still forming" : "";
+    el.hidden = env !== "pbe";
+  });
+}
+function envMirrorLineHtml() {
+  return `<p class="env-mirror">Showing <b>${esc(envLabel())}</b> \u2014 one global switch in the top bar applies to every screen.${env === "pbe" ? " PBE: small samples \u2014 stats still forming." : ""}</p>`;
+}
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-env]");
   if (!b) return;
@@ -432,7 +447,7 @@ function goMobileBack() {
 }
 
 /* ---------- router ---------- */
-const NAVPAGE = { home: "home", browse: "browse", champs: "browse", champ: "browse", items: "browse", item: "browse", aug: "browse", trait: "browse", comps: "comps", comp: "comps", builder: "comps", finder: "comps", tierlist: "browse", tierbuilder: "browse", daily: "browse", early: "comps", patches: "browse", search: "search", about: "browse", favs: "saved", guides: "browse", unlocks: "browse", tools: "browse", privacy: "home", terms: "home" };
+const NAVPAGE = { home: "tonight", tonight: "tonight", comps: "comps", comp: "comps", champs: "comps", champ: "comps", items: "comps", item: "comps", aug: "comps", trait: "comps", tierlist: "comps", browse: "comps", early: "comps", finder: "solver", solver: "solver", builder: "forge", favs: "forge", forge: "forge", unlocks: "forge", patches: "forge", guides: "forge", tools: "forge", about: "forge", daily: "forge", tierbuilder: "forge", player: "forge", beginner: "forge", positioning: "forge", leveling: "forge", econ: "forge", quests: "forge", collab: "forge", search: "", privacy: "forge", terms: "forge" };
 function route() {
   if (IS_OVERLAY_PAGE) { renderOverlayPage(); return; }
   const h = (location.hash || "#/").replace(/^#/, "");
@@ -445,6 +460,10 @@ function route() {
   /* The Meta page was removed 5 Dec 2026 — the split-screen homepage is
      the home route now. Old #/meta links land on the homepage. */
   if (page === "meta") { history.replaceState(null, "", "#/"); page = "home"; }
+  /* Overhaul aliases (22 Dec 2026): Tonight is the home route, Solver
+     is the finder route, My Forge is the hub route. */
+  if (page === "tonight") { history.replaceState(null, "", "#/"); page = "home"; }
+  if (page === "solver") { history.replaceState(null, "", "#/finder"); page = "finder"; }
   /* Accounts were removed 7 Dec 2026 — old #/profile links land on
      player lookup, where the saved Riot ID now lives on this device. */
   if (page === "profile") { history.replaceState(null, "", "#/player"); page = "player"; }
@@ -463,7 +482,8 @@ function route() {
   const _backBtn = document.getElementById("mobileBackBtn");
   if (_backBtn) _backBtn.classList.toggle("show", page !== "home");
   const navPage = NAVPAGE[page] || "";
-  $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.nav === navPage));
+  paintGlobalPatchSwitch();
+  $$("[data-nav]").forEach(a => a.classList.toggle("on", a.dataset.nav === navPage));
   if (page === "comp" && parts[1]) {
     if (!loaded) { $("#view").innerHTML = loadError ? `<div class="empty">Could not load data.<br><span class="small">${esc(loadError)}</span></div>` : `<div class="loading">Loading Tactician's Forge…</div>`; return; }
     return renderCompDetail(decodeURIComponent(parts[1]));
@@ -485,6 +505,7 @@ function route() {
   if (page === "patches") return renderPatches();
   if (page === "contact") { location.hash = "#/"; return; } /* contact page removed 7 Dec 2026 */
   if (page === "favs") return renderFavs();
+  if (page === "forge") return renderForge();
   if (page === "about") return renderAbout();
   if (page === "guides") return renderGuides();
   if (page === "beginner") return renderBeginner();
@@ -926,7 +947,7 @@ function traitDetailsHtml(name) {
    tracked — the pick is derived from the date and the public comp
    list only, favourites never leave this device. */
 function compOfTheDay() {
-  const live = ((COMPS && COMPS.live) || []).filter(c => hasRealStats(c));
+  const live = compsForEnv().filter(c => hasRealStats(c));
   const pool = live.filter(c => c.tier === "S").concat(live.filter(c => c.tier === "A"));
   const list = pool.length ? pool : live;
   if (!list.length) return null;
@@ -939,10 +960,10 @@ function compOfTheDay() {
    favourites patch-diff rows and Play Tonight list rows. No splash
    halves, no giant gold button row. */
 function homePatchStampHtml() {
-  const liveGames = ((COMPS && COMPS.live) || []).reduce((s, c) => s + (Number(c.games) || 0), 0);
-  return `<div class="rb-stamp">
-    <div class="rb-stamp-main">PATCH ${esc(livePatchLabel())} · LIVE</div>
-    <div class="rb-stamp-sub">Data ${esc(relAgo(compsStampFor("live")))}${liveGames ? " · " + esc(fmtNum(liveGames)) + " games" : ""} · PBE ${esc(pbePatchLabel())} separate</div>
+  const games = compsForEnv().reduce((s, c) => s + (Number(c.games) || 0), 0);
+  return `<div class="rb-stamp stamp${env === "pbe" ? " pbe" : ""}">
+    <div class="rb-stamp-main"><span class="dot"></span>${esc(env === "pbe" ? "PBE" : "LIVE")} \u00b7 PATCH ${esc(env === "pbe" ? pbePatchLabel() : livePatchLabel())}</div>
+    <div class="rb-stamp-sub">Data ${esc(relAgo(compsStampFor(env)))}${games ? " \u00b7 " + esc(fmtNum(games)) + " games" : ""}${env === "pbe" ? " \u00b7 small samples \u2014 stats still forming" : ""}</div>
   </div>`;
 }
 function homeCotdHtml() {
@@ -955,6 +976,7 @@ function homeCotdHtml() {
     <div class="rb-cotd-top"><span class="rb-tier tier-${esc(c.tier || "C")}">${esc(c.tier || "?")}</span><span class="rb-cotd-title">${esc(c.title)}</span></div>
     <div class="rb-stats">${hasRealStats(c) ? "Avg " + esc(String(c.avgPlacement)) + " · Top4 " + esc(String(c.top4Rate)) + "% · Win " + esc(String(c.winRate)) + "%" : "Stats forming"}${c.playstyle ? " · " + esc(c.playstyle) : ""} · same pick all day</div>
     ${compRosterHtml(c)}
+    ${compUnlocksHtml(c)}
     ${carry ? `<p class="rb-line"><b>⚔ Carry:</b> ${esc(carry.unit)} — ${esc((carry.items || []).join(" / "))}</p>` : ""}
     ${tank ? `<p class="rb-line"><b>🛡 Tank:</b> ${esc(tank.unit)} — ${esc((tank.items || []).join(" / "))}</p>` : ""}
     <div class="rb-actions">
@@ -966,15 +988,15 @@ function homeCotdHtml() {
   </div>`;
 }
 function homeTopCompsHtml() {
-  const top = ((COMPS && COMPS.live) || []).filter(c => hasRealStats(c))
+  const top = compsForEnv().filter(c => hasRealStats(c))
     .slice().sort((a, b) => (a.avgPlacement ?? 99) - (b.avgPlacement ?? 99)).slice(0, 4);
   if (!top.length) return "";
-  return `<div class="rb-sec-head teal">TOP COMPS — PATCH ${esc(livePatchLabel())}</div>
-  <div class="rb-rows">${top.map(c => `<a class="rb-row" href="#/comp/${encodeURIComponent(c.id)}">
+  return `<div class="rb-sec-head teal">PLAY TONIGHT \u2014 TOP COMPS \u00b7 ${esc(envLabel())}</div>
+  <div class="rb-rows">${top.map(c => { const r = itemRolesFor(c); const carry = r.carry[0], tank = r.tank[0]; return `<a class="rb-row deckrow" href="#/comp/${encodeURIComponent(c.id)}">
     <span class="rb-tier sm tier-${esc(c.tier || "C")}">${esc(c.tier || "?")}</span>
-    <span class="rb-row-main"><b>${esc(c.title)}</b><span class="rb-row-sub">Avg ${esc(String(c.avgPlacement))} · Top4 ${esc(String(c.top4Rate))}% · Win ${esc(String(c.winRate))}%${c.playstyle ? " · " + esc(c.playstyle) : ""}</span></span>
-    <span class="rb-row-faces">${(c.hex || []).slice(0, 5).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[(D19.championCosts && D19.championCosts[h.unit]) || h.cost] || "c1", h.items)).join("")}</span>
-  </a>`).join("")}</div>`;
+    <span class="rb-row-main"><b>${esc(c.title)}</b><span class="rb-row-sub stats-line">Avg ${esc(String(c.avgPlacement))} \u00b7 Top4 ${esc(String(c.top4Rate))}% \u00b7 Win ${esc(String(c.winRate))}%${c.playstyle ? " \u00b7 " + esc(c.playstyle) : ""} \u00b7 ${esc(sampleBand(c))}</span>${carry ? `<span class="rb-row-sub">\u2694 Carry: ${esc(carry.unit)} \u2014 ${esc((carry.items || []).join(" / "))}</span>` : ""}${tank ? `<span class="rb-row-sub">🛡 Tank: ${esc(tank.unit)} \u2014 ${esc((tank.items || []).join(" / "))}</span>` : ""}</span>
+    <span class="rb-row-faces">${(c.hex || []).slice(0, 5).map(h => faceHtml(champIcon19(h.unit), h.unit, COST[(D19.championCosts && D19.championCosts[h.unit]) || h.cost] || "c1", h.items, h.carry || h.unit === c.carryName)).join("")}</span>
+  </a>`; }).join("")}</div>`;
 }
 function homePlayTonightHtml() {
   const cotd = compOfTheDay();
@@ -1001,39 +1023,39 @@ function homeFavPatchHtml() {
     <span class="rb-fav-side">${esc(c.tier || "?")} · avg ${hasRealStats(c) ? esc(String(c.avgPlacement)) : "—"}${chips ? "" : `<span class="rb-same">— same</span>`}</span>
   </a>`; }).join("")}</div>`;
 }
+function homeForgeHtml() {
+  const ids = (favs.comps || []).slice(0, 3);
+  const comps = ids.map(id => compById(id)).filter(Boolean);
+  const head = `<div class="rb-sec-head pink">YOUR FORGE</div>`;
+  if (!comps.length) return head + `<div class="rb-rows"><a class="rb-row rb-link-row" href="#/forge"><span class="rb-row-main"><b>»&ensp;My Forge</b><span class="rb-row-sub">Save a comp and it shows here, patch-checked. Builder, unlocks and patch notes live in My Forge too.</span></span></a></div>`;
+  return head + `<div class="rb-rows">${comps.map(c => {
+    const chips = patchChangeChipsHtml(c);
+    return `<a class="rb-row" href="#/comp/${encodeURIComponent(c.id)}">
+    <span class="rb-row-main"><b>${esc(c.title)}</b>${chips ? `<span class="rb-row-sub">${chips}</span>` : ""}</span>
+    <span class="rb-fav-side">${esc(c.tier || "?")} · avg ${hasRealStats(c) ? esc(String(c.avgPlacement)) : "—"}${chips ? "" : `<span class="rb-same">— same</span>`}</span>
+  </a>`; }).join("")}
+  <a class="rb-row rb-link-row" href="#/forge"><span class="rb-row-main"><b>»&ensp;Open My Forge</b><span class="rb-row-sub">Saved, builder, unlocks, patch notes</span></span></a></div>`;
+}
 function renderHome() {
-  const liveN = (COMPS && COMPS.live || []).length, pbeN = (COMPS && COMPS.pbe || []).length;
   $("#view").innerHTML = `
-  <section class="home reborn-home">
+  <section class="home tonight-home">
     <div class="rb-brand">
-      <img class="rb-logo" src="icon-192.png" width="44" height="44" decoding="async" alt="Tactician's Forge logo" onerror="this.remove()">
-      <div class="rb-brand-text"><h1 class="rb-brand-name">TACTICIAN'S FORGE <span class="rb-reborn">REBORN</span></h1>
-      <p class="rb-brand-sub">Today's game — not a menu. The best comps right now, on the first screen.</p></div>
+      <img class="rb-logo" src="logo.svg" width="44" height="44" decoding="async" alt="Tactician's Forge logo" onerror="this.remove()">
+      <div class="rb-brand-text"><h1 class="rb-brand-name">TONIGHT</h1>
+      <p class="rb-brand-sub">What do I play tonight? One pick, the top of the deck, and your saved comps \u2014 nothing else. Everything else lives in Comps, Solver and My Forge.</p></div>
     </div>
     ${homePatchStampHtml()}
-    <div class="home-search rb-search"><input class="search" id="homeSearchQ" type="search" placeholder="Search unit, item, trait, comp…" autocomplete="off" aria-label="Search champions, items, augments and comps"><button type="button" class="btn gold home-search-btn" id="homeSearchBtn">Search</button></div>
     <div class="rb-grid">
       <div class="rb-col-main">
         ${homeCotdHtml()}
         ${homeTopCompsHtml()}
       </div>
       <div class="rb-col-rail">
-        ${homeFavPatchHtml()}
-        ${homePlayTonightHtml()}
-        <div class="rb-sec-head teal">TOOLS</div>
-        <div class="rb-rows">
-          <a class="rb-row rb-link-row" href="#/builder"><span class="rb-row-main"><b>»&ensp;🧩 Builder</b><span class="rb-row-sub">Build a board, copy a Team Planner code</span></span></a>
-          <a class="rb-row rb-link-row" href="#/browse"><span class="rb-row-main"><b>»&ensp;▦ Browse</b><span class="rb-row-sub">${d19Champs().length} champions · items · augments · guides</span></span></a>
-          <a class="rb-row rb-link-row" href="#/unlocks"><span class="rb-row-main"><b>»&ensp;🔓 Unlocks</b><span class="rb-row-sub">Every locked champion's exact quest</span></span></a>
-          <a class="rb-row rb-link-row" href="#/patches"><span class="rb-row-main"><b>»&ensp;▤ Patch</b><span class="rb-row-sub">Patch notes and what changed · ${liveN} live comps · ${pbeN} PBE comps</span></span></a>
-        </div>
+        ${homeForgeHtml()}
       </div>
     </div>
-    <p class="home-foot">Website + APK identical · No account · No ads · Patch ${esc(livePatchLabel())} data · <a href="#/about">Full legal notice</a></p>
+    <p class="home-foot">Website + APK identical \u00b7 No accounts \u00b7 No ads \u00b7 No analytics \u00b7 ${esc(envLabel())} data \u00b7 <a href="#/about">Full legal notice</a></p>
   </section>`;
-  const goSearch = () => { globalSearchQ = ($("#homeSearchQ") || {}).value || ""; location.hash = "#/search"; };
-  const hsBtn = $("#homeSearchBtn"); if (hsBtn) hsBtn.addEventListener("click", goSearch);
-  const hsQ = $("#homeSearchQ"); if (hsQ) hsQ.addEventListener("keydown", e => { if (e.key === "Enter") goSearch(); });
 }
 
 /* ---------- BROWSE (category chooser → two-pane) ----------
@@ -1215,7 +1237,7 @@ function renderChamps19(root) {
     ${root ? "" : `<p><a href="#/">← Home</a></p>`}
     <h1>Set ${LIVE_SET_NUM} champions — ${env === "pbe" ? "PBE" : "LIVE"}</h1>
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · ${d19Champs().length} champions · tap a champion for the full detail sheet</p>
-    ${envToggleHtml()}
+    ${envMirrorLineHtml()}
     ${env === "pbe" ? `<p class="muted small" style="margin-bottom:10px">PBE uses the same Set ${LIVE_SET_NUM} catalog as LIVE. Only comps and patches differ between environments.</p>` : ""}
     <input class="search" id="cq" type="search" placeholder="Search champions…" value="${esc(champ19UI.q)}" autocomplete="off">
     <div class="comp-controls">
@@ -1295,7 +1317,7 @@ function renderTierList() {
     <p><a href="#/">← Home</a> · <a href="#/champs">Champions</a> · <a href="#/comps">Comps</a></p>
     <h1>Champion tier list — ${env === "pbe" ? "PBE" : "LIVE"}</h1>
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · tap a champion for the full detail sheet${compsUpdatedLine() ? " · " + esc(compsUpdatedLine()) : ""}</p>
-    ${envToggleHtml()}
+    ${envMirrorLineHtml()}
     ${rows || `<div class="empty">No champions in the data.</div>`}
     <p class="muted small" style="margin-top:10px">A champion's tier is the highest tier of the comps it appears in (core board), so it moves with the comps and the LIVE/PBE toggle. It is not a separate champion stat: open a comp to see the games behind its tier. ${esc(dataTrustNoteText())}</p>
   </section>`;
@@ -1551,7 +1573,7 @@ function renderItems19(root, tab) {
     ${root ? "" : `<p><a href="#/">← Home</a></p>`}
     <h1>Set ${LIVE_SET_NUM} items, augments &amp; traits — ${env === "pbe" ? "PBE" : "LIVE"}</h1>
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · tap any row for details</p>
-    ${envToggleHtml()}
+    ${envMirrorLineHtml()}
     ${env === "pbe" ? `<p class="muted small" style="margin-bottom:10px">PBE uses the same Set ${LIVE_SET_NUM} catalog as LIVE. Only comps and patches differ between environments.</p>` : ""}
     <div class="chips">
       <a class="chip on" href="#/items">Set ${LIVE_SET_NUM} ${env === "pbe" ? "PBE" : "LIVE"}</a>
@@ -1639,15 +1661,15 @@ document.addEventListener("click", e => {
 });
 
 /* ---------- COMPS ---------- */
-const compUI = { q: "", tier: "all", favOnly: false, sort: "tier", style: "all", difficulty: "all", minGames: 0 };
+const compUI = { q: "", tier: "all", favOnly: false, lockedOnly: false, sort: "tier", style: "all", difficulty: "all", minGames: 0 };
 let compFiltersOpen = false;
 function compActiveFilterCount() {
   return (compUI.sort !== "tier") + (compUI.style !== "all") + (compUI.difficulty !== "all") +
-    (compUI.minGames > 0) + (compUI.favOnly ? 1 : 0);
+    (compUI.minGames > 0) + (compUI.favOnly ? 1 : 0) + (compUI.lockedOnly ? 1 : 0);
 }
 function clearCompFilters() {
   compUI.q = ""; compUI.tier = "all"; compUI.style = "all"; compUI.difficulty = "all";
-  compUI.minGames = 0; compUI.favOnly = false; compUI.sort = "tier";
+  compUI.minGames = 0; compUI.favOnly = false; compUI.lockedOnly = false; compUI.sort = "tier";
 }
 /* "Updated HH:MM · n games" line for the Comps page. The time is the
    comps file's last real change (fetch_comps.py keeps the previous file
@@ -2167,7 +2189,7 @@ function renderComps(root) {
     <h1>Meta comps — ${env === "pbe" ? "PBE" : "LIVE"}</h1>
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${list.length} comps</p>
     <div class="tag-row" style="margin:0 0 10px">${freshnessBadgeHtml(env)}</div>
-    ${envToggleHtml()}
+    ${envMirrorLineHtml()}
     <details class="comps-note"><summary>About these stats · 🎯 Comp finder · 🧩 Team builder</summary>
       <p class="muted small">Got units or items already? <a href="#/finder">Comp finder</a> ranks comps by overlap. Building your own? <a href="#/builder">Team builder</a>.${env === "pbe" ? " PBE comps carry PBE stats — boards are the same as LIVE." : ""} ${esc(dataTrustNoteText())}</p>
     </details>
@@ -2175,8 +2197,8 @@ function renderComps(root) {
       <input class="search" id="compq" type="search" placeholder="Search comps, units or traits…" value="${esc(compUI.q)}" autocomplete="off" aria-label="Search comps, units or traits">
       <button type="button" class="btn ghost" id="compClearSearch" ${compUI.q ? "" : "hidden"}>✕ Clear</button>
     </div>
-    <div class="chips comp-quick-chips" role="group" aria-label="Quick tier filters">
-      ${["all", "S", "A", "B"].map(t => `<button type="button" class="chip${compUI.tier === t ? " on" : ""}" data-comptier="${t}" aria-pressed="${compUI.tier === t}">${t === "all" ? "All tiers" : t + "-tier"}</button>`).join("")}
+    <div class="tier-rail" role="group" aria-label="Tier deck \u2014 tap a tier to filter">
+      ${["all", "S", "A", "B", "C", "X"].filter(t => t === "all" || (tierCounts[t] || 0) > 0).map(t => `<button type="button" class="tier-chip tier-${t === "all" ? "all" : t}${compUI.tier === t ? " on" : ""}" data-comptier="${t}" aria-pressed="${compUI.tier === t}">${t === "all" ? "All" : t === "X" ? "X \u00b7 New / unrated" : t} <b>${t === "all" ? list.length : tierCounts[t] || 0}</b></button>`).join("")}
     </div>
     <details class="card comp-filters" ${compFiltersOpen ? "open" : ""}>
       <summary>Filters${compActiveFilterCount() ? " (" + compActiveFilterCount() + " active)" : ""}</summary>
@@ -2201,7 +2223,7 @@ function renderComps(root) {
         ${[[0, "Any sample size"], [100, "100+ games"], [1000, "1,000+ games"], [10000, "10,000+ games (large sample)"]].map(([k, l]) => `<option value="${k}"${compUI.minGames === k ? " selected" : ""}>${l}</option>`).join("")}
       </select>
       </div>
-      <div class="toggle-row"><button type="button" class="fav-toggle ${compUI.favOnly ? "on" : ""}" id="compFavToggle" aria-pressed="${compUI.favOnly}">★ Favourites only</button>${skinsToggleHtml()}</div>
+      <div class="toggle-row"><button type="button" class="fav-toggle ${compUI.favOnly ? "on" : ""}" id="compFavToggle" aria-pressed="${compUI.favOnly}">\u2605 Favourites only</button><button type="button" class="fav-toggle ${compUI.lockedOnly ? "on" : ""}" id="compLockedToggle" aria-pressed="${compUI.lockedOnly}">🔓 With locked units only</button>${skinsToggleHtml()}</div>
     </details>
     <div id="compList"></div>
     <p class="muted small" style="margin-top:10px">Tiers: S ≤ 4.15 avg · A ≤ 4.42 · B ≤ 4.68 · else C · UNRATED = stats forming, no games yet. Tap a comp for the hex board, level guide and items.</p>
@@ -2238,6 +2260,8 @@ function renderComps(root) {
   if (minGamesSel) minGamesSel.addEventListener("change", e => { compUI.minGames = Number(e.target.value) || 0; renderComps(root); });
   const favToggle = view.querySelector("#compFavToggle");
   if (favToggle) favToggle.addEventListener("click", () => { compUI.favOnly = !compUI.favOnly; renderComps(root); });
+  const lockedToggle = view.querySelector("#compLockedToggle");
+  if (lockedToggle) lockedToggle.addEventListener("click", () => { compUI.lockedOnly = !compUI.lockedOnly; renderComps(root); });
   const skinToggle = view.querySelector("[data-skins-toggle]");
   if (skinToggle) skinToggle.addEventListener("click", () => { setShowSkins(!showSkins); renderComps(root); });
   renderCompList(view);
@@ -2255,6 +2279,7 @@ function renderCompList(scope) {
   else if (compUI.difficulty !== "all") list = list.filter(c => c.difficulty === compUI.difficulty);
   if (compUI.minGames > 0) list = list.filter(c => hasRealStats(c) && Number(c.games) >= compUI.minGames);
   if (compUI.favOnly) list = list.filter(c => isFav("comps", c.id));
+  if (compUI.lockedOnly) list = list.filter(c => (c.hex || []).some(h => isUnlockable(h.unit)) || (c.coreUnits || []).some(u => isUnlockable(u)));
   if (q) list = list.filter(c =>
     c.title.toLowerCase().includes(q) ||
     (c.coreUnits || []).some(u => u.toLowerCase().includes(q)) ||
@@ -2262,17 +2287,19 @@ function renderCompList(scope) {
     (c.playstyle || "").toLowerCase().includes(q));
   const el = (scope || document).querySelector("#compList");
   if (!list.length) { el.innerHTML = `<div class="empty">${compsForEnv().length ? `No comps match — <button type="button" class="btn gold" data-clearcompfilters style="width:auto;margin-top:10px">Clear filters</button>` : "Comp data has not loaded yet — check back after the next site build."}</div>`; return; }
-  const cardHtml = c => `
-      <div class="comp-card-wrap"><a class="comp-card" href="#/comp/${encodeURIComponent(c.id)}">
+  const cardHtml = c => { const roles = itemRolesFor(c); const carryR = roles.carry[0], tankR = roles.tank[0]; return `
+      <div class="comp-card-wrap"><a class="comp-card deckrow" href="#/comp/${encodeURIComponent(c.id)}">
         <div class="comp-top"><b>${esc(c.title)}</b>${tierPill(c.tier)}</div>
-        <div class="comp-meta">${esc(c.playstyle || "")} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")}${hasRealStats(c) ? ` · avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}% · win ${esc(String(c.winRate))}% · ${esc(fmtNum(c.games))} games` : " · stats forming"}</div>
+        <div class="comp-meta stats-line">${esc(c.playstyle || "")} \u00b7 ${esc(c.env === "pbe" ? "PBE" : "LIVE")}${hasRealStats(c) ? ` \u00b7 avg ${esc(String(c.avgPlacement))} \u00b7 top 4 ${esc(String(c.top4Rate))}% \u00b7 win ${esc(String(c.winRate))}% \u00b7 ${esc(fmtNum(c.games))} games` : " \u00b7 stats forming"}</div>
+        ${carryR ? `<div class="roleline"><span class="tag carry">CARRY</span><span class="unit">${esc(carryR.unit)}</span><span class="items">${esc((carryR.items || []).join(" / "))}</span></div>` : ""}
+        ${tankR ? `<div class="roleline"><span class="tag tank">TANK</span><span class="unit">${esc(tankR.unit)}</span><span class="items">${esc((tankR.items || []).join(" / "))}</span></div>` : ""}
         <div class="comp-meta">${trendHtml(c)} ${patchChangeChipsHtml(c)}</div>
         <div class="comp-meta trust-line">Match sample · ${hasRealStats(c) ? esc(fmtNum(c.games)) + " games (" + esc(sampleBand(c)) + ")" : "no games yet"} · Tier: Calculated from avg place</div>
         <div class="comp-traits">${(c.traits || []).slice(0, 4).map(t => { const name = t.replace(/^\d+\s+/, ""); const count = (t.match(/^\d+\s+/) || [""])[0]; return `<span class="pill">${esc(count + traitDisplayName(name))}</span>`; }).join("")}</div>
         ${compRosterHtml(c)}
         ${compUnlocksHtml(c)}
-        <div class="comp-src">${isFav("comps", c.id) ? "★ Saved" : ""}</div>
-      </a>${copyCodeBtnHtml(c, "comp-card-copy")}</div>`;
+        <div class="comp-src">${isFav("comps", c.id) ? "\u2605 Saved" : ""}</div>
+      </a>${copyCodeBtnHtml(c, "comp-card-copy")}</div>`; };
   if (compUI.sort !== "tier") {
     const key = { avg: c => c.avgPlacement ?? 99, win: c => -(c.winRate ?? -1), top4: c => -(c.top4Rate ?? -1), pick: c => -(c.pickRate ?? -1), games: c => -(c.games || 0) }[compUI.sort] || (c => c.avgPlacement ?? 99);
     list = list.slice().sort((a, b) => key(a) - key(b));
@@ -2627,18 +2654,15 @@ function renderCompDetail(id) {
       ${s.tip ? `<p class="kv" style="margin-top:6px">${esc(s.tip)}</p>` : ""}
     </div>`).join("");
   const carries = (c.hex || []).filter(h => h.carry);
-  $("#view").innerHTML = `
-  <section>
-    <p class="comp-actions"><a href="#/comps">← All comps</a> ${skinsToggleHtml()}</p>
-    <h1>${esc(c.title)}</h1>
-    <p class="sub">${esc(c.metaTitle || "")}</p>
-    <div class="tag-row">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE · " + pbePatchLabel() : "LIVE · " + livePatchLabel())}</span><span class="pill">${esc(c.playstyle || "")}</span>${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
-    ${hasRealStats(c) ? statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["PICK", String(c.pickRate) + "%", ""], ["GAMES", fmtNum(c.games), ""]])
-      : `<div class="notice">Stats forming — no ranked games back this guide yet, so no average, top-4, win or pick rate is shown.</div>`}
-    ${unlockPathHtml(c)}
-    ${compCodePanelHtml(c)}
-    <div class="comp-layout">
-      <div>
+  /* Cockpit zones (22 Dec 2026 overhaul). Every section the old long
+     page had lives in exactly one zone:
+       Board = hex board + side variants + why-here + comp variants
+       Items = items-by-role + carry rows + units & items + augments + carousel
+       Plan  = game plan + stage-by-stage boards + opener + level-up units
+               + conditional logic + pivot options
+       More  = honest numbers + trust/contested lines + patch chips +
+               overlay + share card + save actions */
+  const boardZone = `
         <h2>Hex board — frontline top, backline bottom${hexMirroredFor(c) ? " (mirrored)" : ""}</h2>
         <div class="chips hex-view-chips" role="group" aria-label="Board side variants">
           ${[["normal", "Standard"], ["mirror", "Mirror board"], ["carry-left", "Carry left"], ["carry-right", "Carry right"]].map(([m, l]) => `<button type="button" class="chip${(compHexView.id === c.id ? compHexView.mode : "normal") === m ? " on" : ""}" data-hexview="${esc(c.id)}|${m}" aria-pressed="${(compHexView.id === c.id ? compHexView.mode : "normal") === m}">${l}</button>`).join("")}
@@ -2646,38 +2670,34 @@ function renderCompDetail(id) {
         <p class="muted small">Mirror / carry-side variants swap left and right only — same units, same rows. Use the side that puts your carry away from the enemy carry. <span class="pill">Calculated</span></p>
         ${hexBoardHtml(c, hexMirroredFor(c))}
         ${hexWhyHtml(c, hexMirroredFor(c))}
+        ${compVariantsHtml(c)}`;
+  const itemsZone = `
         ${itemsByRoleHtml(c)}
-        ${conditionalLogicHtml(c)}
+        ${carries.length ? `<h2>Carry</h2>${carries.map(h => unitRowHtml(h, c)).join("")}` : ""}
+        ${collapsibleHtml("Units & items", (c.hex || []).length + " units", (c.hex || []).map(h => unitRowHtml(h, c)).join(""))}
+        ${(c.augments || []).length ? collapsibleHtml("Augments", c.augments.length + " augments", `<p class="muted small" style="margin-bottom:8px">Listed augments for this comp. No augment win-rates are shown — that data does not exist in the feed. <span class="pill">Curated</span></p><div class="tag-row">${c.augments.map(n => `<button type="button" class="item-chip" data-pop="aug:${esc(n)}">${augThumbHtml(n)}${esc(n)}</button>`).join("")}</div>`) : ""}
+        ${(c.carousel || []).length ? collapsibleHtml("Carousel priority", c.carousel.length + " items", `<div class="tag-row">${c.carousel.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>`) : ""}`;
+  const planZone = `
+        ${gamePlanHtml(c, progression)}
         <section class="stage-boards" aria-label="Stage by stage boards">
           <h2>Stage-by-stage boards</h2>
           <p class="muted small">The board to aim for at each level — keep, add and remove from the level before. Built from this comp's own opener, final board and level-up units. <span class="pill">Calculated</span></p>
           ${stageHtml || `<p class="muted">No level guide for this comp yet.</p>`}
         </section>
-        ${honestNumbersHtml(c)}
-        <button type="button" class="btn rb-overlay-cta" data-comp-overlay="${esc(c.id)}">▶ PLAY THIS COMP IN OVERLAY</button>
-        <p class="muted small trust-line" style="margin-bottom:6px">${esc(compTrustText(c))}. ${hasRealStats(c) ? "Trend is avg-place change vs the last update (lower avg place is better)." : "Stats will appear here once ranked games back this comp."} The data does not carry a rank band, so none is shown.</p>
-        <p class="muted small" style="margin-bottom:10px">Contested: <b>${esc(contestedBand(c))}</b>${hasRealStats(c) ? " (from pick rate " + esc(String(c.pickRate)) + "%)" : ""} · Difficulty: <b>${esc(c.difficulty || "Not stated")}</b></p>
-        <p class="comp-actions"><button class="btn ${favd ? "gold" : "ghost"}" data-fav="comps:${esc(c.id)}">${favd ? "★ Saved" : "☆ Save comp"}</button> <button class="btn ghost" data-comp-overlay="${esc(c.id)}">📌 Pin to Overlay</button></p>
-        <h2>Active Synergies & Traits</h2>
-        <div class="tag-row">${(c.traits || []).map(t => {
-          const name = t.replace(/^\d+\s+/, "");
-          const count = (t.match(/^\d+\s+/) || [""])[0];
-          return `<button type="button" class="item-chip" data-pop="trait:${esc(name)}">${thumbHtml(traitIcon19(name), traitDisplayName(name))}${esc(count + traitDisplayName(name))}</button>`;
-        }).join("") || `<span class="muted">—</span>`}</div>
-        ${carries.length ? `<h2>Carry</h2>${carries.map(h => unitRowHtml(h, c)).join("")}` : ""}
-        ${collapsibleHtml("Units & items", (c.hex || []).length + " units", (c.hex || []).map(h => unitRowHtml(h, c)).join(""))}
-      </div>
-      <div>
-        ${gamePlanHtml(c, progression)}
-        ${pivotOptions(c)}
         <h2>Opener — temporary units</h2>
         <p class="muted small" style="margin-bottom:6px">Early holders only — these are swapped out for the final board above, they are not part of the finished army.</p>
         <div class="roster">${(c.early || []).filter(u => unlockLevel(u.unit) <= 5).map(u => faceHtml(champIcon19(u.unit), u.unit, COST[(D19.championCosts && D19.championCosts[u.unit]) || 3] || "c1", u.items)).join("") || `<span class="muted">—</span>`}</div>
         ${(c.early || []).some(u => (u.items || []).length) ? `<p class="muted small" style="margin-top:6px">${(c.early || []).filter(u => (u.items || []).length).map(u => esc(u.unit) + ": " + esc(u.items.join(", "))).join(" · ")}</p>` : ""}
         ${c.levelUps && c.levelUps.length ? `<h2>Level-up units</h2><div class="roster">${c.levelUps.map(u => faceHtml(champIcon19(u), u, COST[(D19.championCosts && D19.championCosts[u]) || 3] || "c1")).join("")}</div>` : ""}
-        ${(c.augments || []).length ? collapsibleHtml("Augments", c.augments.length + " augments", `<p class="muted small" style="margin-bottom:8px">Listed augments for this comp. No augment win-rates are shown — that data does not exist in the feed. <span class="pill">Curated</span></p><div class="tag-row">${c.augments.map(n => `<button type="button" class="item-chip" data-pop="aug:${esc(n)}">${augThumbHtml(n)}${esc(n)}</button>`).join("")}</div>`) : ""}
-        ${(c.carousel || []).length ? collapsibleHtml("Carousel priority", c.carousel.length + " items", `<div class="tag-row">${c.carousel.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>`) : ""}
-        ${compVariantsHtml(c)}
+        ${conditionalLogicHtml(c)}
+        ${pivotOptions(c)}`;
+  const moreZone = `
+        ${honestNumbersHtml(c)}
+        <button type="button" class="btn rb-overlay-cta" data-comp-overlay="${esc(c.id)}">▶ PLAY THIS COMP IN OVERLAY</button>
+        <p class="muted small trust-line" style="margin-bottom:6px">${esc(compTrustText(c))}. ${hasRealStats(c) ? "Trend is avg-place change vs the last update (lower avg place is better)." : "Stats will appear here once ranked games back this comp."} The data does not carry a rank band, so none is shown.</p>
+        <p class="muted small" style="margin-bottom:10px">Contested: <b>${esc(contestedBand(c))}</b>${hasRealStats(c) ? " (from pick rate " + esc(String(c.pickRate)) + "%)" : ""} · Difficulty: <b>${esc(c.difficulty || "Not stated")}</b></p>
+        ${patchChangeChipsHtml(c) ? `<h2>Patch changes</h2><p style="margin-bottom:10px">${patchChangeChipsHtml(c)}</p>` : ""}
+        <p class="comp-actions"><button class="btn ${favd ? "gold" : "ghost"}" data-fav="comps:${esc(c.id)}">${favd ? "★ Saved" : "☆ Save comp"}</button> <button class="btn ghost" data-comp-overlay="${esc(c.id)}">📌 Pin to Overlay</button></p>
         <div class="card share-card">
           <h3 style="margin-bottom:6px">Share this comp</h3>
           <p class="meta" style="margin-bottom:10px">Copy the Team Planner code to paste in TFT, share the board as an image, or copy a ready-made Discord post with the code and link. Codes carry champions only — no items, stars or positions.</p>
@@ -2688,15 +2708,46 @@ function renderCompDetail(id) {
           <p class="muted small" style="margin-top:8px; overflow-wrap:anywhere">https://js-tft.co.uk/#/comp/${esc(c.id)}</p>
         </div>
         <div style="margin-top:14px">${favStarBtn("comps", c.id, "Save comp")}</div>
-        <p class="muted small" style="margin-top:12px">Set ${LIVE_SET_NUM} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")}<br>Made By JS96 + MK</p>
+        <p class="muted small" style="margin-top:12px">Set ${LIVE_SET_NUM} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")}<br>Made By JS96 + MK</p>`;
+  $("#view").innerHTML = `
+  <section class="comp-cockpit">
+    <p class="comp-actions"><a href="#/comps">← All comps</a> ${skinsToggleHtml()}</p>
+    <div class="cockpit-head">
+      <span class="tierbox ${esc(c.tier || "C")}">${esc(c.tier === "X" ? "X" : c.tier || "?")}</span>
+      <div class="cockpit-title">
+        <h1>${esc(c.title)}</h1>
+        <p class="sub">${esc(c.metaTitle || "")}</p>
+        <div class="tag-row">${tierPill(c.tier)}<span class="pill ${c.env === "pbe" ? "teal" : "gold"}">${esc(c.env === "pbe" ? "PBE · " + pbePatchLabel() : "LIVE · " + livePatchLabel())}</span><span class="pill">${esc(c.playstyle || "")}</span>${c.difficulty ? `<span class="pill">${esc(c.difficulty)}</span>` : ""}</div>
+        <div class="tag-row">${(c.traits || []).map(t => {
+          const name = t.replace(/^\d+\s+/, "");
+          const count = (t.match(/^\d+\s+/) || [""])[0];
+          return `<button type="button" class="item-chip" data-pop="trait:${esc(name)}">${thumbHtml(traitIcon19(name), traitDisplayName(name))}${esc(count + traitDisplayName(name))}</button>`;
+        }).join("") || `<span class="muted">—</span>`}</div>
       </div>
+    </div>
+    ${hasRealStats(c) ? statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["GAMES", fmtNum(c.games), ""]])
+      : `<div class="notice">Stats forming — no ranked games back this guide yet, so no average, top-4, win or pick rate is shown.</div>`}
+    ${unlockPathHtml(c)}
+    ${compCodePanelHtml(c)}
+    <div class="zones" role="tablist" aria-label="Comp sections">
+      ${[["board", "Board"], ["items", "Items"], ["plan", "Plan"], ["more", "More"]].map(([z, l]) => `<button type="button" role="tab" class="zone-tab${z === "board" ? " on" : ""}" data-zone="${z}" aria-selected="${z === "board"}">${l}</button>`).join("")}
+    </div>
+    <div class="cockpit">
+      <div class="zone-panel zone-board on" data-zone-panel="board">${boardZone}</div>
+      <div class="zone-panel zone-items" data-zone-panel="items">${itemsZone}</div>
+      <div class="zone-panel zone-plan" data-zone-panel="plan">${planZone}</div>
+      <div class="zone-panel zone-more" data-zone-panel="more">${moreZone}</div>
     </div>
   </section>`;
   const skinToggle = $("#view [data-skins-toggle]");
   if (skinToggle) skinToggle.addEventListener("click", () => { setShowSkins(!showSkins); renderCompDetail(id); });
+  $$("#view [data-zone]").forEach(b => b.addEventListener("click", () => {
+    $$("#view [data-zone]").forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-selected", String(x === b)); });
+    $$("#view [data-zone-panel]").forEach(p => p.classList.toggle("on", p.dataset.zonePanel === b.dataset.zone));
+  }));
   /* Desktop: the collapsible sections render open (they only start
      collapsed on phones). */
-  if (!window.matchMedia("(max-width: 899px)").matches) {
+  if (!window.matchMedia("(max-width: 1099px)").matches) {
     $$(".collapsible").forEach(box => {
       box.classList.add("open");
       const b = box.querySelector(".collapse-toggle");
@@ -2843,7 +2894,7 @@ function renderPatches() {
     <p><a href="#/">← Home</a></p>
     <h1>Patches — ${isPbe ? "PBE" : "LIVE"}</h1>
     <p class="sub">Live and upcoming patch status for ${esc(LIVE_SET_LABEL)} — official notes linked, updated automatically</p>
-    ${envToggleHtml()}
+    ${envMirrorLineHtml()}
     <div class="meta-grid">${liveCards}${pbeCards}
       ${extraPublished.map(k => `<div class="card">
         <div class="tag-row"><span class="pill">${isPbe ? "PBE" : "LIVE"} · ${esc(k.replace(/-pbe$/i, ""))}</span><span class="pill">Set ${LIVE_SET_NUM}</span></div>
@@ -2874,6 +2925,43 @@ function discordLinkHtml() {
   return ` · <a href="${esc(DISCORD_INVITE_URL)}" target="_blank" rel="noopener noreferrer">Discord</a>`;
 }
 
+/* ---------- MY FORGE (hub destination, 22 Dec 2026 overhaul) ----------
+   One destination for the player's own stuff: Saved (favourites),
+   Builder, Unlocks and Patch as hub entries opening the existing
+   views, with the guides / calculators / about content reachable from
+   the same hub. Favourites and the Riot ID stay on this device only. */
+function renderForge() {
+  const unlockN = ((GUIDES && GUIDES.unlocks) || []).length;
+  const savedN = (favs.comps || []).length;
+  const entry = (href, icon, title, sub) => `<a class="rb-row rb-link-row" href="${href}"><span class="rb-row-main"><b>${icon}&ensp;${esc(title)}</b><span class="rb-row-sub">${esc(sub)}</span></span></a>`;
+  $("#view").innerHTML = `
+  <section class="forge-home">
+    <h1>My Forge</h1>
+    <p class="sub">Your stuff, on this device only — saved comps, the builder, every unlock quest and the patch notes. No accounts: favourites and your Riot ID never leave this device.</p>
+    ${homeForgeHtml()}
+    <div class="rb-sec-head teal">IN MY FORGE</div>
+    <div class="rb-rows">
+      ${entry("#/favs", "★", "Saved", savedN ? savedN + " saved comp" + (savedN === 1 ? "" : "s") + ", plus saved champions, items and augments" : "Favourites — comps, champions, items and augments, saved on this device only")}
+      ${entry("#/builder", "🧩", "Builder", "Build a board, copy a Team Planner code")}
+      ${entry("#/unlocks", "🔓", "Unlocks", unlockN ? unlockN + " locked champions — every exact quest and level gate" : "Every locked champion's exact quest")}
+      ${entry("#/patches", "▤", "Patch", "Patch notes, the LIVE / PBE diff and what changed")}
+    </div>
+    <div class="rb-sec-head teal">BROWSE, GUIDES & TOOLS</div>
+    <div class="rb-rows">
+      ${entry("#/champs", "♛", "Champions", "Every Set " + LIVE_SET_NUM + " champion, with tiers")}
+      ${entry("#/items", "⚔", "Items & augments", "Items, augments and traits in one place")}
+      ${entry("#/tierlist", "≣", "Tier list", "Champion tiers from the comp data")}
+      ${entry("#/browse", "▦", "Browse all", "Champions, items, augments, guides and tools")}
+      ${entry("#/guides", "📖", "Guides", "Beginner path, positioning, levelling and econ")}
+      ${entry("#/tools", "🧮", "Calculators & tools", "Roll odds, shop pool and augment calculators")}
+      ${entry("#/daily", "🎲", "Daily game", "Six guesses, local streak — nothing uploaded")}
+      ${entry("#/tierbuilder", "🏗", "Tier-list builder", "Build and share your own tier list")}
+      ${entry("#/early", "🌅", "Early boards", "Openers and the first boards to aim for")}
+      ${entry("#/player", "🪪", "My Riot ID", "Saved on this device only — lookups use the official Riot API")}
+      ${entry("#/about", "ℹ", "About & Discord", "What this is, the principles and the legal notice")}
+    </div>
+  </section>`;
+}
 /* ---------- FAVOURITES / ABOUT ---------- */
 function renderFavs() {
   /* Favourites are resolved against the CURRENT set only. Anything saved
@@ -4050,7 +4138,7 @@ function renderBuilder(parts) {
     <p><a href="#/">← Home</a> · <a href="#/comps">Comps</a> · <a href="#/finder">Comp finder</a></p>
     <h1>Team builder — Set ${LIVE_SET_NUM}</h1>
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · Build a board, watch traits and breakpoints update live, then save it, share it, or copy a Team Planner code.</p>
-    ${envToggleHtml()}
+    ${envMirrorLineHtml()}
     <div class="builder-layout">
       <div>
         <div class="card">
@@ -4572,7 +4660,7 @@ function finderResultsHtml() {
   <div class="comp-grid">${shown.map(({ c, boardUnits, boardItems, mUnits, mItems, mCarousel, mAugs, mTraits, mComps, mCompItems, need }, idx) => `
     <div class="comp-card${idx === 0 ? " rb-best-fit" : ""}">
       <div class="comp-top"><b><a href="#/comp/${encodeURIComponent(c.id)}" style="color:var(--text)">${esc(c.title)}</a></b>${tierPill(c.tier)}</div>
-      <div class="rb-fit-row">${idx === 0 ? `<span class="rb-fit best">★ BEST FIT</span>` : idx < 3 ? `<span class="rb-fit also">ALSO WORKS</span>` : ""}${contestedBand(c) === "Very contested" ? `<span class="rb-fit avoid">⚠ AVOID — very contested</span>` : ""}</div>
+      <div class="rb-fit-row">${finderFitBadge(c, idx)}</div>
       <div class="comp-meta">${esc(c.playstyle || "")} · ${hasRealStats(c) ? `avg ${esc(String(c.avgPlacement))} · top 4 ${esc(String(c.top4Rate))}% · win ${esc(String(c.winRate))}% · pick ${esc(String(c.pickRate))}%` : "stats forming"}</div>
       <div class="comp-meta trust-line">${esc(compTrustText(c))}</div>
       <div class="comp-meta"><b style="color:var(--gold)">${mUnits.length} of ${boardUnits.length} units</b> · ${mComps.length} component${mComps.length === 1 ? "" : "s"} that build in · ${mItems.length} of ${boardItems.length} board items · ${mAugs.length} augment${mAugs.length === 1 ? "" : "s"} · ${mTraits.length} listed trait${mTraits.length === 1 ? "" : "s"} · Contested: ${esc(contestedBand(c))}</div>
@@ -4594,6 +4682,33 @@ function finderResultsHtml() {
       ${copyCodeBtnHtml(c, "finder-copy")}
     </div>`).join("")}</div>`;
 }
+/* Solver verdicts (22 Dec 2026): rank 1 is BEST FIT; a comp whose real
+   avg placement sits past the site's own B/C band (> 4.68, the C-tier
+   line used on the Comps page) is AVOID with the number as the reason;
+   very contested lines are AVOID too. Everything else shown is
+   ALSO WORKS. No invented scores — overlap order + real stats only. */
+function finderFitBadge(c, idx) {
+  if (contestedBand(c) === "Very contested") return `<span class="rb-fit avoid">⚠ AVOID — very contested (pick ${esc(String(c.pickRate))}%)</span>`;
+  if (idx === 0) return `<span class="rb-fit best">★ BEST FIT</span>`;
+  if (hasRealStats(c) && Number(c.avgPlacement) > 4.68) return `<span class="rb-fit avoid">⚠ AVOID — weaker board, avg ${esc(String(c.avgPlacement))}</span>`;
+  return idx < 3 ? `<span class="rb-fit also">ALSO WORKS</span>` : "";
+}
+/* Picked strip: what the player has tapped, with locked units flagged
+   with their exact quest so a locked pick is never a surprise. */
+function finderPickedHtml() {
+  const picks = []
+    .concat(finderUI.units.map(n => ({ n, kind: "unit" })))
+    .concat(finderUI.comps.map(n => ({ n, kind: "component" })))
+    .concat(finderUI.items.map(n => ({ n, kind: "item" })))
+    .concat(finderUI.augs.map(n => ({ n, kind: "augment" })))
+    .concat(finderUI.traits.map(n => ({ n, kind: "trait" })));
+  if (!picks.length) return `<div class="picked"><span class="muted small">Nothing picked yet — tap units and components below.</span></div>`;
+  return `<div class="picked" aria-label="Your picks">${picks.map(p => {
+    const u = p.kind === "unit" ? unlockFor(p.n) : null;
+    return `<span class="pickslot filled" title="${esc(p.n)}${u ? " — locked: " + esc(u.condition) : ""}">${p.kind === "unit" ? faceHtml(champIcon19(p.n), p.n, COST[(D19.championCosts && D19.championCosts[p.n]) || 3] || "c1") : thumbHtml(p.kind === "augment" ? augIcon19(p.n) : itemIcon19(p.n), p.n)}${u ? `<span class="pick-lock" title="Locked — quest: ${esc(u.condition)}${u.level ? " · Level " + esc(String(u.level)) + " required" : ""}">🔓</span>` : ""}<span class="pick-name">${esc(p.n)}</span></span>`;
+  }).join("")}</div>
+  ${picks.filter(p => p.kind === "unit" && unlockFor(p.n)).map(p => { const u = unlockFor(p.n); return `<p class="comp-meta">🔓 <b>${esc(p.n)}</b> is locked — ${esc(u.condition)}${u.level ? " Level " + esc(String(u.level)) + " required." : " No level gate."}</p>`; }).join("")}`;
+}
 function finderPaint() {
   ["units", "items", "augs", "traits", "comps"].forEach(kind => {
     const list = $("#finderList-" + kind);
@@ -4603,16 +4718,19 @@ function finderPaint() {
   });
   const results = $("#finderResults");
   if (results) results.innerHTML = finderResultsHtml();
+  const picked = $("#finderPicked");
+  if (picked) picked.innerHTML = finderPickedHtml();
   finderSave();
 }
 function renderFinder() {
   $("#view").innerHTML = `
   <section class="finder-view">
-    <p><a href="#/">← Home</a> · <a href="#/comps">Comps</a> · <a href="#/builder">Team builder</a></p>
-    <h1>What do I play? — Comp finder, Set ${LIVE_SET_NUM}</h1>
+    <p><a href="#/comps">Comps</a> · <a href="#/builder">Team builder</a></p>
+    <h1>Solver — what do I play?</h1>
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · Tick your early units, components, items and augments and several lines are ranked by plain overlap — units first, then components that build into the board. You choose; nothing here reads your live game.${compsUpdatedLine() ? " " + esc(compsUpdatedLine()) + "." : ""}</p>
-    ${envToggleHtml()}
+    ${envMirrorLineHtml()}
     ${condHtml()}
+    <div id="finderPicked">${finderPickedHtml()}</div>
     <h2>Fine-tune with everything you have</h2>
     <p class="muted small">Tick units, components, items, augments and traits together for a full overlap ranking.</p>
     <p><button type="button" class="fav-toggle" id="finderClear">✕ Clear selection</button>
@@ -5056,7 +5174,7 @@ function renderEarly() {
     <p><a href="#/">← Home</a> · <a href="#/comps">Comps</a></p>
     <h1>Early-game boards — Stage ${esc(earlyUI.stage)}</h1>
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · What to play at each stage, taken from each comp's own early board and level guide.${compsUpdatedLine() ? " " + esc(compsUpdatedLine()) + "." : ""}</p>
-    ${envToggleHtml()}
+    ${envMirrorLineHtml()}
     <div class="comp-controls">
       <select class="dd-select" id="earlyStage" aria-label="Stage">
         ${[["2", "Stage 2 — opener"], ["3", "Stage 3 — stabilise"], ["4", "Stage 4 — roll / level"]].map(([k, l]) => `<option value="${k}"${earlyUI.stage === k ? " selected" : ""}>${l}</option>`).join("")}

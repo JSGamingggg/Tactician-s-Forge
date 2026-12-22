@@ -186,6 +186,9 @@ fun NativeBuilderScreen(
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
                                         AsyncImage(data.icon("champ", unit.name), unit.name,
                                             Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                        if (data.unlockFor(unit.name) != null) Text("\uD83D\uDD13",
+                                            fontSize = 8.sp, modifier = Modifier.align(Alignment.BottomStart)
+                                                .background(Color(0xD90A1128)).padding(horizontal = 1.dp))
                                         if (unit.stars > 1) Text("★".repeat(unit.stars), color = WebGold,
                                             fontSize = 8.sp, modifier = Modifier.align(Alignment.TopStart)
                                                 .background(Color(0xC7040814)).padding(horizontal = 3.dp))
@@ -273,7 +276,8 @@ fun NativeBuilderScreen(
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     WebThumb(data.icon("champ", selUnit.name), selUnit.name, 56.dp, 10.dp,
-                        webCostColor(champ?.optInt("cost") ?: 1))
+                        webCostColor(champ?.optInt("cost") ?: 1),
+                        locked = data.unlockFor(selUnit.name) != null)
                     Column {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
@@ -393,6 +397,9 @@ fun NativeBuilderScreen(
                         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
                             AsyncImage(data.icon("champ", name), name, Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop)
+                            if (data.unlockFor(name) != null) Text("\uD83D\uDD13",
+                                fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomStart)
+                                    .background(Color(0xD90A1128)).padding(horizontal = 1.dp))
                             if (cell != null) Text("On board", color = Color(0xFF1A1200),
                                 fontSize = 10.sp, fontWeight = FontWeight.Bold,
                                 modifier = Modifier.align(Alignment.TopEnd).background(WebGold)
@@ -914,7 +921,8 @@ fun NativeFinderScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     comp.hexPlacements.take(9).forEach { placement ->
                         WebThumb(data.icon("champ", placement.unitName), placement.unitName,
-                            34.dp, 8.dp, webCostColor(placement.cost))
+                            34.dp, 8.dp, webCostColor(placement.cost),
+                            locked = data.unlockFor(placement.unitName) != null)
                     }
                 }
                 Spacer(Modifier.height(12.dp))

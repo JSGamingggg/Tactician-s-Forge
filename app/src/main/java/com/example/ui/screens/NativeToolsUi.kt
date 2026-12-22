@@ -99,12 +99,24 @@ internal fun WebPill(text: String, color: Color = WebText, border: Color = WebLi
 }
 @Composable
 internal fun WebThumb(url: String?, name: String, size: Dp = 24.dp, radius: Dp = 7.dp,
-                      border: Color? = null) {
+                      border: Color? = null, locked: Boolean = false) {
     Box(Modifier.size(size).clip(RoundedCornerShape(radius)).background(WebBg2)
         .then(if (border != null) Modifier.border(2.dp, border, RoundedCornerShape(radius)) else Modifier),
         contentAlignment = Alignment.Center) {
         Text(name.take(2).uppercase(), color = WebMuted, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
         if (!url.isNullOrBlank()) AsyncImage(url, name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (locked) {
+            // Padlock badge (Jordon, 22 Dec) — same bottom-left dark
+            // pill as every other face in the app and on the website.
+            Box(
+                Modifier.align(Alignment.BottomStart)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xD90A1128))
+                    .padding(horizontal = 1.dp)
+            ) {
+                Text("\uD83D\uDD13", fontSize = 9.sp, maxLines = 1)
+            }
+        }
     }
 }
 @OptIn(ExperimentalLayoutApi::class)

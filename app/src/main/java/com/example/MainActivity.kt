@@ -139,6 +139,8 @@ import com.example.ui.components.AppUpdatePromptDialog
 import com.example.ui.components.TftAssetIconResolver
 import com.example.ui.components.resolveCompUnitCost
 import com.example.ui.screens.ChampionFace
+import com.example.ui.screens.rememberNativeCatalog
+import com.example.ui.screens.unlockFor
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.ChampionTierListScreen
 import com.example.ui.screens.MetaSnapshotsScreen
@@ -1435,6 +1437,11 @@ private fun HomePatchStamp(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HomeCotdCard(comp: MetaComp, onOpen: () -> Unit, onCopyCode: () -> Unit) {
+    // Padlocks on home faces (Jordon, 22 Dec 11:11): the COTD roster
+    // never passed `locked`, so locked champions showed no badge here
+    // while the same faces were badged on the comp page. Same unlock
+    // data as everywhere else (guides unlocks, via unlockFor).
+    val catalog = rememberNativeCatalog()
     val carry = comp.hexPlacements.firstOrNull { it.isCarry }
         ?: comp.hexPlacements.firstOrNull { it.unitName.equals(comp.carryName, ignoreCase = true) }
     val holders = comp.hexPlacements.filter { it.items.isNotEmpty() }
@@ -1503,7 +1510,8 @@ private fun HomeCotdCard(comp: MetaComp, onOpen: () -> Unit, onCopyCode: () -> U
                         cost = cost,
                         environment = comp.environment,
                         size = 34.dp,
-                        carry = isCarry
+                        carry = isCarry,
+                        locked = catalog?.unlockFor(unit) != null
                     )
                 }
             }
@@ -1568,6 +1576,9 @@ private fun HomeTopCompRows(
     patchLabel: String,
     onOpenComp: (String) -> Unit
 ) {
+    // Padlocks on home faces (Jordon, 22 Dec 11:11): same fix as the
+    // COTD roster — top-comp row faces never passed `locked`.
+    val catalog = rememberNativeCatalog()
     val top = comps.filter { it.hasRealStats }
         .sortedBy { it.avgPlacement }.take(4)
     if (top.isEmpty()) return
@@ -1614,7 +1625,8 @@ private fun HomeTopCompRows(
                         name = unit,
                         cost = cost,
                         environment = comp.environment,
-                        size = 34.dp
+                        size = 34.dp,
+                        locked = catalog?.unlockFor(unit) != null
                     )
                 }
             }

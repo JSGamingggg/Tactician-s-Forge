@@ -962,14 +962,24 @@ private fun TftHexUnitBadgesOverlay(
 /**
  * Website-parity board grid (comp page only): the site's
  * .board.comp-board is a straight 4x7 grid of square rounded cells
- * (gap 6, panel padding 10, subtle teal-to-gold tint, 1dp line
- * border, radius 16 panel / 10 cells). Filled cells carry a 2dp
- * cost-colour border and stack portrait / item tray / name strip
- * vertically (cell aspect .72), with the 3-star pill top-left, the
- * carry badge top-right and the padlock badge at the face's
- * bottom-left — the same layout as the website cell. Tap-to-move
- * behaviour is unchanged (shared handleCellTap state above); the
- * overlay keeps the staggered hex board.
+ * with the portrait / item tray / name strip stacked inside each
+ * cell, the 3-star pill top-left, the carry badge top-right and the
+ * padlock badge at the face's bottom-left. Tap-to-move behaviour is
+ * unchanged (shared handleCellTap state above); the overlay keeps
+ * the staggered hex board.
+ *
+ * Cell geometry is the website's phone-width spec, ported exactly
+ * (style.css cascade-final values under 700px, Jordon confirmed
+ * "It fits well on the website", 22 Dec 2026): panel padding 7,
+ * gap 4, cell aspect .8, item tray icons 13 with 2 gap and 2/1/0
+ * padding, name strip 8.5sp on an 11 line with 2 bottom padding.
+ * The first port used aspect .72 with fixed 20dp tray icons: at
+ * phone width the tray (26dp) + name (~15dp) left the portrait a
+ * ~14dp strip — faces were slivers — and 3x20dp icons + gaps (66dp)
+ * overflowed the ~40dp cell, so the third item was clipped by the
+ * cell's rounded-corner clip (Jordon's screenshot, 22 Dec 11:11).
+ * Icon size is therefore derived from the measured cell width,
+ * capped at the website's 13: all 3 icons always fit.
  */
 @Composable
 private fun SquareBoardGrid(
@@ -979,38 +989,46 @@ private fun SquareBoardGrid(
     lockedUnits: Set<String>,
     onCellTap: (Pair<Int, Int>, HexUnitPlacement?) -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF0C1A17), Color(0xFF0B1120))
-                )
-            )
-            .border(1.dp, Color(0xFF26335A), RoundedCornerShape(16.dp))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        for (row in 0 until TFT_HEX_ROWS) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                for (col in 0 until TFT_HEX_COLS) {
-                    val coord = row to col
-                    val unit = unitByCoord[coord]
-                    SquareBoardCell(
-                        unit = unit,
-                        environment = comp.environment,
-                        isSelected = selectedCoord == coord,
-                        hasSelectionActive = selectedCoord != null,
-                        locked = unit != null && unit.unitName in lockedUnits,
-                        onClick = { onCellTap(coord, unit) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("hex_cell_${row}_$col")
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        // Cell width after panel padding (7dp x2) and column gaps
+        // (4dp x6); tray icon = website's 13dp, shrunk only when the
+        // cell is too narrow for 3 icons + tray padding + gaps.
+        val cellWidthDp = (maxWidth.value - 14f - 24f) / TFT_HEX_COLS
+        val itemIconSize = (((cellWidthDp - 10f) / 3f).coerceIn(8f, 13f)).dp
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFF0C1A17), Color(0xFF0B1120))
                     )
+                )
+                .border(1.dp, Color(0xFF26335A), RoundedCornerShape(16.dp))
+                .padding(7.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            for (row in 0 until TFT_HEX_ROWS) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    for (col in 0 until TFT_HEX_COLS) {
+                        val coord = row to col
+                        val unit = unitByCoord[coord]
+                        SquareBoardCell(
+                            unit = unit,
+                            environment = comp.environment,
+                            isSelected = selectedCoord == coord,
+                            hasSelectionActive = selectedCoord != null,
+                            locked = unit != null && unit.unitName in lockedUnits,
+                            itemIconSize = itemIconSize,
+                            onClick = { onCellTap(coord, unit) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("hex_cell_${row}_$col")
+                        )
+                    }
                 }
             }
         }
@@ -1024,6 +1042,7 @@ private fun SquareBoardCell(
     isSelected: Boolean,
     hasSelectionActive: Boolean,
     locked: Boolean,
+    itemIconSize: Dp = 13.dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1035,7 +1054,7 @@ private fun SquareBoardCell(
     }
     Column(
         modifier = modifier
-            .aspectRatio(0.72f)
+            .aspectRatio(0.8f)
             .clip(RoundedCornerShape(10.dp))
             .background(if (unit != null) Color(0xFF101830) else Color(0x08FFFFFF))
             .border(
@@ -1056,10 +1075,10 @@ private fun SquareBoardCell(
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(start = 3.dp, top = 2.dp)
+                            .padding(start = 1.dp, top = 1.dp)
                             .clip(RoundedCornerShape(5.dp))
                             .background(Color(0xC7040814))
-                            .padding(horizontal = 3.dp, vertical = 1.dp)
+                            .padding(horizontal = 2.dp)
                     ) {
                         Text(
                             text = "\u2605\u2605\u2605",
@@ -1074,8 +1093,8 @@ private fun SquareBoardCell(
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(end = 2.dp, top = 2.dp)
-                            .size(16.dp)
+                            .padding(end = 1.dp, top = 1.dp)
+                            .size(13.dp)
                             .clip(CircleShape)
                             .background(Color(0xFFF2B01E)),
                         contentAlignment = Alignment.Center
@@ -1083,7 +1102,7 @@ private fun SquareBoardCell(
                         Text(
                             text = "\u2694",
                             color = Color(0xFF1A1200),
-                            fontSize = 9.sp,
+                            fontSize = 8.sp,
                             maxLines = 1
                         )
                     }
@@ -1106,17 +1125,20 @@ private fun SquareBoardCell(
                 }
             }
             if (unit.items.isNotEmpty()) {
+                // Website tray spec: icons 13 (here derived from the
+                // cell width, capped at 13), gap 2, padding 2 top /
+                // 1 sides / 0 bottom on the same near-black strip.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color(0xEB030610))
-                        .padding(horizontal = 2.dp, vertical = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally)
+                        .padding(start = 1.dp, end = 1.dp, top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)
                 ) {
                     unit.items.take(3).forEach { item ->
                         TftItemIcon(
                             itemName = formatRiotAssetLabel(item),
-                            size = 20.dp,
+                            size = itemIconSize,
                             environment = environment
                         )
                     }
@@ -1126,12 +1148,13 @@ private fun SquareBoardCell(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color(0xEB030610))
-                    .padding(horizontal = 2.dp, vertical = 1.dp)
+                    .padding(start = 1.dp, end = 1.dp, bottom = 2.dp)
             ) {
                 Text(
                     text = unit.unitName,
                     color = Color.White,
-                    fontSize = 9.5.sp,
+                    fontSize = 8.5.sp,
+                    lineHeight = 11.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

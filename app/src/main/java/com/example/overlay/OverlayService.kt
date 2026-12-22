@@ -625,13 +625,22 @@ internal fun resolveBubbleTapAction(
 }
 
 /** The ONLY routing that may open the full drawer: a deliberate tap
- *  on the peek card's explicit expand/menu control. Kept as its own
- *  resolver so tests can prove bubble/pill taps never produce it. */
+ *  on the explicit expand/Open control. Kept as its own resolver so
+ *  tests can prove bubble/pill taps never produce it.
+ *
+ *  The control is on screen in exactly two states: the expanded peek
+ *  card (comp pinned, card not minimised) and the no-comp Open pill
+ *  (nothing selected/pinned/favourited). The no-comp case is the
+ *  dead-tap fix (Jordon 22 Dec 15:06, "overlay wont open"): with no
+ *  peek comp there was NO control anywhere that could open the
+ *  drawer — bubble taps are pill<->peek only by his rule, and the
+ *  only Open chip lived on a card that never renders. The persisted
+ *  minimise flag belongs to the card; it must never hide the pill. */
 internal fun resolvePeekExpandControlAction(
     isDrawerOpen: Boolean,
     hasPeekComp: Boolean,
     peekMinimised: Boolean
-): Boolean = !isDrawerOpen && hasPeekComp && !peekMinimised
+): Boolean = !isDrawerOpen && (!peekMinimised || !hasPeekComp)
 
 /** Temporary item holder while a locked unit is unavailable: the
  *  comp's early item holder when it is not itself locked, else the
@@ -1721,11 +1730,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     private fun openDrawerFromPeekControl() {
         val allowed = resolvePeekExpandControlAction(
             isDrawerOpen = displayState.value == OverlayDisplayState.EXPANDED,
-            hasPeekComp = resolvePeekComp(
-                allComps = allCompsState.value,
-                favoriteDocs = favoriteDocsState.value,
-                selectedCompId = sessionState.selectedCompId
-            ) != null,
+            hasPeekComp = currentPeekComp() != null,
             peekMinimised = peekMinimisedState.value
         )
         if (!allowed) return
@@ -2063,22 +2068,21 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                 },
                 onSecondaryTap = { setPeekMinimised(true) },
                 extraTapRegionsProvider = {
-                    // Named regions on the expanded peek card only:
-                    // "expand" (the explicit drawer control — the ONLY
-                    // region that may open the drawer), "cycle" (the
-                    // saved-comps cycle chip) and "locked:<name>" rows
-                    // (quest popover). Bubble and pill taps fall
-                    // through to onTap, which can only toggle
-                    // pill <-> peek.
-                    val peekOnScreen = displayState.value == OverlayDisplayState.BUBBLE &&
-                        !peekMinimisedState.value &&
-                        !isDraggingState.value &&
-                        resolvePeekComp(
-                            allComps = allCompsState.value,
-                            favoriteDocs = favoriteDocsState.value,
-                            selectedCompId = sessionState.selectedCompId
-                        ) != null
-                    if (!peekOnScreen) {
+                    // Named regions: "expand" (the explicit drawer
+                    // control — the ONLY region that may open the
+                    // drawer) exists on the expanded peek card AND on
+                    // the no-comp Open pill; "cycle" (the saved-comps
+                    // cycle chip) and "locked:<name>" rows (quest
+                    // popover) exist on the expanded card only. Bubble
+                    // and pill taps fall through to onTap, which can
+                    // only toggle pill <-> peek.
+                    val isBubble = displayState.value == OverlayDisplayState.BUBBLE &&
+                        !isDraggingState.value
+                    val peekCompNow = currentPeekComp()
+                    val cardUp = isBubble && peekCompNow != null &&
+                        !peekMinimisedState.value
+                    val openPillUp = isBubble && peekCompNow == null
+                    if (!cardUp && !openPillUp) {
                         emptyList()
                     } else {
                         buildList {
@@ -2090,21 +2094,23 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                                     bubbleLayoutParams.y + local[3]
                                 ))
                             }
-                            peekCycleBoundsInWindowPx?.let { local ->
-                                add("cycle" to intArrayOf(
-                                    bubbleLayoutParams.x + local[0],
-                                    bubbleLayoutParams.y + local[1],
-                                    bubbleLayoutParams.x + local[2],
-                                    bubbleLayoutParams.y + local[3]
-                                ))
-                            }
-                            peekLockedBoundsInWindowPx.forEach { (name, local) ->
-                                add("locked:$name" to intArrayOf(
-                                    bubbleLayoutParams.x + local[0],
-                                    bubbleLayoutParams.y + local[1],
-                                    bubbleLayoutParams.x + local[2],
-                                    bubbleLayoutParams.y + local[3]
-                                ))
+                            if (cardUp) {
+                                peekCycleBoundsInWindowPx?.let { local ->
+                                    add("cycle" to intArrayOf(
+                                        bubbleLayoutParams.x + local[0],
+                                        bubbleLayoutParams.y + local[1],
+                                        bubbleLayoutParams.x + local[2],
+                                        bubbleLayoutParams.y + local[3]
+                                    ))
+                                }
+                                peekLockedBoundsInWindowPx.forEach { (name, local) ->
+                                    add("locked:$name" to intArrayOf(
+                                        bubbleLayoutParams.x + local[0],
+                                        bubbleLayoutParams.y + local[1],
+                                        bubbleLayoutParams.x + local[2],
+                                        bubbleLayoutParams.y + local[3]
+                                    ))
+                                }
                             }
                         }
                     }
@@ -2746,6 +2752,61 @@ private fun OverlayFloatingBauble(
                     contentDescription = null,
                     tint = BrightGold,
                     modifier = Modifier.size(13.dp)
+                )
+            }
+        }
+    }
+    // No-comp Open pill (dead-tap fix, Jordon 22 Dec 15:06): with
+    // nothing selected/pinned/favourited there is no peek card, so
+    // the explicit Open control lives on this pill instead. Bubble
+    // taps still never open the drawer (his standing rule) — this
+    // pill IS the explicit control, bounds-reported like the card's
+    // Open chip and routed through the same "expand" tap region.
+    if (peekComp == null && !isDrawerOpen && !isDragging) {
+        Spacer(Modifier.width(6.dp))
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = DeepSlate.copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, BrightGold.copy(alpha = 0.65f)),
+            shadowElevation = 8.dp,
+            modifier = Modifier
+                .graphicsLayer {
+                    alpha = clampOverlayOpacity(overlayOpacity).coerceAtLeast(0.85f)
+                }
+                .testTag("overlay_open_pill")
+        ) {
+            DisposableEffect(Unit) {
+                onDispose { onExpandBoundsChanged(null) }
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .onGloballyPositioned { coords ->
+                        val pos = coords.positionInWindow()
+                        onExpandBoundsChanged(
+                            intArrayOf(
+                                pos.x.roundToInt(),
+                                pos.y.roundToInt(),
+                                (pos.x + coords.size.width).roundToInt(),
+                                (pos.y + coords.size.height).roundToInt()
+                            )
+                        )
+                    }
+                    .semantics {
+                        contentDescription = "Open full overlay"
+                        onClick(label = "Open full overlay") {
+                            onOpenDrawerFromPeek()
+                            true
+                        }
+                    }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = "☰ Open overlay",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = BrightGold,
+                    maxLines = 1
                 )
             }
         }

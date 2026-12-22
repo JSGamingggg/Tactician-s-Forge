@@ -1689,9 +1689,10 @@ class ExampleUnitTest {
 
     @Test
     fun `drawer opens only via the peek card explicit expand control`() {
-        // The expand control is live only while the peek card is
-        // actually showing: not from the minimised pill, not with no
-        // peek comp, and not while the drawer is already open.
+        // The expand control is live only while it is actually on
+        // screen: the expanded peek card, or the no-comp Open pill.
+        // Never from the minimised pill, never while the drawer is
+        // already open.
         assertTrue(
             com.example.overlay.resolvePeekExpandControlAction(
                 isDrawerOpen = false, hasPeekComp = true, peekMinimised = false
@@ -1704,13 +1705,41 @@ class ExampleUnitTest {
         )
         assertFalse(
             com.example.overlay.resolvePeekExpandControlAction(
-                isDrawerOpen = false, hasPeekComp = false, peekMinimised = false
+                isDrawerOpen = true, hasPeekComp = true, peekMinimised = false
             )
         )
         assertFalse(
             com.example.overlay.resolvePeekExpandControlAction(
-                isDrawerOpen = true, hasPeekComp = true, peekMinimised = false
+                isDrawerOpen = true, hasPeekComp = false, peekMinimised = false
             )
+        )
+    }
+
+    @Test
+    fun `no peek comp still has a working open control`() {
+        // Dead-tap regression (Jordon 22 Dec 15:06, "overlay wont
+        // open"): with no selected/pinned/favourite comp, the old
+        // resolver returned false for every state — no peek card, no
+        // Open chip, bubble tap = NONE by design — so the drawer was
+        // unreachable. The explicit control now also lives on the
+        // no-comp Open pill, and a persisted minimise (which belongs
+        // to the card) must not hide it.
+        assertTrue(
+            com.example.overlay.resolvePeekExpandControlAction(
+                isDrawerOpen = false, hasPeekComp = false, peekMinimised = false
+            )
+        )
+        assertTrue(
+            com.example.overlay.resolvePeekExpandControlAction(
+                isDrawerOpen = false, hasPeekComp = false, peekMinimised = true
+            )
+        )
+        // The standing rule is untouched: a bubble tap with no peek
+        // comp still does nothing by itself — the drawer opens only
+        // from the pill's explicit Open control.
+        assertEquals(
+            OverlayBubbleTapAction.NONE,
+            resolveBubbleTapAction(isDrawerOpen = false, hasPeekComp = false, peekMinimised = false)
         )
     }
 

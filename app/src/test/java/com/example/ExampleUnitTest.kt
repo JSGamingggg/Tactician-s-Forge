@@ -49,6 +49,7 @@ import com.example.overlay.resolvePeekCycleComps
 import com.example.overlay.resolvePeekCycleLocked
 import com.example.overlay.resolvePeekPresentation
 import com.example.overlay.resolvePeekWidthDp
+import com.example.overlay.resolvePinnedPeekComp
 import com.example.overlay.stepPeekCompId
 import com.example.overlay.PEEK_AUTO_CYCLE_INTERVAL_MS
 import com.example.overlay.PEEK_CYCLE_PAUSE_AFTER_INTERACT_MS
@@ -1672,6 +1673,53 @@ class ExampleUnitTest {
         assertFalse(due(sinceAdvance = PEEK_AUTO_CYCLE_INTERVAL_MS - 1))
         assertEquals(6_000L, PEEK_AUTO_CYCLE_INTERVAL_MS)
         assertEquals(15_000L, PEEK_CYCLE_PAUSE_AFTER_INTERACT_MS)
+    }
+
+    @Test
+    fun `pin gate peek shows only the pinned comp`() {
+        // Pin gate (Jordon 22 Dec 2026 20:00, phone test of
+        // v1.0.265): "that should only appear after choosing a
+        // composition" — the overlay shows NOTHING until a comp is
+        // pinned to it, then exactly that one comp. No pin -> null
+        // (overlay completely hidden); a merely-saved favourite is
+        // not a pin; a stale pin resolves to nothing.
+        fun comp(id: String) = MetaComp(
+            id = id, environment = TftEnvironment.LIVE, title = id, tier = TierRank.S,
+            playstyle = "Fast 8", avgPlacement = 4.0, top4Rate = 60.0, winRate = 15.0,
+            pickRate = 3.0, trendDelta = "", isTrending = false, patchTag = "19.2",
+            carryName = "Ashe", traits = emptyList(), coreUnits = listOf("Ashe"),
+            hexPlacements = emptyList(), augmentPriorities = emptyList(),
+            levelingGuide = "", notes = "", earlyUnits = emptyList(), earlyItemHolder = "")
+        val all = listOf(comp("s1"), comp("s2"), comp("a1"))
+        fun fav(id: String, compId: String, pinned: Boolean) =
+            FavoriteCompDoc(id = id, compId = compId, pinnedToOverlay = pinned)
+
+        // Nothing pinned at all -> nothing shows.
+        assertEquals(null, resolvePinnedPeekComp(all, emptyList())?.id)
+        // Saved but NOT pinned -> still nothing.
+        assertEquals(null, resolvePinnedPeekComp(all, listOf(fav("fav-s2", "s2", pinned = false)))?.id)
+        // The pinned comp shows — and only that comp, even with an
+        // unpinned favourite ahead of it in the list.
+        assertEquals(
+            "a1",
+            resolvePinnedPeekComp(
+                all,
+                listOf(fav("fav-s2", "s2", pinned = false), fav("fav-a1", "a1", pinned = true))
+            )?.id
+        )
+        // Several pins: the first pinned favourite in order wins.
+        assertEquals(
+            "s2",
+            resolvePinnedPeekComp(
+                all,
+                listOf(fav("fav-s2", "s2", pinned = true), fav("fav-a1", "a1", pinned = true))
+            )?.id
+        )
+        // A pin whose comp no longer exists resolves to nothing.
+        assertEquals(null, resolvePinnedPeekComp(all, listOf(fav("fav-x", "gone", pinned = true)))?.id)
+        // Blank compId falls back to the favourite's own id (the
+        // convention every other peek resolver uses).
+        assertEquals("s1", resolvePinnedPeekComp(all, listOf(fav("s1", "", pinned = true)))?.id)
     }
 
     @Test

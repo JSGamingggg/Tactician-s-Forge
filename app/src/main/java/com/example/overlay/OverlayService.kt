@@ -456,6 +456,35 @@ internal fun resolvePeekComp(
     return null
 }
 
+/* ---- Pin gate (Jordon 22 Dec 2026 20:00, phone test of v1.0.265) ----
+   "I dont mind it but that should only appear after choosing a
+   composition." The dynamic peek's browse fallback floated the card
+   over his home screen showing an army he never chose, cycling
+   "1 of 12". From this build the overlay shows NOTHING until a comp
+   is pinned to it (Pin to Overlay in the app, or saving from the
+   overlay drawer, which pins by design): no card, no pill, no
+   bauble, no Open pill. The pinned comp is the only comp the peek
+   can ever show — the browse list, the steppers and the auto-cycle
+   have nothing to cycle. When the pin goes away, the overlay
+   disappears completely again (see syncOverlayPinGate). */
+
+/** The ONE comp the overlay may show: the first favourite pinned to
+ *  the overlay (pinnedToOverlay) that still resolves to a comp, in
+ *  favourites order. A selection alone never shows the overlay, and
+ *  neither does a merely-saved (unpinned) favourite. Null = the
+ *  overlay stays completely hidden. */
+internal fun resolvePinnedPeekComp(
+    allComps: List<MetaComp>,
+    favoriteDocs: List<FavoriteCompDoc>
+): MetaComp? {
+    for (fav in favoriteDocs) {
+        if (!fav.pinnedToOverlay) continue
+        val fid = fav.compId.ifBlank { fav.id }
+        allComps.firstOrNull { it.id == fid }?.let { return it }
+    }
+    return null
+}
+
 data class OverlayPeekContent(
     val title: String,
     val boardUnits: List<String>,
@@ -1270,12 +1299,12 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         reloadCompsFromCache()
         observeCacheAndFavorites()
         startOverlayAutoSyncLoop()
-        // Dynamic peek: first auto-advance is due one interval after
-        // the overlay starts; the interaction clock starts at "long
-        // ago" so the opening comp is never treated as just-touched.
-        lastPeekAutoAdvanceMs = SystemClock.elapsedRealtime()
+        // Pin gate (Jordon 22 Dec 2026 20:00): the v1.0.265 dynamic
+        // peek auto-cycle is GONE — the peek only ever shows the comp
+        // he pinned, so there is nothing to cycle and the ticker is
+        // never started. The interaction clock still starts at "long
+        // ago" so a fresh pin is never treated as just-touched.
         lastPeekInteractionMs = 0L
-        startPeekAutoCycleLoop()
         warmTeamPlannerMappings()
 
         TftNotificationHelper.ensureChannels(this)
@@ -1372,6 +1401,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                 TftNinjaCompsScraper.sortCompsTierSDown(bundle.pbeComps)
             allChampionsState.value = bundle.liveChampions + bundle.pbeChampions
             allItemsState.value = bundle.liveItems + bundle.pbeItems
+            syncOverlayPinGate()
         }
     }
 
@@ -1397,6 +1427,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                 TftNinjaCompsScraper.sortCompsTierSDown(bundle.pbeComps)
             allChampionsState.value = bundle.liveChampions + bundle.pbeChampions
             allItemsState.value = bundle.liveItems + bundle.pbeItems
+            syncOverlayPinGate()
             if (sync.syncedFromNetwork && (
                 sync.newLivePatchDetected ||
                     sync.newPbePatchDetected ||
@@ -1434,6 +1465,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
             prefsStore.localFavoritesFlow.collectLatest { docs ->
                 favoriteDocsState.value = docs
                 prefsStore.publishOverlayPinnedComps(docs)
+                syncOverlayPinGate()
             }
         }
     }
@@ -1482,7 +1514,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         val notification = NotificationCompat.Builder(this, TftNotificationHelper.CHANNEL_OVERLAY)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("Live Match Overlay Active")
-            .setContentText("Tap floating bauble to open overlay; drag to move or drag to bottom to close.")
+            .setContentText("Shows only the comp you pin to the overlay — nothing appears until you pin one.")
             .setOngoing(true)
             .setContentIntent(openAppIntent)
             .addAction(0, getString(R.string.overlay_action_stop), stopIntent)
@@ -1851,6 +1883,35 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         notePeekInteraction()
     }
 
+    /** The pinned comp the overlay is allowed to show, or null when
+     *  nothing is pinned to the overlay (pin gate). */
+    private fun currentPinnedPeekComp(): MetaComp? = resolvePinnedPeekComp(
+        allComps = allCompsState.value,
+        favoriteDocs = favoriteDocsState.value
+    )
+
+    /** PIN GATE enforcement (Jordon 22 Dec 2026 20:00): while no comp
+     *  is pinned to the overlay, the bubble window is GONE — bauble,
+     *  peek card, minimised pill and Open pill all stay off screen —
+     *  and an open drawer or ghost mode collapses with it. The moment
+     *  a pin exists the window comes back showing exactly that comp.
+     *  Called whenever an input changes: favourites, the comp cache,
+     *  a network sync, and once after the windows attach. */
+    private fun syncOverlayPinGate() {
+        val bubble = bubbleView
+        if (currentPinnedPeekComp() == null) {
+            if (ghostModeState.value) ghostModeState.value = false
+            if (displayState.value == OverlayDisplayState.EXPANDED) {
+                transitionDisplayState(OverlayDisplayState.BUBBLE)
+            }
+            if (bubble != null && bubble.visibility != View.GONE) {
+                bubble.visibility = View.GONE
+            }
+        } else if (bubble != null && bubble.visibility != View.VISIBLE) {
+            bubble.visibility = View.VISIBLE
+        }
+    }
+
     /** True while HE has chosen the peek's comp (drawer selection or
      *  a favourite pinned to the overlay): the peek is locked on it
      *  and the dynamic cycle/steppers stay out of the way. */
@@ -1860,36 +1921,20 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         selectedCompId = sessionState.selectedCompId
     )
 
-    /** The dynamic-peek browse candidates for the current env:
-     *  saved comps first, then top comps by tier. */
-    private fun currentPeekBrowseComps(): List<MetaComp> = resolvePeekBrowseComps(
-        allComps = allCompsState.value,
-        favoriteDocs = favoriteDocsState.value,
-        selectedCompId = sessionState.selectedCompId,
-        environment = sessionState.envFilter
-    )
+    /** Browse candidates for the peek: since the pin gate (Jordon
+     *  22 Dec 2026 20:00) the peek can only ever show the pinned
+     *  comp, so the candidate list is that one comp (or empty). The
+     *  stepper row hides below 2 candidates and the auto-cycle can
+     *  never be due — there is nothing left to cycle through. */
+    private fun currentPeekBrowseComps(): List<MetaComp> =
+        listOfNotNull(currentPinnedPeekComp())
 
-    /** The comp the peek currently shows. Locked: the saved-comps
-     *  cycle list resolved through the persisted cycle pick (the
-     *  pre-dynamic behaviour, unchanged). Browsing: the browse list
-     *  resolved through the in-memory browse pick, falling back to
-     *  the list head — so with nothing saved at all the peek now
-     *  shows the top comp for the env instead of nothing. */
-    private fun currentPeekComp(): MetaComp? {
-        if (isPeekCycleLocked()) {
-            return resolveCycledPeekComp(
-                cycleComps = resolvePeekCycleComps(
-                    allComps = allCompsState.value,
-                    favoriteDocs = favoriteDocsState.value,
-                    selectedCompId = sessionState.selectedCompId
-                ),
-                cycleCompId = peekCycleCompIdState.value
-            )
-        }
-        val browse = currentPeekBrowseComps()
-        if (browse.isEmpty()) return null
-        return resolveCycledPeekComp(browse, peekBrowseCompIdState.value)
-    }
+    /** The comp the peek currently shows: the pinned comp, and only
+     *  the pinned comp (pin gate, Jordon 22 Dec 2026 20:00). Before
+     *  the gate this fell back to the browse list's head — the env's
+     *  top comp — which is exactly the uninvited auto-chosen card he
+     *  rejected on the v1.0.265 phone test. */
+    private fun currentPeekComp(): MetaComp? = currentPinnedPeekComp()
 
     /** "n of N" for the peek card's stepper row; null hides the row
      *  (locked, or fewer than two candidates to step between). */
@@ -2482,6 +2527,9 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         bubbleComposeContentView = bubbleComposeView
         bubbleView = bubbleContainer
         windowManager.addView(bubbleContainer, bubbleLayoutParams)
+        // Pin gate: with nothing pinned the bubble window starts
+        // hidden — the overlay shows nothing until he pins a comp.
+        syncOverlayPinGate()
     }
 
     override fun onDestroy() {

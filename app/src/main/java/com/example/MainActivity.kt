@@ -520,7 +520,7 @@ private fun MainWorkspace(
             mainViewModel.showMessage("Grant 'Display over other apps' permission to launch the floating overlay.")
         } else {
             OverlayController.start(context)
-            mainViewModel.showMessage("Floating Hextech Overlay active! Tap the bubble anytime.")
+            mainViewModel.showMessage("Live Match Overlay active — it stays hidden until you pin a comp to it.")
         }
     }
 

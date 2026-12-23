@@ -1986,6 +1986,123 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun `pin set then collapse shows the pinned comp from every entry point`() {
+        // PIN-COLLAPSE FIX (Jordon 23 Dec 2026 11:29, phone test of
+        // v1.0.271): "Working nicely only thing is what i pin does
+        // not show when bauble is collapsed." Two engine defects
+        // caused it, and this test pins down the corrected contract
+        // for EVERY way a pin can be set:
+        //  (1) the panel had no pin action at all — a card tap only
+        //      selected and the star only saved, so a comp chosen in
+        //      the panel never reached the session pin. The panel's
+        //      explicit pin toggle (resolveSessionPinToggle) now
+        //      writes the same OverlayPinSession the app writes.
+        //  (2) the bubble composition read the pin from the
+        //      OverlayPinSession StateFlow, which Compose cannot
+        //      observe, and the pin gate's only lever was window
+        //      visibility (already VISIBLE in the bauble flow) — a
+        //      pin set while the bauble sat collapsed changed no
+        //      observed state and the peek never drew. The service
+        //      now mirrors the pin into a Compose snapshot state the
+        //      compositions read, and every collapse path re-syncs
+        //      the gate against the live pin.
+        // What is testable off-device is the decision chain every
+        // entry point converges on: session pin -> pinned peek ->
+        // gate outcome -> bauble-tap collapse -> collapse landing.
+        fun comp(id: String) = MetaComp(
+            id = id, environment = TftEnvironment.LIVE, title = id, tier = TierRank.S,
+            playstyle = "Fast 8", avgPlacement = 4.0, top4Rate = 60.0, winRate = 15.0,
+            pickRate = 3.0, trendDelta = "", isTrending = false, patchTag = "19.2",
+            carryName = "Ashe", traits = emptyList(), coreUnits = listOf("Ashe"),
+            hexPlacements = emptyList(), augmentPriorities = emptyList(),
+            levelingGuide = "", notes = "", earlyUnits = emptyList(), earlyItemHolder = "")
+        val all = listOf(comp("s1"), comp("s2"), comp("a1"))
+        fun peekId(): String? =
+            resolveSessionPinnedPeekComp(all, OverlayPinSession.pinnedCompId.value)?.id
+        fun gate(isDrawerOpen: Boolean) = resolvePinGateAction(
+            hasPinnedComp = peekId() != null,
+            overlayOpenedByUser = true,
+            panelOpenedByUser = isDrawerOpen,
+            isDrawerOpen = isDrawerOpen
+        )
+        fun collapseLanding(minimised: Boolean): OverlayPeekPresentation {
+            // A bauble tap on the open panel collapses it; the
+            // landing is the peek presentation of the pinned comp.
+            assertEquals(
+                OverlayBubbleTapAction.COLLAPSE_DRAWER,
+                resolveBaubleTapAction(isDrawerOpen = true)
+            )
+            return resolvePeekPresentation(hasPeek = peekId() != null, minimised = minimised)
+        }
+
+        OverlayPinSession.clear()
+
+        // Entry point 1 — the app's Pin to Overlay, tapped while
+        // the bauble sits collapsed on the home screen (his exact
+        // screenshot: bare bauble, pin invisible). The pin write is
+        // the whole entry point (MainViewModel.toggleOverlayPin
+        // calls exactly this); afterwards the gate must be in the
+        // pinned state and a collapse must land on the pinned card.
+        OverlayPinSession.pin("a1")
+        assertEquals("a1", peekId())
+        assertEquals(PinGateAction.SHOW_BUBBLE, gate(isDrawerOpen = false))
+        assertEquals(OverlayPeekPresentation.EXPANDED, collapseLanding(minimised = false))
+        assertEquals(OverlayPeekPresentation.MINIMISED, collapseLanding(minimised = true))
+
+        // Unpin from the app while collapsed: the peek goes away
+        // and a collapse lands on the bare bauble again — the gate
+        // keeps his bauble (SHOW_BAUBLE), never strands it.
+        OverlayPinSession.unpin("a1")
+        assertEquals(null, peekId())
+        assertEquals(PinGateAction.SHOW_BAUBLE, gate(isDrawerOpen = false))
+        assertEquals(OverlayPeekPresentation.HIDDEN, collapseLanding(minimised = false))
+
+        // Entry point 2 — the panel's new pin toggle (card and
+        // detail pane share it). Tapping pin on an unpinned comp
+        // pins it; the toggle decision is the only writer.
+        assertTrue(resolveSessionPinToggle(OverlayPinSession.pinnedCompId.value, "s2"))
+        OverlayPinSession.pin("s2")
+        assertEquals("s2", peekId())
+        assertEquals(PinGateAction.SHOW_BUBBLE, gate(isDrawerOpen = false))
+        assertEquals(OverlayPeekPresentation.EXPANDED, collapseLanding(minimised = false))
+        // Tapping the toggle on the pinned comp itself unpins it.
+        assertTrue(!resolveSessionPinToggle(OverlayPinSession.pinnedCompId.value, "s2"))
+        OverlayPinSession.unpin("s2")
+        assertEquals(null, peekId())
+        assertEquals(OverlayPeekPresentation.HIDDEN, collapseLanding(minimised = false))
+        // Toggling a DIFFERENT comp replaces the pin, never stacks.
+        assertTrue(resolveSessionPinToggle(OverlayPinSession.pinnedCompId.value, "s1"))
+        OverlayPinSession.pin("s1")
+        assertTrue(resolveSessionPinToggle(OverlayPinSession.pinnedCompId.value, "a1"))
+        OverlayPinSession.pin("a1")
+        assertEquals("a1", peekId())
+        OverlayPinSession.clear()
+
+        // Entry point 3 — pin set WHILE THE PANEL IS OPEN (he pins
+        // from the app, or from the panel toggle itself, mid-
+        // browse): the pin wins the gate even with the drawer up,
+        // and the collapse that follows lands on the pinned comp.
+        OverlayPinSession.pin("s1")
+        assertEquals(PinGateAction.SHOW_BUBBLE, gate(isDrawerOpen = true))
+        assertEquals(OverlayPeekPresentation.EXPANDED, collapseLanding(minimised = false))
+        assertEquals("s1", peekId())
+
+        // A fresh process knows nothing: no pin, no peek, and with
+        // no user-opened overlay the original gate hides everything.
+        OverlayPinSession.clear()
+        assertEquals(null, peekId())
+        assertEquals(
+            PinGateAction.HIDE_ALL,
+            resolvePinGateAction(
+                hasPinnedComp = false,
+                overlayOpenedByUser = false,
+                panelOpenedByUser = false,
+                isDrawerOpen = false
+            )
+        )
+    }
+
+    @Test
     fun `bauble gesture separates drags from taps and keeps the drag position`() {
         // The bauble must be clickable AND movable (Jordon 23 Dec
         // 2026 11:03: "theres no bauble to click or move?"), and a

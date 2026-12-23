@@ -89,9 +89,11 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -933,6 +935,25 @@ internal fun resolveBaubleTapAction(
     else -> OverlayBubbleTapAction.OPEN_PANEL
 }
 
+/** Panel pin toggle decision (v1.0.272 — Jordon 23 Dec 2026 11:29,
+ *  phone test of v1.0.271: "what i pin does not show when bauble is
+ *  collapsed"). Until this build the panel — the surface his whole
+ *  bauble flow is built around — had NO pin action at all: a card
+ *  tap only SELECTED the comp (selection has never been a pin,
+ *  v1.0.267) and the star only SAVED it (a save has never been a
+ *  pin, v1.0.269), so a comp "pinned" from the panel never reached
+ *  OverlayPinSession and a collapse had nothing to land on. The
+ *  panel now carries an explicit pin toggle with this decision:
+ *  tapping it on the comp that IS the session pin unpins it;
+ *  tapping it on any other comp pins that comp (replacing any
+ *  previous pin, exactly like the app's Pin to Overlay). Pure, so
+ *  the pin-set-then-collapse behaviour of every entry point is
+ *  testable off-device. */
+internal fun resolveSessionPinToggle(
+    currentPinnedCompId: String?,
+    compId: String
+): Boolean = currentPinnedCompId != compId
+
 /** The peek card's explicit expand/Open chip: a deliberate tap on
  *  it opens the full drawer, alongside the bauble itself (bauble
  *  flow, Jordon 23 Dec 2026 11:03). Kept as its own resolver so the
@@ -1389,6 +1410,25 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     // for the whole overlay, and no favourites/cache/network gate
     // sync may strand it.
     private val overlayOpenedByUserState = mutableStateOf(false)
+    // The session pin, mirrored into a Compose snapshot state
+    // (v1.0.272 — Jordon 23 Dec 2026 11:29, phone test of v1.0.271:
+    // "what i pin does not show when bauble is collapsed"). The pin
+    // itself lives in OverlayPinSession, a StateFlow — and a plain
+    // `.value` read of a StateFlow inside a composition is INVISIBLE
+    // to Compose: nothing recomposes when the pin changes. The pin
+    // gate only ever toggled the bubble window's visibility, which
+    // in the bauble flow is already VISIBLE, so a pin set from the
+    // app while the bauble sat collapsed changed no observed state
+    // at all: the bubble content kept rendering the peekComp it had
+    // captured at its last composition (null) and the collapsed
+    // bauble stayed bare forever. The collector in
+    // observeCacheAndFavorites mirrors every pin change into this
+    // state, and currentPinnedPeekComp reads THIS — so a pin or
+    // unpin recomposes the bubble and drawer content the moment it
+    // lands, in every overlay state. OverlayPinSession stays the
+    // single writer-facing holder (the app's Pin to Overlay writes
+    // it; this service only mirrors it).
+    private val sessionPinnedCompIdState = mutableStateOf<String?>(null)
     private val dockEdgeState = mutableStateOf(OverlayDockEdge.LEFT)
     private val isDraggingState = mutableStateOf(false)
     private val isOverCloseZoneState = mutableStateOf(false)
@@ -1721,8 +1761,16 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         // completely — and because the holder is never persisted, a
         // fresh process start emits null first and the overlay
         // starts (and stays) hidden until he pins again.
+        // v1.0.272: the pin is ALSO mirrored into
+        // sessionPinnedCompIdState (a Compose snapshot state) before
+        // the gate sync — the gate alone could not surface a pin on
+        // an already-visible bubble window, because the composition
+        // cannot observe the StateFlow the pin lives in (see the
+        // state declaration). The mirror is what makes the pinned
+        // peek actually DRAW the moment the pin lands.
         serviceScope.launch {
-            OverlayPinSession.pinnedCompId.collectLatest {
+            OverlayPinSession.pinnedCompId.collectLatest { pinnedId ->
+                sessionPinnedCompIdState.value = pinnedId
                 syncOverlayPinGate()
             }
         }
@@ -1744,8 +1792,9 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                 // pinning a army"): it used to write
                 // pinnedToOverlay = true, so browsing/saving an army
                 // in the drawer silently pinned it to the overlay.
-                // Pinning is the explicit Pin to Overlay action in
-                // the app, and only that.
+                // Pinning is the explicit Pin to Overlay action
+                // only — the app's button, or the panel's pin
+                // toggle since v1.0.272 — never a save.
                 prefsStore.saveLocalFavorite(
                     FavoriteCompDoc(
                         id = comp.id,
@@ -1762,6 +1811,55 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                         notes = comp.notes.takeIf { it.isNotBlank() }
                     )
                 )
+            }
+        }
+    }
+
+    /** The panel's explicit Pin to Overlay toggle (v1.0.272 —
+     *  Jordon 23 Dec 2026 11:29: "what i pin does not show when
+     *  bauble is collapsed"). The panel is where he browses and
+     *  picks during a match, so it needs the same explicit pin the
+     *  app has — until now it had none, and neither selecting a
+     *  comp nor starring it could ever set the session pin. This
+     *  writes the SAME session pin the app's Pin to Overlay writes
+     *  (OverlayPinSession, via resolveSessionPinToggle) and mirrors
+     *  the SAME stored-flag bookkeeping MainViewModel.toggleOverlayPin
+     *  does: pinning a comp that is not a favourite yet saves it as
+     *  one in the same step; unpinning clears the stored flag. The
+     *  pin stays session-only — the stored flag is the app UI's
+     *  button state, never a source the overlay obeys. */
+    private fun toggleSessionPinFromPanel(comp: MetaComp) {
+        if (resolveSessionPinToggle(OverlayPinSession.pinnedCompId.value, comp.id)) {
+            OverlayPinSession.pin(comp.id)
+            serviceScope.launch {
+                val existing = favoriteDocsState.value.firstOrNull {
+                    it.compId == comp.id || it.id == comp.id
+                }
+                if (existing == null) {
+                    prefsStore.saveLocalFavorite(
+                        FavoriteCompDoc(
+                            id = comp.id,
+                            userId = "local",
+                            compId = comp.id,
+                            environment = comp.environment.name,
+                            title = comp.title,
+                            tier = comp.tier.name,
+                            playstyle = comp.playstyle,
+                            carryName = comp.carryName,
+                            coreUnits = comp.coreUnits,
+                            hexPositions = comp.hexPlacements.map { it.encode() },
+                            pinnedToOverlay = true,
+                            notes = comp.notes.takeIf { it.isNotBlank() }
+                        )
+                    )
+                } else {
+                    prefsStore.setLocalFavoritePinned(comp.id, true)
+                }
+            }
+        } else {
+            OverlayPinSession.unpin(comp.id)
+            serviceScope.launch {
+                prefsStore.setLocalFavoritePinned(comp.id, false)
             }
         }
     }
@@ -2169,7 +2267,13 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
      *  resurrect the card on a fresh launch. */
     private fun currentPinnedPeekComp(): MetaComp? = resolveSessionPinnedPeekComp(
         allComps = allCompsState.value,
-        sessionPinnedCompId = OverlayPinSession.pinnedCompId.value
+        // The Compose-mirrored pin (v1.0.272), NOT the raw
+        // OverlayPinSession StateFlow: compositions reading this
+        // must recompose when the pin changes, and only a snapshot
+        // state gives them that subscription. The mirror is fed by
+        // the pin collector in observeCacheAndFavorites, so it can
+        // never disagree with the holder for longer than a frame.
+        sessionPinnedCompId = sessionPinnedCompIdState.value
     )
 
     /** PIN GATE enforcement (Jordon 22 Dec 2026 20:00): while no comp
@@ -2364,6 +2468,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         if (ghostModeState.value) {
             setGhostMode(false)
             transitionDisplayState(OverlayDisplayState.BUBBLE)
+            syncOverlayPinGate()
             return
         }
         when (resolveBaubleTapAction(
@@ -2381,6 +2486,13 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
             }
             OverlayBubbleTapAction.COLLAPSE_DRAWER -> {
                 transitionDisplayState(OverlayDisplayState.BUBBLE)
+                // Re-assert the gate at the exact moment of
+                // collapse (v1.0.272): the collapsed state is where
+                // the pinned peek must be standing, so the gate is
+                // re-synced against the LIVE session pin here rather
+                // than trusting whatever the last incidental sync
+                // left behind.
+                syncOverlayPinGate()
             }
         }
     }
@@ -2557,6 +2669,10 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                             autoHideJob?.cancel()
                             setDrawerSearchFocusable(false)
                             transitionDisplayState(OverlayDisplayState.BUBBLE)
+                            // Same collapse re-sync as the bauble
+                            // tap (v1.0.272): the pinned peek must be
+                            // standing when the panel closes.
+                            syncOverlayPinGate()
                         },
                         onRefresh = {
                             scheduleAutoHide()
@@ -2567,6 +2683,11 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                         onToggleFavorite = { comp ->
                             scheduleAutoHide()
                             toggleFavoriteInOverlay(comp)
+                        },
+                        pinnedCompId = sessionPinnedCompIdState.value,
+                        onTogglePin = { comp ->
+                            scheduleAutoHide()
+                            toggleSessionPinFromPanel(comp)
                         },
                         onCopyCompCode = { comp ->
                             scheduleAutoHide()
@@ -3691,7 +3812,14 @@ private fun OverlayDrawerContent(
     onCloseDrawer: () -> Unit,
     onRefresh: () -> Unit,
     onToggleFavorite: (MetaComp) -> Unit,
-    onCopyCompCode: (MetaComp) -> Unit
+    onCopyCompCode: (MetaComp) -> Unit,
+    // The session pin as the compositions may show it (v1.0.272):
+    // the id of the comp pinned to the overlay this session, or
+    // null. Read from the service's Compose-mirrored pin state, so
+    // the pin toggles on the cards and in the detail pane stay live
+    // as the pin changes — including pins set from the app.
+    pinnedCompId: String? = null,
+    onTogglePin: (MetaComp) -> Unit = {}
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -4393,6 +4521,7 @@ private fun OverlayDrawerContent(
                                         OverlayCompLeftDetailPane(
                                             comp = selectedComp,
                                             isFavorite = favoriteIds.contains(selectedComp.id),
+                                            isPinned = pinnedCompId == selectedComp.id,
                                             isCodeCopied = copiedCompId == selectedComp.id,
                                             champions = allChampions,
                                             allComps = envAllComps,
@@ -4400,6 +4529,7 @@ private fun OverlayDrawerContent(
                                             onScrollChanged = { sessionState.updateDetailScroll(it) },
                                             onCopyCode = { onCopyCompCode(selectedComp) },
                                             onToggleFavorite = { onToggleFavorite(selectedComp) },
+                                            onTogglePin = { onTogglePin(selectedComp) },
                                             onBackToComps = { sessionState.selectComp(null) },
                                             onChampionClick = { unitName, cost ->
                                                 sessionState.inspectChampion(unitName, cost)
@@ -4526,7 +4656,9 @@ private fun OverlayDrawerContent(
                                                                             sessionState.inspectChampion(unitName, cost)
                                                                         },
                                                                         onCopyCode = { onCopyCompCode(comp) },
+                                                                        isPinned = pinnedCompId == comp.id,
                                                                         onToggleFavorite = { onToggleFavorite(comp) },
+                                                                        onTogglePin = { onTogglePin(comp) },
                                                                         modifier = Modifier.weight(1f)
                                                                     )
                                                                 }
@@ -4557,7 +4689,9 @@ private fun OverlayDrawerContent(
                                                                     sessionState.inspectChampion(unitName, cost)
                                                                 },
                                                                 onCopyCode = { onCopyCompCode(comp) },
-                                                                onToggleFavorite = { onToggleFavorite(comp) }
+                                                                isPinned = pinnedCompId == comp.id,
+                                                                onToggleFavorite = { onToggleFavorite(comp) },
+                                                                onTogglePin = { onTogglePin(comp) }
                                                             )
                                                         }
                                                     }
@@ -4608,7 +4742,9 @@ private fun OverlayDrawerContent(
                                                                             sessionState.inspectChampion(unitName, cost)
                                                                         },
                                                                         onCopyCode = { onCopyCompCode(comp) },
+                                                                        isPinned = pinnedCompId == comp.id,
                                                                         onToggleFavorite = { onToggleFavorite(comp) },
+                                                                        onTogglePin = { onTogglePin(comp) },
                                                                         modifier = Modifier.weight(1f)
                                                                     )
                                                                 }
@@ -4639,7 +4775,9 @@ private fun OverlayDrawerContent(
                                                                     sessionState.inspectChampion(unitName, cost)
                                                                 },
                                                                 onCopyCode = { onCopyCompCode(comp) },
-                                                                onToggleFavorite = { onToggleFavorite(comp) }
+                                                                isPinned = pinnedCompId == comp.id,
+                                                                onToggleFavorite = { onToggleFavorite(comp) },
+                                                                onTogglePin = { onTogglePin(comp) }
                                                             )
                                                         }
                                                     }
@@ -5163,6 +5301,11 @@ private fun OverlayTraitSubHeader(
 private fun OverlayCompLeftDetailPane(
     comp: MetaComp,
     isFavorite: Boolean,
+    // The explicit session-pin toggle (v1.0.272): this comp IS the
+    // overlay's session pin when isPinned is true; the pin button
+    // beside the star pins/unpins it. Selection and the star never
+    // pin — this button is the panel's Pin to Overlay.
+    isPinned: Boolean = false,
     isCodeCopied: Boolean = false,
     champions: List<ChampionTierEntry> = emptyList(),
     allComps: List<MetaComp> = emptyList(),
@@ -5170,6 +5313,7 @@ private fun OverlayCompLeftDetailPane(
     onScrollChanged: (Int) -> Unit = {},
     onCopyCode: () -> Unit = {},
     onToggleFavorite: () -> Unit,
+    onTogglePin: () -> Unit = {},
     onBackToComps: () -> Unit,
     onChampionClick: ((String, Int) -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -5238,6 +5382,19 @@ private fun OverlayCompLeftDetailPane(
                         onClick = onCopyCode,
                         testTag = "overlay_detail_copy_code_${comp.id}"
                     )
+                    IconButton(
+                        onClick = onTogglePin,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("overlay_detail_pin_${comp.id}")
+                    ) {
+                        Icon(
+                            imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                            contentDescription = if (isPinned) "Unpin from overlay" else "Pin to overlay",
+                            tint = if (isPinned) ArcaneCyan else MutedSlateText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                     IconButton(
                         onClick = onToggleFavorite,
                         modifier = Modifier
@@ -5510,6 +5667,10 @@ private fun OverlayConditionalLines(comp: MetaComp) {
 private fun OverlayCompCard(
     comp: MetaComp,
     isFavorite: Boolean,
+    // The explicit session-pin toggle (v1.0.272), same contract as
+    // the detail pane's: isPinned marks the session-pinned comp,
+    // the pin button pins/unpins it. A card tap still only selects.
+    isPinned: Boolean = false,
     isCodeCopied: Boolean = false,
     selected: Boolean = false,
     expanded: Boolean,
@@ -5521,6 +5682,7 @@ private fun OverlayCompCard(
     onChampionClick: ((String, Int) -> Unit)? = null,
     onCopyCode: () -> Unit = {},
     onToggleFavorite: () -> Unit,
+    onTogglePin: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -5572,6 +5734,19 @@ private fun OverlayCompCard(
                         onClick = onCopyCode,
                         testTag = "overlay_copy_code_${comp.id}"
                     )
+                    IconButton(
+                        onClick = onTogglePin,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("overlay_pin_${comp.id}")
+                    ) {
+                        Icon(
+                            imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                            contentDescription = if (isPinned) "Unpin from overlay" else "Pin to overlay",
+                            tint = if (isPinned) ArcaneCyan else MutedSlateText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                     IconButton(
                         onClick = onToggleFavorite,
                         modifier = Modifier

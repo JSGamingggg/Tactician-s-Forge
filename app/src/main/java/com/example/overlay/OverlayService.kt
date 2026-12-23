@@ -288,6 +288,25 @@ object OverlayController {
         }
     }
 
+    /** The app Overlay button's action since v1.0.271 (Jordon
+     *  23 Dec 2026 11:03: "It should load a bauble initially then
+     *  when i click it that menu open"): start the service if needed
+     *  and show the BAUBLE — the small floating handle — not the
+     *  full panel. The panel opens from the bauble, by his tap.
+     *  Delivered as a start intent so a fresh service shows the
+     *  bauble from onStartCommand, and a running one re-asserts it. */
+    fun startBauble(context: Context) {
+        if (!canDrawOverlays(context)) return
+        val intent = Intent(context, OverlayService::class.java).apply {
+            action = OverlayService.ACTION_SHOW_BAUBLE
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent)
+        } else {
+            context.startService(intent)
+        }
+    }
+
     fun stop(context: Context) {
         context.stopService(Intent(context, OverlayService::class.java))
     }
@@ -496,7 +515,20 @@ internal fun resolvePeekComp(
    Pin to Overlay action, cleared by unpin / favourite removal /
    process end. The persisted flag survives only as the app UI's
    within-session button state and is cleared again at app launch;
-   it can no longer show the overlay by itself. */
+   it can no longer show the overlay by itself.
+
+   BAUBLE EXEMPTION (Jordon 23 Dec 2026 11:03, phone test of
+   v1.0.270): "It should load a bauble initially then when i click
+   it that menu open and when i reclick it then it collapses into
+   showing pinned/fav comp." The gate above governs comp CONTENT —
+   the peek card/pill still show only the session-pinned comp, and
+   a service he never opened still shows nothing. But once HE
+   starts the overlay from the app, the bare BAUBLE (the handle,
+   no content) is exempt from the gate for the service's life: it
+   is the control that opens/collapses the panel and drags the
+   overlay around, and v1.0.270's gate hid it next to his open
+   panel, leaving nothing to click or move. See
+   resolvePinGateAction's SHOW_BAUBLE / KEEP_USER_PANEL. */
 
 /** The ONE comp the overlay may show: the first favourite pinned to
  *  the overlay (pinnedToOverlay) that still resolves to a comp, in
@@ -533,32 +565,46 @@ internal fun resolveSessionPinnedPeekComp(
 }
 
 /** What the pin gate (syncOverlayPinGate) should do on a given sync.
- *  HIDE_ALL: nothing pinned and no user-opened panel — the whole
- *  overlay stays off screen (the v1.0.267 gate). SHOW_BUBBLE: a comp
- *  is pinned, so the bubble window shows exactly that comp.
- *  KEEP_USER_PANEL: nothing pinned, but HE opened the full Live
- *  Match panel himself from the app's Overlay button (Jordon
- *  23 Dec 2026 10:40: "I want the overlay to open as soon as i click
- *  the button") — the panel is his to browse/pick/pin from, so the
- *  gate must not collapse it; only the bubble window stays hidden. */
+ *  HIDE_ALL: nothing pinned and the overlay was never opened by him
+ *  this session — the whole overlay stays off screen (the v1.0.267
+ *  gate; also the sticky-restart case, where no start intent ever
+ *  arrives). SHOW_BUBBLE: a comp is pinned, so the bubble window
+ *  shows exactly that comp. KEEP_USER_PANEL: nothing pinned, but HE
+ *  opened the full Live Match panel himself (app button in
+ *  v1.0.270, the bauble since v1.0.271) — the panel is his to
+ *  browse/pick/pin from, so the gate must not collapse it.
+ *  SHOW_BAUBLE: nothing pinned, but HE started the overlay from the
+ *  app's Overlay button this session (v1.0.271, Jordon 23 Dec 2026
+ *  11:03: "It should load a bauble initially then when i click it
+ *  that menu open") — the bare bauble stands as the control surface:
+ *  no card, no pill, no comp content of any kind, just the handle he
+ *  taps to open the panel and drags to move. The gate must never
+ *  hide the bauble while the service is running and user-opened. */
 internal enum class PinGateAction {
     HIDE_ALL,
     SHOW_BUBBLE,
+    SHOW_BAUBLE,
     KEEP_USER_PANEL
 }
 
-/** Pin-gate decision (v1.0.270). The KEEP_USER_PANEL exemption needs
- *  BOTH the explicit button-open flag AND the drawer actually open:
- *  the flag alone never raises anything by itself, and the moment
- *  the drawer closes the flag is cleared (transitionDisplayState),
- *  so a later gate sync hides everything again exactly as before. */
+/** Pin-gate decision (v1.0.271). A pin always wins the bubble
+ *  window. The KEEP_USER_PANEL exemption needs BOTH the explicit
+ *  panel-open flag AND the drawer actually open: the flag alone
+ *  never raises anything by itself, and the moment the drawer closes
+ *  the flag is cleared (transitionDisplayState). SHOW_BAUBLE needs
+ *  only the session's user-opened flag: set by an explicit start
+ *  intent from the app (never by a sticky restart, which delivers a
+ *  null intent), held for the service's whole life, so favourites /
+ *  cache / network gate syncs can never strand his bauble. */
 internal fun resolvePinGateAction(
     hasPinnedComp: Boolean,
+    overlayOpenedByUser: Boolean,
     panelOpenedByUser: Boolean,
     isDrawerOpen: Boolean
 ): PinGateAction = when {
     hasPinnedComp -> PinGateAction.SHOW_BUBBLE
     panelOpenedByUser && isDrawerOpen -> PinGateAction.KEEP_USER_PANEL
+    overlayOpenedByUser -> PinGateAction.SHOW_BAUBLE
     else -> PinGateAction.HIDE_ALL
 }
 
@@ -858,50 +904,48 @@ internal fun peekPillLabel(title: String): String {
 }
 
 enum class OverlayBubbleTapAction {
-    /** Minimised pill -> peek/coach card. */
-    EXPAND_PEEK,
-    /** Peek/coach card showing -> minimised pill. */
-    MINIMISE_PEEK,
-    /** Drawer open -> collapse back to bubble state (never opens). */
-    COLLAPSE_DRAWER,
-    /** No peek comp pinned: a bubble tap does nothing. */
-    NONE
+    /** Panel closed -> open the full Live Match panel. */
+    OPEN_PANEL,
+    /** Panel open -> collapse back to the bubble state: the pinned
+     *  comp's peek view when one is pinned this session, the bare
+     *  bauble when nothing is. */
+    COLLAPSE_DRAWER
 }
 
-/** TAP-BEHAVIOUR FIX (Jordon, 22 Dec 2026 11:45 — screenshots showed
- *  the big drawer opening over his home screen after he re-expanded
- *  the peek): a tap on the floating bubble or the minimised pill
- *  toggles ONLY between the minimised pill and the peek/coach card.
- *  It can NEVER open the full drawer — there is deliberately no
- *  OPEN_DRAWER result here. The drawer opens only from the peek
- *  card's own explicit expand control (see
- *  [resolvePeekExpandControlAction] and the service's
- *  openDrawerFromPeekControl), which bubble/pill taps cannot reach.
- *  The only drawer-related result is COLLAPSE_DRAWER, for a bubble
- *  tap while the drawer is already open. */
-internal fun resolveBubbleTapAction(
-    isDrawerOpen: Boolean,
-    hasPeekComp: Boolean,
-    peekMinimised: Boolean
+/** BAUBLE FLOW (Jordon, 23 Dec 2026 11:03 — phone test of v1.0.270:
+ *  "It should load a bauble initially then when i click it that menu
+ *  open and when i reclick it then it collapses into showing
+ *  pinned/fav comp"). The bauble is the overlay's control surface:
+ *  a tap on it toggles the full Live Match panel — closed -> open,
+ *  open -> collapsed back onto the pinned-comp view (or the bare
+ *  bauble when nothing is pinned; a collapse can never invent a
+ *  comp or fall back to a favourite). This SUPERSEDES the
+ *  22 Dec 2026 11:45 pill<->peek-only bubble routing: minimising
+ *  the peek card is now the card's own minus control, and expanding
+ *  a minimised pill is a tap on the pill itself (the "expand_peek"
+ *  tap region) — the bauble belongs to the panel cycle alone. The
+ *  peek card's explicit Open chip still opens the panel too (see
+ *  [resolvePeekExpandControlAction]). */
+internal fun resolveBaubleTapAction(
+    isDrawerOpen: Boolean
 ): OverlayBubbleTapAction = when {
     isDrawerOpen -> OverlayBubbleTapAction.COLLAPSE_DRAWER
-    !hasPeekComp -> OverlayBubbleTapAction.NONE
-    peekMinimised -> OverlayBubbleTapAction.EXPAND_PEEK
-    else -> OverlayBubbleTapAction.MINIMISE_PEEK
+    else -> OverlayBubbleTapAction.OPEN_PANEL
 }
 
-/** The ONLY routing that may open the full drawer: a deliberate tap
- *  on the explicit expand/Open control. Kept as its own resolver so
- *  tests can prove bubble/pill taps never produce it.
+/** The peek card's explicit expand/Open chip: a deliberate tap on
+ *  it opens the full drawer, alongside the bauble itself (bauble
+ *  flow, Jordon 23 Dec 2026 11:03). Kept as its own resolver so the
+ *  chip's reachability stays testable on its own.
  *
- *  The control is on screen in exactly two states: the expanded peek
- *  card (comp pinned, card not minimised) and the no-comp Open pill
- *  (nothing selected/pinned/favourited). The no-comp case is the
- *  dead-tap fix (Jordon 22 Dec 15:06, "overlay wont open"): with no
- *  peek comp there was NO control anywhere that could open the
- *  drawer — bubble taps are pill<->peek only by his rule, and the
- *  only Open chip lived on a card that never renders. The persisted
- *  minimise flag belongs to the card; it must never hide the pill. */
+ *  The chip is on screen in exactly one state: the expanded peek
+ *  card (comp pinned, card not minimised). The no-comp case of the
+ *  old resolver belonged to the no-comp Open pill (dead-tap fix,
+ *  Jordon 22 Dec 15:06, "overlay wont open") — that pill is gone
+ *  since v1.0.271 because the bauble itself is now the no-comp open
+ *  control, so nothing with no comp pinned depends on this resolver
+ *  any more. The persisted minimise flag belongs to the card; it
+ *  must never hide the card's chip while the card is up. */
 internal fun resolvePeekExpandControlAction(
     isDrawerOpen: Boolean,
     hasPeekComp: Boolean,
@@ -1334,6 +1378,17 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     // is set the pin gate leaves the open panel alone — the gate
     // governs the bubble window, not a panel he asked for.
     private val panelOpenedByUserState = mutableStateOf(false)
+    // True from the moment HE starts the overlay from the app until
+    // the service dies (v1.0.271, Jordon 23 Dec 2026 11:03 — the
+    // bauble flow). Session-only and in-memory like the pin: set
+    // only by an explicit start intent in onStartCommand (a sticky
+    // restart delivers a null intent and never sets it, so a
+    // system-restarted service with no pin still starts hidden,
+    // exactly as v1.0.269 requires). While it is set the pin gate
+    // keeps the bauble on screen — the bauble is the control surface
+    // for the whole overlay, and no favourites/cache/network gate
+    // sync may strand it.
+    private val overlayOpenedByUserState = mutableStateOf(false)
     private val dockEdgeState = mutableStateOf(OverlayDockEdge.LEFT)
     private val isDraggingState = mutableStateOf(false)
     private val isOverCloseZoneState = mutableStateOf(false)
@@ -1354,6 +1409,11 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     // Saved-comps cycle chip bounds (competitor item 12), same
     // reporting pattern; the cycled comp id is persisted in prefs.
     private var peekCycleBoundsInWindowPx: IntArray? = null
+    // Minimised pill bounds (bauble flow, v1.0.271), same reporting
+    // pattern: a tap on the pill itself re-expands the peek card
+    // (the "expand_peek" region), while a tap on the bauble belongs
+    // to the panel cycle alone.
+    private var peekPillBoundsInWindowPx: IntArray? = null
     private val peekCycleCompIdState = mutableStateOf<String?>(null)
     // Dynamic peek (Jordon 22 Dec 2026 16:37): prev-stepper bounds
     // (same reporting pattern as the next/cycle chip), the browse
@@ -1522,11 +1582,38 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
             stopSelf()
             return START_NOT_STICKY
         }
+        // Any explicit start intent is HIM asking for the overlay
+        // (the app's Overlay button, in either of its forms). A
+        // sticky restart delivers a null intent instead — that must
+        // never mark the overlay user-opened, or a system-restarted
+        // service would float a bauble he never asked for (the
+        // v1.0.269 fresh-start rule).
+        if (intent != null) {
+            overlayOpenedByUserState.value = true
+        }
         reloadCompsFromCache()
-        if (intent?.action == ACTION_OPEN_PANEL) {
-            openPanelFromAppButton()
+        when (intent?.action) {
+            ACTION_OPEN_PANEL -> openPanelFromAppButton()
+            ACTION_SHOW_BAUBLE -> showBaubleFromAppButton()
+            else -> if (intent != null) syncOverlayPinGate()
         }
         return START_STICKY
+    }
+
+    /** The app Overlay button (v1.0.271, Jordon 23 Dec 2026 11:03:
+     *  "It should load a bauble initially then when i click it that
+     *  menu open"): show the BAUBLE — the small floating handle —
+     *  and nothing else. No panel, no card: the bauble is what he
+     *  taps to open the panel and drags to move it, and the pin
+     *  gate keeps it standing for the service's whole life now that
+     *  he has opened the overlay himself (see resolvePinGateAction,
+     *  SHOW_BAUBLE). Ghost mode is dropped first: a bauble he just
+     *  asked for must be tappable, not click-through. */
+    private fun showBaubleFromAppButton() {
+        overlayOpenedByUserState.value = true
+        if (ghostModeState.value) setGhostMode(false)
+        notePeekInteraction()
+        syncOverlayPinGate()
     }
 
     /** The app Overlay button (v1.0.270, Jordon 23 Dec 2026 10:40:
@@ -1541,6 +1628,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
      *  mode is dropped first: a panel he just asked to browse must be
      *  touchable, not click-through. */
     private fun openPanelFromAppButton() {
+        overlayOpenedByUserState.value = true
         panelOpenedByUserState.value = true
         if (ghostModeState.value) setGhostMode(false)
         notePeekInteraction()
@@ -1695,7 +1783,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         val notification = NotificationCompat.Builder(this, TftNotificationHelper.CHANNEL_OVERLAY)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("Live Match Overlay Active")
-            .setContentText("The Overlay button opens the comp panel any time; in game it shows only the comp you pin.")
+            .setContentText("Tap the floating bauble to open the comp panel, tap it again to collapse it; in game it shows only the comp you pin.")
             .setOngoing(true)
             .setContentIntent(openAppIntent)
             .addAction(0, getString(R.string.overlay_action_stop), stopIntent)
@@ -2085,22 +2173,34 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     )
 
     /** PIN GATE enforcement (Jordon 22 Dec 2026 20:00): while no comp
-     *  is pinned to the overlay, the bubble window is GONE — bauble,
-     *  peek card, minimised pill and Open pill all stay off screen —
-     *  and an open drawer or ghost mode collapses with it. The moment
-     *  a pin exists the window comes back showing exactly that comp.
-     *  Called whenever an input changes: favourites, the comp cache,
-     *  a network sync, and once after the windows attach.
+     *  is pinned to the overlay AND he has not opened the overlay
+     *  himself, the bubble window is GONE — bauble, peek card and
+     *  minimised pill all stay off screen — and an open drawer or
+     *  ghost mode collapses with it. The moment a pin exists the
+     *  window comes back showing exactly that comp. Called whenever
+     *  an input changes: favourites, the comp cache, a network sync,
+     *  a start intent, and once after the windows attach.
      *
      *  v1.0.270 exemption (Jordon 23 Dec 2026 10:40): a full panel HE
      *  opened from the app's Overlay button is not the gate's to
      *  collapse — it is the comp browser he picks and pins from, so
-     *  it stands until he closes it. The bubble window still hides
-     *  while nothing is pinned; the decision is resolvePinGateAction. */
+     *  it stands until he closes it; the decision is
+     *  resolvePinGateAction.
+     *
+     *  v1.0.271 bauble flow (Jordon 23 Dec 2026 11:03): once HE has
+     *  started the overlay, the bauble itself is exempt from the
+     *  gate for the service's whole life — it is the handle that
+     *  opens the panel, collapses it and drags everything around,
+     *  so a gate sync must never hide it (SHOW_BAUBLE, and the
+     *  bauble stays up alongside his open panel under
+     *  KEEP_USER_PANEL too: it is the collapse control). Only comp
+     *  CONTENT stays gated: with no session pin the bubble window
+     *  shows the bare bauble and nothing else. */
     private fun syncOverlayPinGate() {
         val bubble = bubbleView
         when (resolvePinGateAction(
             hasPinnedComp = currentPinnedPeekComp() != null,
+            overlayOpenedByUser = overlayOpenedByUserState.value,
             panelOpenedByUser = panelOpenedByUserState.value,
             isDrawerOpen = displayState.value == OverlayDisplayState.EXPANDED
         )) {
@@ -2109,14 +2209,27 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                     bubble.visibility = View.VISIBLE
                 }
             }
+            PinGateAction.SHOW_BAUBLE -> {
+                // His bauble stands; the drawer is untouched (if it
+                // is open he is browsing it — the bauble is how he
+                // collapses it). The composable renders the bare
+                // bauble only: no pin, no card, no pill.
+                if (bubble != null && bubble.visibility != View.VISIBLE) {
+                    bubble.visibility = View.VISIBLE
+                }
+            }
             PinGateAction.KEEP_USER_PANEL -> {
-                // His panel stays exactly as it is; only the bubble
-                // window hides (nothing pinned to show on it). Ghost
-                // cannot coexist with a panel he is browsing — drop
-                // it without collapsing the drawer.
+                // His panel stays exactly as it is, and the bauble
+                // stays up WITH it (v1.0.271: in v1.0.270 the bubble
+                // window hid here, which left him no bauble to click
+                // or move — his exact complaint). The composable
+                // suppresses peek content while the drawer is open,
+                // so the window shows the bauble alone. Ghost cannot
+                // coexist with a panel he is browsing — drop it
+                // without collapsing the drawer.
                 if (ghostModeState.value) setGhostMode(false)
-                if (bubble != null && bubble.visibility != View.GONE) {
-                    bubble.visibility = View.GONE
+                if (bubble != null && bubble.visibility != View.VISIBLE) {
+                    bubble.visibility = View.VISIBLE
                 }
             }
             PinGateAction.HIDE_ALL -> {
@@ -2231,12 +2344,19 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         }
     }
 
-    /** Bubble/pill tap routing — TAP-BEHAVIOUR FIX (Jordon, 22 Dec
-     *  2026 11:45). A bubble or minimised-pill tap toggles ONLY
-     *  between the minimised pill and the peek/coach card; it can
-     *  never open the full drawer (see resolveBubbleTapAction —
-     *  there is no open-drawer result). The drawer opens solely via
-     *  [openDrawerFromPeekControl]. */
+    /** Bauble tap routing — BAUBLE FLOW (Jordon, 23 Dec 2026
+     *  11:03). The bauble is the overlay's control surface: a tap
+     *  toggles the full Live Match panel — closed -> open, open ->
+     *  collapsed back onto the pinned-comp view (the peek card/pill
+     *  when a comp is pinned this session, the bare bauble when
+     *  nothing is; the composable derives that from the session pin
+     *  alone, so a collapse can never invent a comp). This
+     *  supersedes the 22 Dec 2026 11:45 routing, under which a
+     *  bauble tap could never open the panel: minimising the peek
+     *  is the card's own minus control now, and a minimised pill
+     *  re-expands from a tap on the pill itself (the "expand_peek"
+     *  tap region), never from the bauble. See
+     *  [resolveBaubleTapAction]. */
     private fun handleBubbleTap() {
         notePeekInteraction()
         // Bubble is the ghost escape hatch: tapping it leaves ghost mode
@@ -2246,33 +2366,31 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
             transitionDisplayState(OverlayDisplayState.BUBBLE)
             return
         }
-        val tapAction = resolveBubbleTapAction(
-            isDrawerOpen = displayState.value == OverlayDisplayState.EXPANDED,
-            // The DISPLAYED comp (locked pick or browse pick): with
-            // the dynamic peek a card can be on screen with nothing
-            // selected/pinned/saved, and its bubble tap must still
-            // toggle pill <-> card. Truly no comps at all -> NONE,
-            // exactly as before.
-            hasPeekComp = currentPeekComp() != null,
-            peekMinimised = peekMinimisedState.value
-        )
-        when (tapAction) {
-            OverlayBubbleTapAction.EXPAND_PEEK -> setPeekMinimised(false)
-            OverlayBubbleTapAction.MINIMISE_PEEK -> {
+        when (resolveBaubleTapAction(
+            isDrawerOpen = displayState.value == OverlayDisplayState.EXPANDED
+        )) {
+            OverlayBubbleTapAction.OPEN_PANEL -> {
+                // A panel HE opened by tapping the bauble gets the
+                // same gate protection as one opened from the app
+                // button (KEEP_USER_PANEL): no gate sync may
+                // collapse it while he browses.
+                panelOpenedByUserState.value = true
                 peekQuestUnitState.value = null
-                setPeekMinimised(true)
+                transitionDisplayState(OverlayDisplayState.EXPANDED)
+                scheduleAutoHide()
             }
             OverlayBubbleTapAction.COLLAPSE_DRAWER -> {
                 transitionDisplayState(OverlayDisplayState.BUBBLE)
             }
-            OverlayBubbleTapAction.NONE -> Unit
         }
     }
 
-    /** The ONLY path that opens the full drawer from the bubble
-     *  window: a deliberate tap on the peek card's explicit
-     *  expand/menu control (its reported tap region, or its
-     *  accessibility click). Bubble/pill taps never call this. */
+    /** The peek card's explicit path into the full drawer: a
+     *  deliberate tap on the card's expand/Open chip (its reported
+     *  tap region, or its accessibility click). Since the bauble
+     *  flow (v1.0.271) the bauble tap opens the panel too, via
+     *  [handleBubbleTap] — this chip remains as the card's own
+     *  deliberate control, gated by [resolvePeekExpandControlAction]. */
     private fun openDrawerFromPeekControl() {
         val allowed = resolvePeekExpandControlAction(
             isDrawerOpen = displayState.value == OverlayDisplayState.EXPANDED,
@@ -2554,6 +2672,13 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                         onExpandBoundsChanged = { bounds ->
                             peekExpandBoundsInWindowPx = bounds
                         },
+                        onPillBoundsChanged = { bounds ->
+                            peekPillBoundsInWindowPx = bounds
+                        },
+                        onPillTap = {
+                            notePeekInteraction()
+                            setPeekMinimised(false)
+                        },
                         peekNavLabel = currentPeekNavLabel(),
                         onStepPeekComp = { direction -> stepPeekComp(direction) },
                         onCycleBoundsChanged = { bounds ->
@@ -2622,30 +2747,35 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                 },
                 onSecondaryTap = { setPeekMinimised(true) },
                 extraTapRegionsProvider = {
-                    // Named regions: "expand" (the explicit drawer
-                    // control — the ONLY region that may open the
-                    // drawer) exists on the expanded peek card AND on
-                    // the no-comp Open pill; "cycle"/"cycle_prev"
+                    // Named regions: "expand" (the peek card's
+                    // explicit Open chip) exists on the expanded peek
+                    // card only; "expand_peek" (the minimised pill
+                    // itself) re-expands the card; "cycle"/"cycle_prev"
                     // (the peek stepper chips) and "locked:<name>"
                     // rows (quest popover) exist on the expanded card
-                    // only. Bubble and pill taps fall through to
-                    // onTap, which can only toggle pill <-> peek.
+                    // only. Everything else in the window falls
+                    // through to onTap — the bauble tap, which runs
+                    // the panel cycle (bauble flow, v1.0.271). The
+                    // no-comp Open pill that used to carry an
+                    // "expand" region is gone: with nothing pinned,
+                    // the bauble itself is the open control.
                     val isBubble = displayState.value == OverlayDisplayState.BUBBLE &&
                         !isDraggingState.value
                     val peekCompNow = currentPeekComp()
                     val cardUp = isBubble && peekCompNow != null &&
                         !peekMinimisedState.value
-                    val openPillUp = isBubble && peekCompNow == null
-                    if (!cardUp && !openPillUp) {
+                    val pillUp = isBubble && peekCompNow != null &&
+                        peekMinimisedState.value
+                    if (!cardUp && !pillUp) {
                         emptyList()
                     } else {
                         // Window-local bounds, used exactly as the
                         // controls reported them (dead-tap fix #2).
                         buildList {
-                            peekExpandBoundsInWindowPx?.let { local ->
-                                add("expand" to local.copyOf())
-                            }
                             if (cardUp) {
+                                peekExpandBoundsInWindowPx?.let { local ->
+                                    add("expand" to local.copyOf())
+                                }
                                 peekCycleBoundsInWindowPx?.let { local ->
                                     add("cycle" to local.copyOf())
                                 }
@@ -2656,12 +2786,21 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                                     add("locked:$name" to local.copyOf())
                                 }
                             }
+                            if (pillUp) {
+                                peekPillBoundsInWindowPx?.let { local ->
+                                    add("expand_peek" to local.copyOf())
+                                }
+                            }
                         }
                     }
                 },
                 onExtraTapRegion = { regionId ->
                     when {
                         regionId == "expand" -> openDrawerFromPeekControl()
+                        regionId == "expand_peek" -> {
+                            notePeekInteraction()
+                            setPeekMinimised(false)
+                        }
                         regionId == "cycle" -> stepPeekComp(1)
                         regionId == "cycle_prev" -> stepPeekComp(-1)
                         regionId.startsWith("locked:") ->
@@ -2750,8 +2889,10 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         bubbleComposeContentView = bubbleComposeView
         bubbleView = bubbleContainer
         windowManager.addView(bubbleContainer, bubbleLayoutParams)
-        // Pin gate: with nothing pinned the bubble window starts
-        // hidden — the overlay shows nothing until he pins a comp.
+        // Pin gate, applied before any start intent lands: with
+        // nothing pinned and the overlay not yet opened by him, the
+        // bubble window starts hidden. His start intent (or a pin)
+        // re-syncs the gate and raises the bauble/peek from there.
         syncOverlayPinGate()
     }
 
@@ -2812,6 +2953,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         private const val ACTIVE_OVERLAY_SYNC_INTERVAL_MS = 60_000L
         const val ACTION_STOP_OVERLAY = "com.example.overlay.ACTION_STOP"
         const val ACTION_OPEN_PANEL = "com.example.overlay.ACTION_OPEN_PANEL"
+        const val ACTION_SHOW_BAUBLE = "com.example.overlay.ACTION_SHOW_BAUBLE"
     }
 }
 
@@ -2830,6 +2972,8 @@ private fun OverlayFloatingBauble(
     onMinimiseBoundsChanged: (IntArray?) -> Unit = {},
     onOpenDrawerFromPeek: () -> Unit = {},
     onExpandBoundsChanged: (IntArray?) -> Unit = {},
+    onPillBoundsChanged: (IntArray?) -> Unit = {},
+    onPillTap: () -> Unit = {},
     peekNavLabel: String? = null,
     onStepPeekComp: (Int) -> Unit = {},
     onCycleBoundsChanged: (IntArray?) -> Unit = {},
@@ -2870,13 +3014,13 @@ private fun OverlayFloatingBauble(
         ghostMode ->
             "Ghost mode on: panel is click-through. Tap bubble to exit ghost and collapse"
         isDrawerOpen ->
-            "Collapse Tactician's Forge Live Match Overlay or drag to bottom to close"
+            "Live Match panel is open. Tap the bubble to collapse it back to the pinned comp, drag to move, drag to bottom to close"
         peekComp != null && peekMinimised ->
-            "Pinned comp ${peekComp.title} is minimised. Tap to show the coach card again, drag to move, drag to bottom to close"
+            "Pinned comp ${peekComp.title} is minimised. Tap the pill to show the coach card again, tap the bubble to open the full panel, drag to move, drag to bottom to close"
         peekComp != null ->
-            "Pinned comp ${peekComp.title}. Tap to minimise the coach card, drag to move, drag to bottom to close. The full overlay opens only from the card's Open button"
+            "Pinned comp ${peekComp.title}. Tap the bubble to open the full Live Match panel, drag to move, drag to bottom to close. The card's minus button minimises the coach card"
         else ->
-            "Tactician's Forge overlay bubble. Drag to move, drag to bottom to close"
+            "Tactician's Forge overlay bubble. Tap to open the Live Match panel, drag to move, drag to bottom to close"
     }
     val configuration = LocalConfiguration.current
     val peekContent = if (!isDrawerOpen && !isDragging) peekComp?.let { overlayPeekContent(it) } else null
@@ -3399,6 +3543,14 @@ private fun OverlayFloatingBauble(
     }
     if (presentation == OverlayPeekPresentation.MINIMISED && peekContent != null) {
         Spacer(Modifier.width(6.dp))
+        // The pill reports its bounds like every other control: a
+        // tap ON THE PILL re-expands the coach card (the
+        // "expand_peek" region), while a tap on the bauble beside
+        // it belongs to the panel cycle alone (bauble flow,
+        // v1.0.271).
+        DisposableEffect(Unit) {
+            onDispose { onPillBoundsChanged(null) }
+        }
         Surface(
             shape = RoundedCornerShape(999.dp),
             color = DeepSlate.copy(alpha = 0.94f),
@@ -3407,6 +3559,27 @@ private fun OverlayFloatingBauble(
             modifier = Modifier
                 .graphicsLayer {
                     alpha = clampOverlayOpacity(overlayOpacity).coerceAtLeast(0.85f)
+                }
+                .onGloballyPositioned { coords ->
+                    val pos = coords.positionInWindow()
+                    onPillBoundsChanged(
+                        intArrayOf(
+                            pos.x.roundToInt(),
+                            pos.y.roundToInt(),
+                            (pos.x + coords.size.width).roundToInt(),
+                            (pos.y + coords.size.height).roundToInt()
+                        )
+                    )
+                }
+                .semantics {
+                    contentDescription = "Show pinned comp card"
+                    onClick(label = "Show pinned comp card") {
+                        // Accessibility activation mirrors the
+                        // physical pill tap region exactly: expand
+                        // the card, never the panel cycle.
+                        onPillTap()
+                        true
+                    }
                 }
                 .testTag("overlay_peek_pill")
         ) {
@@ -3453,61 +3626,12 @@ private fun OverlayFloatingBauble(
             }
         }
     }
-    // No-comp Open pill (dead-tap fix, Jordon 22 Dec 15:06): with
-    // nothing selected/pinned/favourited there is no peek card, so
-    // the explicit Open control lives on this pill instead. Bubble
-    // taps still never open the drawer (his standing rule) — this
-    // pill IS the explicit control, bounds-reported like the card's
-    // Open chip and routed through the same "expand" tap region.
-    if (peekComp == null && !isDrawerOpen && !isDragging) {
-        Spacer(Modifier.width(6.dp))
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = DeepSlate.copy(alpha = 0.94f),
-            border = BorderStroke(1.dp, BrightGold.copy(alpha = 0.65f)),
-            shadowElevation = 8.dp,
-            modifier = Modifier
-                .graphicsLayer {
-                    alpha = clampOverlayOpacity(overlayOpacity).coerceAtLeast(0.85f)
-                }
-                .testTag("overlay_open_pill")
-        ) {
-            DisposableEffect(Unit) {
-                onDispose { onExpandBoundsChanged(null) }
-            }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .onGloballyPositioned { coords ->
-                        val pos = coords.positionInWindow()
-                        onExpandBoundsChanged(
-                            intArrayOf(
-                                pos.x.roundToInt(),
-                                pos.y.roundToInt(),
-                                (pos.x + coords.size.width).roundToInt(),
-                                (pos.y + coords.size.height).roundToInt()
-                            )
-                        )
-                    }
-                    .semantics {
-                        contentDescription = "Open full overlay"
-                        onClick(label = "Open full overlay") {
-                            onOpenDrawerFromPeek()
-                            true
-                        }
-                    }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    text = "☰ Open overlay",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = BrightGold,
-                    maxLines = 1
-                )
-            }
-        }
-    }
+    // No-comp state renders the BAUBLE ALONE (bauble flow,
+    // v1.0.271). The no-comp Open pill that used to sit beside it
+    // (dead-tap fix, Jordon 22 Dec 15:06) existed only because a
+    // bauble tap could not open the panel under the old routing;
+    // since 23 Dec 2026 11:03 the bauble tap IS the open control,
+    // so the pill would just duplicate it.
     }
     // Unlock quest popover (mock 10): opened by tapping a locked-unit
     // row on the peek card; exact quest + level gate + holder advice,

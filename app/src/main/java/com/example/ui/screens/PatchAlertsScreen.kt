@@ -668,10 +668,12 @@ fun AboutScreen(
                         text = when {
                             !canDrawOverlay ->
                                 "Grant 'display over other apps' permission"
-                            // v1.0.270: the toggle opens the panel
-                            // first; "Stop" only once it is open.
-                            isOverlayRunning && isOverlayPanelOpen -> "Stop live match overlay"
-                            isOverlayRunning -> "Open live match panel"
+                            // v1.0.271 (bauble flow): the toggle is
+                            // the overlay's on/off switch — it
+                            // launches the floating bauble, and
+                            // "Stop" whenever the overlay is running;
+                            // the panel itself opens from the bauble.
+                            isOverlayRunning -> "Stop live match overlay"
                             else -> "Launch live match overlay"
                         },
                         fill = WebGold,

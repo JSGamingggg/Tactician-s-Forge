@@ -508,14 +508,15 @@ private fun MainWorkspace(
         }
     }
 
-    // Overlay button (v1.0.270, Jordon 23 Dec 2026 10:40: "I want the
-    // overlay to open as soon as i click the button as right now it
-    // only opens when i have a army pinned"): a tap now OPENS the
-    // full Live Match panel immediately — starting the service first
-    // if needed — whether or not anything is pinned. The only tap
-    // that closes anything is a tap while the panel is already open,
-    // which stops the overlay entirely, as the button always did
-    // once the overlay was up.
+    // Overlay button (v1.0.271, Jordon 23 Dec 2026 11:03: "It should
+    // load a bauble initially then when i click it that menu open
+    // and when i reclick it then it collapses into showing pinned/fav
+    // comp"): the button is now the overlay's on/off switch. A tap
+    // with the overlay off starts it as the BAUBLE — the small
+    // floating handle — never the full panel (v1.0.270 opened the
+    // panel straight away; he corrected that with the bauble flow).
+    // The panel opens from the bauble, collapses from the bauble,
+    // and a tap here while the overlay is running stops it entirely.
     val toggleOverlayAction = {
         if (!OverlayController.canDrawOverlays(context)) {
             val intent = Intent(
@@ -524,12 +525,12 @@ private fun MainWorkspace(
             )
             context.startActivity(intent)
             mainViewModel.showMessage("Grant 'Display over other apps' permission to launch the floating overlay.")
-        } else if (isOverlayRunning && isOverlayPanelOpen) {
+        } else if (isOverlayRunning) {
             OverlayController.stop(context)
             mainViewModel.showMessage("Live Match Overlay closed.")
         } else {
-            OverlayController.openPanel(context)
-            mainViewModel.showMessage("Live Match panel open — browse the comps, pin the one you want and it stays on screen in game.")
+            OverlayController.startBauble(context)
+            mainViewModel.showMessage("Live Match bauble on screen — tap it to open the comp panel, tap it again to collapse it back.")
         }
     }
 

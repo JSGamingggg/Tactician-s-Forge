@@ -36,7 +36,9 @@ import com.example.overlay.overlayPeekLockLine
 import com.example.overlay.overlayStageLockLine
 import com.example.overlay.peekPillLabel
 import com.example.overlay.resolveAutoHideDelayMs
-import com.example.overlay.resolveBubbleTapAction
+import com.example.overlay.OverlayBaubleGestureController
+import com.example.overlay.OverlayWindowBounds
+import com.example.overlay.resolveBaubleTapAction
 import com.example.overlay.resolveOverlayTouchPolicy
 import com.example.data.model.FavoriteCompDoc
 import com.example.overlay.nextPeekCycleCompId
@@ -1783,45 +1785,69 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `pin gate keeps a panel he opened from the app button`() {
-        // Open-on-tap (Jordon 23 Dec 2026 10:40, phone): "I want the
-        // overlay to open as soon as i click the button as right now
-        // it only opens when i have a army pinned." The gate decision:
-        // a pin always wins the bubble window; with no pin, a panel
-        // HE opened from the app button (flag set AND drawer open)
-        // is kept standing so he can browse/pick/pin from it;
-        // everything else hides, exactly like the v1.0.267 gate.
-        // Pinned: bubble shows, panel state irrelevant.
+    fun `pin gate keeps his panel and never strands the bauble he opened`() {
+        // Bauble flow (Jordon 23 Dec 2026 11:03, phone test of
+        // v1.0.270): "It should load a bauble initially then when i
+        // click it that menu open and when i reclick it then it
+        // collapses into showing pinned/fav comp." The gate decision:
+        // a pin always wins the bubble window (the peek shows exactly
+        // that comp); with no pin, a panel HE opened (flag set AND
+        // drawer open) is kept standing so he can browse/pick/pin
+        // from it (the v1.0.270 exemption, unchanged); with no pin
+        // and no panel, an overlay HE started from the app still
+        // shows the bare bauble — it is the control surface, and no
+        // gate sync may hide it while the service is user-opened;
+        // a service he never opened (e.g. a sticky restart) still
+        // hides everything, exactly like the v1.0.267 gate.
+        // Pinned: bubble shows, everything else irrelevant.
         assertEquals(
             PinGateAction.SHOW_BUBBLE,
-            resolvePinGateAction(hasPinnedComp = true, panelOpenedByUser = false, isDrawerOpen = false)
+            resolvePinGateAction(hasPinnedComp = true, overlayOpenedByUser = false, panelOpenedByUser = false, isDrawerOpen = false)
         )
         assertEquals(
             PinGateAction.SHOW_BUBBLE,
-            resolvePinGateAction(hasPinnedComp = true, panelOpenedByUser = true, isDrawerOpen = true)
+            resolvePinGateAction(hasPinnedComp = true, overlayOpenedByUser = true, panelOpenedByUser = true, isDrawerOpen = true)
         )
-        // No pin + his panel open: keep the panel.
+        // No pin + his panel open: keep the panel (v1.0.270).
         assertEquals(
             PinGateAction.KEEP_USER_PANEL,
-            resolvePinGateAction(hasPinnedComp = false, panelOpenedByUser = true, isDrawerOpen = true)
+            resolvePinGateAction(hasPinnedComp = false, overlayOpenedByUser = true, panelOpenedByUser = true, isDrawerOpen = true)
         )
-        // No pin + flag set but the drawer already closed (the flag
-        // is cleared on close; a stale flag must never raise or keep
-        // anything by itself).
         assertEquals(
-            PinGateAction.HIDE_ALL,
-            resolvePinGateAction(hasPinnedComp = false, panelOpenedByUser = true, isDrawerOpen = false)
+            PinGateAction.KEEP_USER_PANEL,
+            resolvePinGateAction(hasPinnedComp = false, overlayOpenedByUser = false, panelOpenedByUser = true, isDrawerOpen = true)
+        )
+        // No pin + panel closed + he started the overlay: the
+        // INITIAL BAUBLE state — the bauble stands alone. (In
+        // v1.0.270 the stale-flag case below resolved HIDE_ALL; the
+        // bauble flow is exactly the change that supersedes it: the
+        // panel flag is cleared on close, the user-opened flag is
+        // not, and the bauble must survive.)
+        assertEquals(
+            PinGateAction.SHOW_BAUBLE,
+            resolvePinGateAction(hasPinnedComp = false, overlayOpenedByUser = true, panelOpenedByUser = true, isDrawerOpen = false)
+        )
+        assertEquals(
+            PinGateAction.SHOW_BAUBLE,
+            resolvePinGateAction(hasPinnedComp = false, overlayOpenedByUser = true, panelOpenedByUser = false, isDrawerOpen = false)
         )
         // No pin, nothing opened by him: the original gate.
         assertEquals(
             PinGateAction.HIDE_ALL,
-            resolvePinGateAction(hasPinnedComp = false, panelOpenedByUser = false, isDrawerOpen = false)
+            resolvePinGateAction(hasPinnedComp = false, overlayOpenedByUser = false, panelOpenedByUser = false, isDrawerOpen = false)
         )
-        // An expanded drawer he did NOT open from the button (e.g. a
-        // leftover ghost/drawer state) still collapses with no pin.
+        // A stale panel flag with a closed drawer and no user-opened
+        // overlay must never raise or keep anything by itself.
         assertEquals(
             PinGateAction.HIDE_ALL,
-            resolvePinGateAction(hasPinnedComp = false, panelOpenedByUser = false, isDrawerOpen = true)
+            resolvePinGateAction(hasPinnedComp = false, overlayOpenedByUser = false, panelOpenedByUser = true, isDrawerOpen = false)
+        )
+        // An expanded drawer he did NOT open (e.g. a leftover
+        // ghost/drawer state) still collapses with no pin and no
+        // user-opened overlay.
+        assertEquals(
+            PinGateAction.HIDE_ALL,
+            resolvePinGateAction(hasPinnedComp = false, overlayOpenedByUser = false, panelOpenedByUser = false, isDrawerOpen = true)
         )
     }
 
@@ -1889,79 +1915,152 @@ class ExampleUnitTest {
         assertEquals("Ashe Lulu", peekPillLabel("Ashe Lulu"))
         assertEquals(18, peekPillLabel("A Very Long Comp Title Here").length)
         assertTrue(peekPillLabel("A Very Long Comp Title Here").endsWith("…"))
-        // Tap routing (tap-behaviour fix, Jordon 22 Dec 2026 11:45):
-        // a bubble/pill tap only toggles pill <-> peek — it can never
-        // open the drawer. Minimised pill tap -> peek card.
+        // Tap routing (bauble flow, Jordon 23 Dec 2026 11:03): the
+        // bauble tap runs the panel cycle alone — panel closed ->
+        // open it; panel open -> collapse it. It no longer toggles
+        // pill <-> peek (that was the 22 Dec 11:45 routing, which
+        // his bauble-flow words supersede): minimising is the card's
+        // own minus control, and the pill re-expands from a tap on
+        // the pill itself (the service's "expand_peek" region), so
+        // neither depends on this resolver any more.
         assertEquals(
-            OverlayBubbleTapAction.EXPAND_PEEK,
-            resolveBubbleTapAction(isDrawerOpen = false, hasPeekComp = true, peekMinimised = true)
-        )
-        // Peek card showing -> bubble tap minimises back to the pill.
-        assertEquals(
-            OverlayBubbleTapAction.MINIMISE_PEEK,
-            resolveBubbleTapAction(isDrawerOpen = false, hasPeekComp = true, peekMinimised = false)
-        )
-        // No peek comp pinned -> bubble tap does nothing.
-        assertEquals(
-            OverlayBubbleTapAction.NONE,
-            resolveBubbleTapAction(isDrawerOpen = false, hasPeekComp = false, peekMinimised = true)
-        )
-        assertEquals(
-            OverlayBubbleTapAction.NONE,
-            resolveBubbleTapAction(isDrawerOpen = false, hasPeekComp = false, peekMinimised = false)
-        )
-        // Drawer already open -> a bubble tap only collapses it.
-        assertEquals(
-            OverlayBubbleTapAction.COLLAPSE_DRAWER,
-            resolveBubbleTapAction(isDrawerOpen = true, hasPeekComp = true, peekMinimised = true)
+            OverlayBubbleTapAction.OPEN_PANEL,
+            resolveBaubleTapAction(isDrawerOpen = false)
         )
         assertEquals(
             OverlayBubbleTapAction.COLLAPSE_DRAWER,
-            resolveBubbleTapAction(isDrawerOpen = true, hasPeekComp = false, peekMinimised = false)
+            resolveBaubleTapAction(isDrawerOpen = true)
         )
     }
 
     @Test
-    fun `no sequence of bubble or pill taps opens the drawer`() {
-        // Simulate every reachable (drawerOpen, hasPeek, minimised)
-        // state and hammer bubble taps: applying the routing result
-        // must never transition into the drawer-open state. The
-        // drawer state is only ever left (collapse), never entered.
-        data class Sim(val drawerOpen: Boolean, val minimised: Boolean)
-        for (hasPeek in listOf(false, true)) {
-            for (start in listOf(Sim(false, false), Sim(false, true), Sim(true, false), Sim(true, true))) {
-                var state = start
-                repeat(12) {
-                    val action = resolveBubbleTapAction(
-                        isDrawerOpen = state.drawerOpen,
-                        hasPeekComp = hasPeek,
-                        peekMinimised = state.minimised
-                    )
-                    assertTrue(
-                        "bubble tap opened the drawer from $state (hasPeek=$hasPeek)",
-                        action != OverlayBubbleTapAction.COLLAPSE_DRAWER || state.drawerOpen
-                    )
-                    state = when (action) {
-                        OverlayBubbleTapAction.EXPAND_PEEK -> state.copy(minimised = false)
-                        OverlayBubbleTapAction.MINIMISE_PEEK -> state.copy(minimised = true)
-                        OverlayBubbleTapAction.COLLAPSE_DRAWER -> state.copy(drawerOpen = false)
-                        OverlayBubbleTapAction.NONE -> state
-                    }
-                    assertTrue(
-                        "bubble tap sequence reached drawer-open from $start (hasPeek=$hasPeek)",
-                        !state.drawerOpen || start.drawerOpen
-                    )
+    fun `bauble taps cycle bauble panel pinned view and collapse never invents a comp`() {
+        // The full bauble cycle (Jordon 23 Dec 2026 11:03): bauble ->
+        // (tap) panel -> (tap) collapsed pinned view -> (tap) panel
+        // -> ... The panel state strictly alternates with each tap,
+        // from either starting state, forever. What a collapse LANDS
+        // ON is decided by the session pin alone (the peek
+        // presentation): pinned -> the pinned comp's card (or its
+        // minimised pill); unpinned -> HIDDEN, i.e. the bare bauble —
+        // a collapse can never invent a comp or resurrect a
+        // favourite.
+        for (startOpen in listOf(false, true)) {
+            var drawerOpen = startOpen
+            repeat(12) {
+                val wasOpen = drawerOpen
+                val action = resolveBaubleTapAction(isDrawerOpen = drawerOpen)
+                assertEquals(
+                    if (wasOpen) OverlayBubbleTapAction.COLLAPSE_DRAWER
+                    else OverlayBubbleTapAction.OPEN_PANEL,
+                    action
+                )
+                drawerOpen = when (action) {
+                    OverlayBubbleTapAction.OPEN_PANEL -> true
+                    OverlayBubbleTapAction.COLLAPSE_DRAWER -> false
                 }
+                assertEquals(!wasOpen, drawerOpen)
             }
+            // Even number of taps returns to the starting state.
+            assertEquals(startOpen, drawerOpen)
         }
+        // Collapse landing, pinned: card when not minimised, pill
+        // when minimised — the pinned comp and only the pinned comp.
+        assertEquals(
+            OverlayPeekPresentation.EXPANDED,
+            resolvePeekPresentation(hasPeek = true, minimised = false)
+        )
+        assertEquals(
+            OverlayPeekPresentation.MINIMISED,
+            resolvePeekPresentation(hasPeek = true, minimised = true)
+        )
+        // Collapse landing, unpinned: nothing but the bauble,
+        // whatever the persisted minimise flag says.
+        assertEquals(
+            OverlayPeekPresentation.HIDDEN,
+            resolvePeekPresentation(hasPeek = false, minimised = false)
+        )
+        assertEquals(
+            OverlayPeekPresentation.HIDDEN,
+            resolvePeekPresentation(hasPeek = false, minimised = true)
+        )
+    }
+
+    @Test
+    fun `bauble gesture separates drags from taps and keeps the drag position`() {
+        // The bauble must be clickable AND movable (Jordon 23 Dec
+        // 2026 11:03: "theres no bauble to click or move?"), and a
+        // drag must never fire the tap that opens/collapses the
+        // panel. Feed the real gesture controller raw event streams:
+        // a press-release with no travel is a tap; a press, a long
+        // move and a release is a drag — position updates flow, no
+        // tap fires, and the dropped position is where the window
+        // stays (the service persists it in savedBubblePosPx for the
+        // session).
+        var originX = 40
+        var originY = 120
+        var taps = 0
+        var draggingNow = false
+        var lastDragPos: Pair<Int, Int>? = null
+        val bounds = OverlayWindowBounds(widthPx = 1080, heightPx = 2400, density = 3f)
+        val controller = OverlayBaubleGestureController(
+            touchSlopPx = 24,
+            marginPx = 18,
+            currentOriginProvider = { originX to originY },
+            viewSizeProvider = { 174 to 174 },
+            boundsProvider = { bounds },
+            onPressedChanged = {},
+            onDraggingChanged = { draggingNow = it },
+            onPositionUpdated = { x, y ->
+                originX = x
+                originY = y
+                lastDragPos = x to y
+            },
+            onTap = { taps++ }
+        )
+        // Plain tap: DOWN then UP at the same point.
+        assertTrue(controller.onTouchEvent(0, 100f, 220f, 30f, 30f))
+        assertTrue(controller.onTouchEvent(1, 100f, 220f, 30f, 30f))
+        assertEquals(1, taps)
+        assertEquals(40 to 120, originX to originY)
+        // Wiggle inside the touch slop: still a tap, no drag.
+        assertTrue(controller.onTouchEvent(0, 100f, 220f, 30f, 30f))
+        assertTrue(controller.onTouchEvent(2, 112f, 228f, 42f, 38f))
+        assertFalse(draggingNow)
+        assertTrue(controller.onTouchEvent(1, 112f, 228f, 42f, 38f))
+        assertEquals(2, taps)
+        assertEquals(40 to 120, originX to originY)
+        // Real drag: DOWN, MOVE far past the slop, UP. The window
+        // follows the finger and NO tap fires on release.
+        assertTrue(controller.onTouchEvent(0, 100f, 220f, 30f, 30f))
+        assertTrue(controller.onTouchEvent(2, 400f, 520f, 30f, 30f))
+        assertTrue(draggingNow)
+        assertEquals(340 to 420, originX to originY)
+        assertTrue(controller.onTouchEvent(1, 400f, 520f, 30f, 30f))
+        assertEquals(2, taps)
+        assertEquals(340 to 420, lastDragPos)
+        // The dropped position is the origin the next gesture
+        // starts from — the bauble stays where he left it.
+        assertTrue(controller.onTouchEvent(0, 400f, 520f, 30f, 30f))
+        assertTrue(controller.onTouchEvent(1, 400f, 520f, 30f, 30f))
+        assertEquals(3, taps)
+        assertEquals(340 to 420, originX to originY)
+        // A drag past the screen edge clamps inside the safe area
+        // instead of stranding the bauble off screen.
+        assertTrue(controller.onTouchEvent(0, 400f, 520f, 30f, 30f))
+        assertTrue(controller.onTouchEvent(2, 5000f, 520f, 30f, 30f))
+        assertTrue(controller.onTouchEvent(1, 5000f, 520f, 30f, 30f))
+        assertEquals(3, taps)
+        assertTrue(originX + 174 <= 1080 - 18)
     }
 
     @Test
     fun `drawer opens only via the peek card explicit expand control`() {
-        // The expand control is live only while it is actually on
-        // screen: the expanded peek card, or the no-comp Open pill.
-        // Never from the minimised pill, never while the drawer is
-        // already open.
+        // The card's expand chip is live only while it is actually
+        // on screen: the expanded peek card. Never from the
+        // minimised pill, never while the drawer is already open.
+        // (Since the bauble flow, v1.0.271, the bauble tap opens the
+        // panel too — that path is resolveBaubleTapAction's, tested
+        // above; this resolver governs the card chip alone.)
         assertTrue(
             com.example.overlay.resolvePeekExpandControlAction(
                 isDrawerOpen = false, hasPeekComp = true, peekMinimised = false
@@ -1985,30 +2084,41 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `no peek comp still has a working open control`() {
-        // Dead-tap regression (Jordon 22 Dec 15:06, "overlay wont
-        // open"): with no selected/pinned/favourite comp, the old
-        // resolver returned false for every state — no peek card, no
-        // Open chip, bubble tap = NONE by design — so the drawer was
-        // unreachable. The explicit control now also lives on the
-        // no-comp Open pill, and a persisted minimise (which belongs
-        // to the card) must not hide it.
-        assertTrue(
-            com.example.overlay.resolvePeekExpandControlAction(
-                isDrawerOpen = false, hasPeekComp = false, peekMinimised = false
-            )
-        )
-        assertTrue(
-            com.example.overlay.resolvePeekExpandControlAction(
-                isDrawerOpen = false, hasPeekComp = false, peekMinimised = true
-            )
-        )
-        // The standing rule is untouched: a bubble tap with no peek
-        // comp still does nothing by itself — the drawer opens only
-        // from the pill's explicit Open control.
+    fun `no peek comp the bauble itself is the working open control`() {
+        // Dead-tap regression, second form (Jordon 22 Dec 15:06
+        // "overlay wont open", then 23 Dec 11:03 "theres no bauble
+        // to click or move?"): with nothing pinned there is no peek
+        // card and no Open chip, so the open control has to be the
+        // bauble itself. Under the bauble flow a bauble tap with the
+        // panel closed opens it — no comp required — and the gate
+        // shows the bare bauble for him to tap (SHOW_BAUBLE) instead
+        // of hiding the window the control lives in.
         assertEquals(
-            OverlayBubbleTapAction.NONE,
-            resolveBubbleTapAction(isDrawerOpen = false, hasPeekComp = false, peekMinimised = false)
+            OverlayBubbleTapAction.OPEN_PANEL,
+            resolveBaubleTapAction(isDrawerOpen = false)
+        )
+        assertEquals(
+            PinGateAction.SHOW_BAUBLE,
+            resolvePinGateAction(
+                hasPinnedComp = false,
+                overlayOpenedByUser = true,
+                panelOpenedByUser = false,
+                isDrawerOpen = false
+            )
+        )
+        // The card chip's resolver is untouched by the flow change:
+        // it still answers for the card's own states, and the
+        // no-comp branch it used to carry for the removed Open pill
+        // is simply unreachable now.
+        assertTrue(
+            com.example.overlay.resolvePeekExpandControlAction(
+                isDrawerOpen = false, hasPeekComp = true, peekMinimised = false
+            )
+        )
+        assertFalse(
+            com.example.overlay.resolvePeekExpandControlAction(
+                isDrawerOpen = false, hasPeekComp = true, peekMinimised = true
+            )
         )
     }
 

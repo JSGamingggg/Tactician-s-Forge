@@ -454,12 +454,24 @@ internal fun resolvePeekComp(
    composition." The dynamic peek's browse fallback floated the card
    over his home screen showing an army he never chose, cycling
    "1 of 12". From this build the overlay shows NOTHING until a comp
-   is pinned to it (Pin to Overlay in the app, or saving from the
-   overlay drawer, which pins by design): no card, no pill, no
+   is pinned to it (Pin to Overlay in the app): no card, no pill, no
    bauble, no Open pill. The pinned comp is the only comp the peek
    can ever show — the browse list, the steppers and the auto-cycle
    have nothing to cycle. When the pin goes away, the overlay
-   disappears completely again (see syncOverlayPinGate). */
+   disappears completely again (see syncOverlayPinGate).
+
+   SESSION PIN (Jordon 23 Dec 2026 00:54, phone test of v1.0.268):
+   "im locked to it auto pinning a army" — the persisted
+   pinnedToOverlay flag was ALSO set implicitly by every save path
+   (app favourite save, custom-comp creation, overlay drawer save),
+   so merely saving an army pinned it, and the stored flag
+   resurrected the card on every fresh launch. The pin the gate
+   obeys is now the SESSION pin (OverlayPinSession): in-memory
+   only, null at every process start, set only by the explicit
+   Pin to Overlay action, cleared by unpin / favourite removal /
+   process end. The persisted flag survives only as the app UI's
+   within-session button state and is cleared again at app launch;
+   it can no longer show the overlay by itself. */
 
 /** The ONE comp the overlay may show: the first favourite pinned to
  *  the overlay (pinnedToOverlay) that still resolves to a comp, in
@@ -476,6 +488,23 @@ internal fun resolvePinnedPeekComp(
         allComps.firstOrNull { it.id == fid }?.let { return it }
     }
     return null
+}
+
+/** The comp the overlay may show under the SESSION pin (Jordon
+ *  23 Dec 2026 00:54): exactly the comp named by the session pin,
+ *  resolved against the comp list. Null session pin, blank id or a
+ *  comp that no longer exists all resolve to null — the overlay
+ *  stays completely hidden. The persisted pinnedToOverlay flag is
+ *  deliberately NOT consulted here: a stored flag from an earlier
+ *  session (or set implicitly by a save) must never resurrect the
+ *  card on a fresh launch. resolvePinnedPeekComp above remains as
+ *  the pre-session resolver the older tests exercise. */
+internal fun resolveSessionPinnedPeekComp(
+    allComps: List<MetaComp>,
+    sessionPinnedCompId: String?
+): MetaComp? {
+    val id = sessionPinnedCompId?.takeIf { it.isNotBlank() } ?: return null
+    return allComps.firstOrNull { it.id == id }
 }
 
 data class OverlayPeekContent(
@@ -694,6 +723,53 @@ internal fun overlayPeekContent(comp: MetaComp): OverlayPeekContent {
 internal fun resolvePeekWidthDp(screenWidthDp: Int, screenHeightDp: Int): Int {
     val usable = (screenWidthDp - 24).coerceAtLeast(200)
     return if (screenWidthDp > screenHeightDp) minOf(420, usable) else minOf(320, usable)
+}
+
+/** Horizontal padding inside the peek card (10.dp per side in the
+ *  card's Column); the avatar row and body text live inside it. */
+internal const val PEEK_CARD_HORIZONTAL_PADDING_DP = 10
+internal const val PEEK_AVATAR_BASE_SIZE_DP = 30
+internal const val PEEK_AVATAR_SPACING_DP = 3
+
+/** Smallest avatar size at which a single row is still preferred;
+ *  below it the row wraps at this size instead of shrinking
+ *  further. */
+internal const val PEEK_AVATAR_MIN_ONE_ROW_SIZE_DP = 22
+
+/** How the peek card's champion avatars are laid out: one row of
+ *  [perRow] avatars at [sizeDp] (further chunks wrap to more rows
+ *  of at most [perRow]). */
+internal data class PeekAvatarLayout(val sizeDp: Int, val perRow: Int)
+
+/** Avatar fit for the peek card (Jordon 23 Dec 2026 00:54): "u can
+ *  see the cropped icon and some dont even fit on" — the mini-board
+ *  row was a fixed 30.dp per avatar, so 10 avatars needed
+ *  10*30 + 9*3 = 327.dp while the upright card's inner width is
+ *  only ~300.dp: the last icons were clipped at the card edge.
+ *  Now the size is derived from the card's real inner width: all
+ *  avatars shrink just enough to share ONE row (never below
+ *  [PEEK_AVATAR_MIN_ONE_ROW_SIZE_DP]); if even that size cannot
+ *  fit them on one row they wrap at that size instead. Either way
+ *  every row's width is <= [innerWidthDp] by construction, so no
+ *  icon is ever cropped at the edge. */
+internal fun resolvePeekAvatarLayout(innerWidthDp: Int, count: Int): PeekAvatarLayout {
+    if (count <= 0) return PeekAvatarLayout(sizeDp = PEEK_AVATAR_BASE_SIZE_DP, perRow = 0)
+    val oneRowSize = (innerWidthDp - (count - 1) * PEEK_AVATAR_SPACING_DP) / count
+    if (oneRowSize >= PEEK_AVATAR_MIN_ONE_ROW_SIZE_DP) {
+        return PeekAvatarLayout(
+            sizeDp = minOf(PEEK_AVATAR_BASE_SIZE_DP, oneRowSize),
+            perRow = count
+        )
+    }
+    val perRow = maxOf(
+        1,
+        (innerWidthDp + PEEK_AVATAR_SPACING_DP) /
+            (PEEK_AVATAR_MIN_ONE_ROW_SIZE_DP + PEEK_AVATAR_SPACING_DP)
+    )
+    return PeekAvatarLayout(
+        sizeDp = PEEK_AVATAR_MIN_ONE_ROW_SIZE_DP,
+        perRow = minOf(perRow, count)
+    )
 }
 
 /* ---- Peek minimise + lock awareness (Jordon 22 Dec 2026) ----
@@ -1461,6 +1537,18 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                 syncOverlayPinGate()
             }
         }
+
+        // Session pin (Jordon 23 Dec 2026 00:54): the gate follows
+        // the in-memory session pin, so an explicit Pin to Overlay
+        // tap in the app raises the overlay and an unpin drops it
+        // completely — and because the holder is never persisted, a
+        // fresh process start emits null first and the overlay
+        // starts (and stays) hidden until he pins again.
+        serviceScope.launch {
+            OverlayPinSession.pinnedCompId.collectLatest {
+                syncOverlayPinGate()
+            }
+        }
     }
 
     private fun toggleFavoriteInOverlay(comp: MetaComp) {
@@ -1469,7 +1557,18 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         serviceScope.launch {
             if (isFav) {
                 prefsStore.removeLocalFavorite(comp.id)
+                // Removing the pinned comp's favourite unpins it for
+                // good (session-pin fix, Jordon 23 Dec 2026 00:54):
+                // the card goes away and nothing brings it back.
+                OverlayPinSession.unpin(comp.id)
             } else {
+                // Saving from the drawer is a SAVE, never a pin
+                // (session-pin fix, Jordon 23 Dec 2026 00:54: "auto
+                // pinning a army"): it used to write
+                // pinnedToOverlay = true, so browsing/saving an army
+                // in the drawer silently pinned it to the overlay.
+                // Pinning is the explicit Pin to Overlay action in
+                // the app, and only that.
                 prefsStore.saveLocalFavorite(
                     FavoriteCompDoc(
                         id = comp.id,
@@ -1482,7 +1581,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                         carryName = comp.carryName,
                         coreUnits = comp.coreUnits,
                         hexPositions = comp.hexPlacements.map { it.encode() },
-                        pinnedToOverlay = true,
+                        pinnedToOverlay = false,
                         notes = comp.notes.takeIf { it.isNotBlank() }
                     )
                 )
@@ -1877,10 +1976,17 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     }
 
     /** The pinned comp the overlay is allowed to show, or null when
-     *  nothing is pinned to the overlay (pin gate). */
-    private fun currentPinnedPeekComp(): MetaComp? = resolvePinnedPeekComp(
+     *  nothing is pinned to the overlay (pin gate). Since the
+     *  session-pin fix (Jordon 23 Dec 2026 00:54) the ONLY pin that
+     *  counts is the session pin (OverlayPinSession): set by his
+     *  explicit Pin to Overlay tap this session, gone the moment he
+     *  unpins, removes the favourite, or the process restarts. A
+     *  persisted pinnedToOverlay flag from an earlier session — or
+     *  one a save path used to set implicitly — can no longer
+     *  resurrect the card on a fresh launch. */
+    private fun currentPinnedPeekComp(): MetaComp? = resolveSessionPinnedPeekComp(
         allComps = allCompsState.value,
-        favoriteDocs = favoriteDocsState.value
+        sessionPinnedCompId = OverlayPinSession.pinnedCompId.value
     )
 
     /** PIN GATE enforcement (Jordon 22 Dec 2026 20:00): while no comp
@@ -2744,6 +2850,13 @@ private fun OverlayFloatingBauble(
     }
     if (peek != null) {
         Spacer(Modifier.width(6.dp))
+        // One width drives the card AND the avatar fit below, so the
+        // mini-board row is sized against the card's real inner
+        // width (card width minus the Column's horizontal padding).
+        val peekCardWidthDp = resolvePeekWidthDp(
+            configuration.screenWidthDp,
+            configuration.screenHeightDp
+        )
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = DeepSlate.copy(alpha = 0.94f),
@@ -2758,12 +2871,7 @@ private fun OverlayFloatingBauble(
             ),
             shadowElevation = 10.dp,
             modifier = Modifier
-                .width(
-                    resolvePeekWidthDp(
-                        configuration.screenWidthDp,
-                        configuration.screenHeightDp
-                    ).dp
-                )
+                .width(peekCardWidthDp.dp)
                 .graphicsLayer {
                     alpha = clampOverlayOpacity(overlayOpacity).coerceAtLeast(0.85f)
                 }
@@ -2802,8 +2910,10 @@ private fun OverlayFloatingBauble(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = BrightGold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        // Wrap, never truncate (Jordon 23 Dec 2026
+                        // 00:54: lines were cut off at the card edge
+                        // with an ellipsis). The card grows taller;
+                        // nothing is clipped horizontally.
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(6.dp))
@@ -2929,9 +3039,7 @@ private fun OverlayFloatingBauble(
                                 text = line,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = ArcaneCyan,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = ArcaneCyan
                             )
                         }
                         peek.levelNowLine?.let { line ->
@@ -2939,29 +3047,50 @@ private fun OverlayFloatingBauble(
                                 text = line,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = BrightGold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = BrightGold
                             )
                         }
                         if (bodyComp.hexPlacements.isNotEmpty()) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            // Avatar fit (Jordon 23 Dec 2026 00:54):
+                            // the row used to be a fixed 30.dp per
+                            // avatar, so a full 10-unit board (327.dp)
+                            // overflowed the upright card's ~300.dp
+                            // inner width and the last icons were
+                            // cropped at the card edge. The layout is
+                            // now derived from the card's real inner
+                            // width: avatars shrink to share one row,
+                            // or wrap to a second row at the minimum
+                            // size — never cropped.
+                            val peekPlacements = bodyComp.hexPlacements
+                                .sortedWith(compareBy({ it.row }, { it.col }))
+                                .take(10)
+                            val avatarLayout = resolvePeekAvatarLayout(
+                                innerWidthDp = peekCardWidthDp -
+                                    2 * PEEK_CARD_HORIZONTAL_PADDING_DP,
+                                count = peekPlacements.size
+                            )
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
                                 modifier = Modifier.padding(vertical = 2.dp)
                             ) {
-                                bodyComp.hexPlacements
-                                    .sortedWith(compareBy({ it.row }, { it.col }))
-                                    .take(10)
-                                    .forEach { placement ->
-                                        TftChampionAvatar(
-                                            name = placement.unitName,
-                                            cost = placement.cost,
-                                            isCarry = placement.isCarry ||
-                                                placement.unitName.equals(bodyComp.carryName, ignoreCase = true),
-                                            size = 30.dp,
-                                            environment = bodyComp.environment,
-                                            locked = placement.unitName in bodyLockedNames
-                                        )
+                                peekPlacements
+                                    .chunked(avatarLayout.perRow)
+                                    .forEach { rowPlacements ->
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            rowPlacements.forEach { placement ->
+                                                TftChampionAvatar(
+                                                    name = placement.unitName,
+                                                    cost = placement.cost,
+                                                    isCarry = placement.isCarry ||
+                                                        placement.unitName.equals(bodyComp.carryName, ignoreCase = true),
+                                                    size = avatarLayout.sizeDp.dp,
+                                                    environment = bodyComp.environment,
+                                                    locked = placement.unitName in bodyLockedNames
+                                                )
+                                            }
+                                        }
                                     }
                             }
                         } else {
@@ -2970,27 +3099,21 @@ private fun OverlayFloatingBauble(
                                     if (name in bodyLockedNames) "$name 🔒" else name
                                 },
                                 fontSize = 11.sp,
-                                color = MistText,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                color = MistText
                             )
                         }
                         peek.carryLine?.let { line ->
                             Text(
                                 text = line,
                                 fontSize = 11.sp,
-                                color = ArcaneCyan,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                color = ArcaneCyan
                             )
                         }
                         peek.tankLine?.let { line ->
                             Text(
                                 text = line,
                                 fontSize = 11.sp,
-                                color = MistText,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                color = MistText
                             )
                         }
                         bodyLockLine?.let { line ->
@@ -2998,9 +3121,7 @@ private fun OverlayFloatingBauble(
                                 text = line,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = BrightGold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                color = BrightGold
                             )
                         }
                     }
@@ -3046,9 +3167,7 @@ private fun OverlayFloatingBauble(
                             text = "🔒 ${info.name} — tap for quest",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = BrightGold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = BrightGold
                         )
                     }
                 }

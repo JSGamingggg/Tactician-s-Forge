@@ -340,9 +340,13 @@ class LocalPreferencesStore(context: Context) {
 
     // Synchronous bridge for OverlayService (runs in same process, zero Firestore race)
     fun publishOverlayPinnedComps(favorites: List<FavoriteCompDoc>) {
+        // ONLY real pins are published (session-pin fix, Jordon
+        // 23 Dec 2026 00:54): this used to fall back to the first 3
+        // favourites when nothing was pinned, fabricating "pinned"
+        // comps out of merely-saved ones — an automatic pin path.
+        // No pin means an empty bridge, full stop.
         val pinned = favorites
             .filter { it.pinnedToOverlay }
-            .ifEmpty { favorites.take(3) }
             .map {
                 OverlayPinSnapshot(
                     compId = it.compId.ifBlank { it.id },

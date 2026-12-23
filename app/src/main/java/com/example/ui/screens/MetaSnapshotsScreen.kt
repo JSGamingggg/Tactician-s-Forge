@@ -905,8 +905,15 @@ fun MetaSnapshotsScreen(
                                     onCopyCode = { onCopyCompCode(sideComp) },
                                     onToggleFavorite = { onToggleFavorite(sideComp) },
                                     onTogglePin = {
-                                        if (!isFav) onToggleFavorite(sideComp)
-                                        else onTogglePin(sideComp.id, !isPinned)
+                                        // Session-pin fix (Jordon 23 Dec
+                                        // 2026 00:54): the pin gateway
+                                        // itself saves the comp as a
+                                        // favourite when pinning one
+                                        // that isn't saved yet — the
+                                        // old save-first detour through
+                                        // onToggleFavorite was what
+                                        // made EVERY save a pin.
+                                        onTogglePin(sideComp.id, !isPinned)
                                     },
                                     onChampionClick = { unitName, cost ->
                                         inspectedChampion = unitName to cost
@@ -941,8 +948,10 @@ fun MetaSnapshotsScreen(
                         onCopyCode = { onCopyCompCode(comp) },
                         onToggleFavorite = { onToggleFavorite(comp) },
                         onTogglePin = {
-                            if (!isFav) onToggleFavorite(comp)
-                            else onTogglePin(comp.id, !isPinned)
+                            // Session-pin fix (Jordon 23 Dec 2026
+                            // 00:54): see the side-detail pane — the
+                            // pin gateway saves-if-needed itself.
+                            onTogglePin(comp.id, !isPinned)
                         },
                         onChampionClick = { unitName, cost ->
                             inspectedChampion = unitName to cost

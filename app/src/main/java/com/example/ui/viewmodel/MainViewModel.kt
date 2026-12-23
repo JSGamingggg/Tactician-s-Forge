@@ -33,6 +33,7 @@ import com.example.data.repository.MetaCacheUpdates
 import com.example.data.repository.MetaRepository
 import com.example.data.repository.OfflineMetaBundle
 import com.example.notifications.MetaUpdateNotifier
+import com.example.overlay.OverlayPinSession
 import com.example.ui.components.TftAssetIconResolver
 import com.example.notifications.PatchMonitorWorker
 import com.example.prefetch.MetaPrefetchScheduler
@@ -51,6 +52,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -324,6 +326,20 @@ class MainViewModel(
             }
         }
         observeBackgroundCacheUpdates()
+        // Session pin (Jordon 23 Dec 2026 00:54): the overlay pin is
+        // session-only (OverlayPinSession, in-memory, never
+        // persisted). The stored pinnedToOverlay flag is only the
+        // app UI's within-session button state, so any flag left
+        // over from a previous session is cleared at launch — a
+        // fresh launch has nothing pinned anywhere, and only an
+        // explicit Pin to Overlay tap this session pins again.
+        viewModelScope.launch {
+            localStore.localFavoritesFlow.first()
+                .filter { it.pinnedToOverlay }
+                .forEach { doc ->
+                    localStore.setLocalFavoritePinned(doc.compId.ifBlank { doc.id }, false)
+                }
+        }
         viewModelScope.launch {
             val loaded = metaRepository.loadOfflineBundleAsync()
             if (_metaBundle.value === initialBundle && loaded != initialBundle) {
@@ -864,6 +880,26 @@ class MainViewModel(
         }
     }
 
+    /** The favourite doc for [comp]; [pinned] is only the stored
+     *  within-session pin marker (see toggleOverlayPin). Saving a
+     *  favourite NEVER pins on its own (session-pin fix, Jordon
+     *  23 Dec 2026 00:54). */
+    private fun favoriteDocFor(comp: MetaComp, pinned: Boolean): FavoriteCompDoc =
+        FavoriteCompDoc(
+            id = comp.id,
+            userId = "local",
+            compId = comp.id,
+            environment = comp.environment.name,
+            title = comp.title,
+            tier = comp.tier.name,
+            playstyle = comp.playstyle,
+            carryName = comp.carryName,
+            coreUnits = comp.coreUnits,
+            hexPositions = comp.hexPlacements.map { it.encode() },
+            pinnedToOverlay = pinned,
+            notes = comp.notes.takeIf { it.isNotBlank() }
+        )
+
     fun toggleFavorite(comp: MetaComp) {
         val currentFavs = (favoritesState.value as? UiState.Success)?.data.orEmpty()
         val isAlreadyFav = currentFavs.any { it.compId == comp.id || it.id == comp.id }
@@ -871,31 +907,47 @@ class MainViewModel(
         viewModelScope.launch {
             if (isAlreadyFav) {
                 localStore.removeLocalFavorite(comp.id)
+                // Removing the pinned comp's favourite unpins it
+                // for good (session-pin fix, Jordon 23 Dec 2026
+                // 00:54): the overlay card goes away and stays away.
+                OverlayPinSession.unpin(comp.id)
                 _snackbarMessage.value = "Removed '${comp.title}' from favourites"
             } else {
-                localStore.saveLocalFavorite(
-                    FavoriteCompDoc(
-                        id = comp.id,
-                        userId = "local",
-                        compId = comp.id,
-                        environment = comp.environment.name,
-                        title = comp.title,
-                        tier = comp.tier.name,
-                        playstyle = comp.playstyle,
-                        carryName = comp.carryName,
-                        coreUnits = comp.coreUnits,
-                        hexPositions = comp.hexPlacements.map { it.encode() },
-                        pinnedToOverlay = true,
-                        notes = comp.notes.takeIf { it.isNotBlank() }
-                    )
-                )
-                _snackbarMessage.value = "Saved '${comp.title}' & pinned to Live Overlay"
+                // A save is a SAVE, never a pin (session-pin fix,
+                // Jordon 23 Dec 2026 00:54: "auto pinning a army"):
+                // this used to write pinnedToOverlay = true, so
+                // merely favouriting an army pinned it to the
+                // overlay, and the stored flag resurrected the card
+                // on every launch — he was locked to a comp he never
+                // chose to pin. Pinning is toggleOverlayPin only.
+                localStore.saveLocalFavorite(favoriteDocFor(comp, pinned = false))
+                _snackbarMessage.value = "Saved '${comp.title}' to favourites"
             }
         }
     }
 
+    /** The ONE explicit pin action (Pin to Overlay button, Comp of
+     *  the Day pin): sets the in-memory SESSION pin the overlay
+     *  obeys (OverlayPinSession) and mirrors it into the stored
+     *  flag for the app UI's button state. Pinning a comp that is
+     *  not a favourite yet saves it as one in the same step (the
+     *  end state the old save-to-pin produced, now reached only via
+     *  an explicit pin tap). Unpinning clears both, and the pin
+     *  stays cleared: the session holder is never rehydrated from
+     *  storage, so nothing resurrects it. */
     fun toggleOverlayPin(compId: String, pinned: Boolean) {
+        if (pinned) OverlayPinSession.pin(compId) else OverlayPinSession.unpin(compId)
         viewModelScope.launch {
+            val currentFavs = localStore.localFavoritesFlow.first()
+            val existing = currentFavs.firstOrNull { it.compId == compId || it.id == compId }
+            if (pinned && existing == null) {
+                val comp = (_metaBundle.value.liveComps + _metaBundle.value.pbeComps)
+                    .firstOrNull { it.id == compId }
+                if (comp != null) {
+                    localStore.saveLocalFavorite(favoriteDocFor(comp, pinned = true))
+                    return@launch
+                }
+            }
             localStore.setLocalFavoritePinned(compId, pinned)
         }
     }
@@ -997,11 +1049,15 @@ class MainViewModel(
                     carryName = enrichedCustomComp.carryName,
                     coreUnits = enrichedCustomComp.coreUnits,
                     hexPositions = enrichedCustomComp.hexPlacements.map { it.encode() },
-                    pinnedToOverlay = true,
+                    // Creating a custom comp saves it — it does NOT
+                    // pin it (session-pin fix, Jordon 23 Dec 2026
+                    // 00:54). Pinning is the explicit Pin to Overlay
+                    // action only.
+                    pinnedToOverlay = false,
                     notes = enrichedCustomComp.notes.takeIf { it.isNotBlank() }
                 )
             )
-            _snackbarMessage.value = "Created & pinned '${enrichedCustomComp.title}'"
+            _snackbarMessage.value = "Created '${enrichedCustomComp.title}'"
         }
     }
 

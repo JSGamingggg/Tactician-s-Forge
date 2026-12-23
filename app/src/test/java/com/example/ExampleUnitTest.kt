@@ -50,6 +50,12 @@ import com.example.overlay.resolvePeekCycleLocked
 import com.example.overlay.resolvePeekPresentation
 import com.example.overlay.resolvePeekWidthDp
 import com.example.overlay.resolvePinnedPeekComp
+import com.example.overlay.OverlayPinSession
+import com.example.overlay.resolvePeekAvatarLayout
+import com.example.overlay.resolveSessionPinnedPeekComp
+import com.example.overlay.PEEK_AVATAR_BASE_SIZE_DP
+import com.example.overlay.PEEK_AVATAR_MIN_ONE_ROW_SIZE_DP
+import com.example.overlay.PEEK_AVATAR_SPACING_DP
 import com.example.overlay.stepPeekCompId
 import com.example.overlay.PEEK_AUTO_CYCLE_INTERVAL_MS
 import com.example.overlay.PEEK_CYCLE_PAUSE_AFTER_INTERACT_MS
@@ -1720,6 +1726,110 @@ class ExampleUnitTest {
         // Blank compId falls back to the favourite's own id (the
         // convention every other peek resolver uses).
         assertEquals("s1", resolvePinnedPeekComp(all, listOf(fav("s1", "", pinned = true)))?.id)
+    }
+
+    @Test
+    fun `session pin is the only pin the overlay obeys`() {
+        // Session pin (Jordon 23 Dec 2026 00:54, phone test of
+        // v1.0.268): "im locked to it auto pinning a army". The pin
+        // the gate obeys is the in-memory session pin only — a
+        // persisted pinnedToOverlay flag (left over from an earlier
+        // session, or set implicitly by the old save paths) must
+        // never show or resurrect the card.
+        fun comp(id: String) = MetaComp(
+            id = id, environment = TftEnvironment.LIVE, title = id, tier = TierRank.S,
+            playstyle = "Fast 8", avgPlacement = 4.0, top4Rate = 60.0, winRate = 15.0,
+            pickRate = 3.0, trendDelta = "", isTrending = false, patchTag = "19.2",
+            carryName = "Ashe", traits = emptyList(), coreUnits = listOf("Ashe"),
+            hexPlacements = emptyList(), augmentPriorities = emptyList(),
+            levelingGuide = "", notes = "", earlyUnits = emptyList(), earlyItemHolder = "")
+        val all = listOf(comp("s1"), comp("s2"), comp("a1"))
+
+        // No session pin -> nothing, whatever any stored flag says.
+        assertEquals(null, resolveSessionPinnedPeekComp(all, null)?.id)
+        assertEquals(null, resolveSessionPinnedPeekComp(all, "")?.id)
+        assertEquals(null, resolveSessionPinnedPeekComp(all, "   ")?.id)
+        // The session pin resolves to exactly that comp.
+        assertEquals("a1", resolveSessionPinnedPeekComp(all, "a1")?.id)
+        assertEquals("s2", resolveSessionPinnedPeekComp(all, "s2")?.id)
+        // A session pin whose comp no longer exists -> nothing.
+        assertEquals(null, resolveSessionPinnedPeekComp(all, "gone")?.id)
+        assertEquals(null, resolveSessionPinnedPeekComp(emptyList(), "s1")?.id)
+    }
+
+    @Test
+    fun `overlay pin session starts empty and changes only on explicit pin or unpin`() {
+        // The holder is process memory only: it starts null (fresh
+        // launch = nothing pinned), pin/unpin are the only writes,
+        // and an unpin naming another comp never drops the pin.
+        OverlayPinSession.clear()
+        assertEquals(null, OverlayPinSession.pinnedCompId.value)
+        OverlayPinSession.pin("s1")
+        assertEquals("s1", OverlayPinSession.pinnedCompId.value)
+        OverlayPinSession.unpin("other")
+        assertEquals("s1", OverlayPinSession.pinnedCompId.value)
+        OverlayPinSession.unpin("s1")
+        assertEquals(null, OverlayPinSession.pinnedCompId.value)
+        // Blank pins are ignored; a later pin replaces the old one.
+        OverlayPinSession.pin("")
+        assertEquals(null, OverlayPinSession.pinnedCompId.value)
+        OverlayPinSession.pin("a1")
+        OverlayPinSession.pin("s2")
+        assertEquals("s2", OverlayPinSession.pinnedCompId.value)
+        OverlayPinSession.clear()
+        assertEquals(null, OverlayPinSession.pinnedCompId.value)
+    }
+
+    @Test
+    fun `peek avatar layout always fits inside the card`() {
+        // Cropped icons (Jordon 23 Dec 2026 00:54): the fixed
+        // 30.dp row needed 327.dp for 10 avatars while the upright
+        // card's inner width is ~300.dp, so the last icons were cut
+        // at the edge. The derived layout must fit EVERY row inside
+        // the inner width at any realistic card width and count.
+        // Wide card: full-size avatars, one row.
+        resolvePeekAvatarLayout(400, 10).let {
+            assertEquals(PEEK_AVATAR_BASE_SIZE_DP, it.sizeDp)
+            assertEquals(10, it.perRow)
+        }
+        // The bug case: 300.dp inner width, 10 avatars shrink to
+        // 27.dp and still share one row (297.dp <= 300.dp).
+        resolvePeekAvatarLayout(300, 10).let {
+            assertEquals(27, it.sizeDp)
+            assertEquals(10, it.perRow)
+        }
+        // Fewer avatars keep the full 30.dp.
+        resolvePeekAvatarLayout(300, 8).let {
+            assertEquals(PEEK_AVATAR_BASE_SIZE_DP, it.sizeDp)
+            assertEquals(8, it.perRow)
+        }
+        // Very narrow: wrap at the minimum size instead of
+        // shrinking to nothing (7 per row at 22.dp = 172.dp <= 180).
+        resolvePeekAvatarLayout(180, 10).let {
+            assertEquals(PEEK_AVATAR_MIN_ONE_ROW_SIZE_DP, it.sizeDp)
+            assertEquals(7, it.perRow)
+        }
+        // Fit property: for every realistic width/count, chunking
+        // by perRow keeps each row's total width within the card.
+        for (inner in listOf(180, 220, 260, 300, 340, 400)) {
+            for (count in 1..10) {
+                val layout = resolvePeekAvatarLayout(inner, count)
+                assertTrue(layout.sizeDp in PEEK_AVATAR_MIN_ONE_ROW_SIZE_DP..PEEK_AVATAR_BASE_SIZE_DP)
+                assertTrue(layout.perRow in 1..count)
+                var remaining = count
+                while (remaining > 0) {
+                    val inRow = minOf(layout.perRow, remaining)
+                    val rowWidth = inRow * layout.sizeDp + (inRow - 1) * PEEK_AVATAR_SPACING_DP
+                    assertTrue(
+                        "inner=$inner count=$count size=${layout.sizeDp} perRow=${layout.perRow} rowWidth=$rowWidth",
+                        rowWidth <= inner
+                    )
+                    remaining -= inRow
+                }
+            }
+        }
+        // No placements -> no rows (the card hides the row anyway).
+        assertEquals(0, resolvePeekAvatarLayout(300, 0).perRow)
     }
 
     @Test

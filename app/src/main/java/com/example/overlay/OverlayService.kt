@@ -61,6 +61,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -116,11 +117,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
@@ -875,6 +878,152 @@ internal fun resolvePeekAvatarLayout(innerWidthDp: Int, count: Int): PeekAvatarL
     )
 }
 
+/* ---- Peek card height cap + internal body scroll (v1.0.273) ----
+   Jordon 23 Dec 2026 13:11, phone-testing v1.0.272 in game (TFT
+   loading screen, landscape): "Cant view the unlock quests as the
+   text is pushing the pill too far down" / "Its using entire
+   screen". The expanded peek card sized itself to its content —
+   the bubble window is WRAP_CONTENT — so a comp with a long guide
+   grew the card to the full display height and pushed the
+   locked-unit quest rows to the very bottom edge, out of reach.
+   The card now caps at a fraction of the display height, its
+   header (title, minimise, Open) stays pinned at the top, and
+   everything under the header scrolls inside the cap, so every
+   quest row stays reachable however many champions a comp locks
+   (the follow-up question, same day: "What if there's more than
+   2 champs unlockable in a comp?"). */
+
+/** The expanded peek card may use at most this fraction of the
+ *  display height; the game always keeps the rest of the screen. */
+internal const val PEEK_CARD_MAX_HEIGHT_FRACTION = 0.78
+
+/** Floor for the cap, so a short landscape display still gets a
+ *  usable card; it yields to the screen margin below, so the cap
+ *  can never reach the full display height. */
+internal const val PEEK_CARD_MIN_MAX_HEIGHT_DP = 200
+
+/** Margin always kept between the card cap and the display edge. */
+internal const val PEEK_CARD_SCREEN_MARGIN_DP = 16
+
+/** Vertical padding inside the peek card (7.dp top + 7.dp bottom
+ *  in the card's Column). */
+internal const val PEEK_CARD_VERTICAL_PADDING_DP = 14
+
+/** Height of the peek card's header row — the 22.dp minimise
+ *  chip is its tallest element. The header is pinned above the
+ *  scroll viewport, so the body's cap is the card cap minus the
+ *  header and the card's vertical padding. */
+internal const val PEEK_CARD_HEADER_HEIGHT_DP = 22
+
+/** Height of one locked-unit quest row on the peek card: an
+ *  11.sp text line (~14.dp) + 4.dp padding top and bottom. */
+internal const val PEEK_QUEST_ROW_HEIGHT_DP = 22
+
+/** Vertical spacing between elements inside the peek card body
+ *  (Arrangement.spacedBy(2.dp) in the card Column). */
+internal const val PEEK_CARD_ROW_SPACING_DP = 2
+
+/** Height cap (dp) for the expanded peek card: at most
+ *  [PEEK_CARD_MAX_HEIGHT_FRACTION] of the display height, at
+ *  least the floor while the display can afford it, and never
+ *  within [PEEK_CARD_SCREEN_MARGIN_DP] of the full display
+ *  height — the card can never use the entire screen, in
+ *  landscape or portrait. */
+internal fun resolvePeekCardMaxHeightDp(screenHeightDp: Int): Int {
+    val screen = screenHeightDp.coerceAtLeast(1)
+    val headroom = (screen - PEEK_CARD_SCREEN_MARGIN_DP).coerceAtLeast(1)
+    val byFraction = (screen * PEEK_CARD_MAX_HEIGHT_FRACTION).toInt()
+    val floored = maxOf(byFraction, minOf(PEEK_CARD_MIN_MAX_HEIGHT_DP, headroom))
+    return minOf(floored, headroom).coerceAtLeast(1)
+}
+
+/** Height cap (dp) for the peek card's scrolling body: the card
+ *  cap minus the pinned header and the card's vertical padding. */
+internal fun resolvePeekBodyMaxHeightDp(screenHeightDp: Int): Int =
+    (resolvePeekCardMaxHeightDp(screenHeightDp) -
+        PEEK_CARD_HEADER_HEIGHT_DP - PEEK_CARD_VERTICAL_PADDING_DP)
+        .coerceAtLeast(1)
+
+/** How far the peek body can scroll (px): the hidden part of the
+ *  content, or zero when the content fits the viewport — nothing
+ *  to scroll then, and drags belong to the window as before. */
+internal fun resolvePeekMaxScrollOffsetPx(contentHeightPx: Int, viewportHeightPx: Int): Int =
+    (contentHeightPx - viewportHeightPx).coerceAtLeast(0)
+
+/** New body scroll offset after a finger drag of [fingerDeltaPx]
+ *  (raw px since the previous move event; positive = the finger
+ *  moved DOWN). Dragging the finger up scrolls the content up, so
+ *  the offset grows; the result is clamped to the scrollable
+ *  range so the body can never be dragged past either end. */
+internal fun resolvePeekScrollOffsetPx(
+    currentOffsetPx: Int,
+    fingerDeltaPx: Int,
+    maxOffsetPx: Int
+): Int = (currentOffsetPx - fingerDeltaPx)
+    .coerceIn(0, maxOffsetPx.coerceAtLeast(0))
+
+/** True when the row spanning [rowTopPx, rowBottomPx] in content
+ *  coordinates can be scrolled fully into a viewport of
+ *  [viewportHeightPx]: some offset in [0, maxScrollOffsetPx]
+ *  shows the whole row. Every row of a scrolling column
+ *  satisfies this by construction when the row is no taller
+ *  than the viewport; the regression tests assert it for every
+ *  quest row of the largest comps the card can render. */
+internal fun isPeekRowReachable(
+    rowTopPx: Int,
+    rowBottomPx: Int,
+    viewportHeightPx: Int,
+    maxScrollOffsetPx: Int
+): Boolean {
+    if (viewportHeightPx <= 0) return false
+    if (rowBottomPx - rowTopPx > viewportHeightPx) return false
+    val earliestOffset = (rowBottomPx - viewportHeightPx).coerceAtLeast(0)
+    val latestOffset = minOf(rowTopPx, maxScrollOffsetPx.coerceAtLeast(0))
+    return earliestOffset <= latestOffset
+}
+
+/** Estimated height (dp) of the peek card's scrolling body: the
+ *  NOW stage line, the level-now guide paragraph wrapped to
+ *  [guideTextLines] lines, [avatarRowCount] mini-board rows, the
+ *  carry/tank/lock one-liners, [questRowCount] locked-unit quest
+ *  rows and the optional stepper row. A layout MODEL for the
+ *  regression tests — the card itself measures real sizes at
+ *  runtime. Line heights use the card's real metrics (11.sp
+ *  lines ~14.dp; avatar rows at [PEEK_AVATAR_BASE_SIZE_DP] plus
+ *  the block's own 4.dp of vertical padding; quest rows at
+ *  [PEEK_QUEST_ROW_HEIGHT_DP]; the stepper 24.dp + its 3.dp top
+ *  padding), with the card's 2.dp spacing between elements, and
+ *  every element is rounded UP so the model never understates a
+ *  real card. */
+internal fun estimatePeekBodyHeightDp(
+    stageLineCount: Int,
+    guideTextLines: Int,
+    avatarRowCount: Int,
+    infoLineCount: Int,
+    questRowCount: Int,
+    hasStepperRow: Boolean
+): Int {
+    var elements = 0
+    var height = 0
+    fun add(elementHeight: Int) {
+        if (elements > 0) height += PEEK_CARD_ROW_SPACING_DP
+        height += elementHeight
+        elements++
+    }
+    repeat(stageLineCount.coerceAtLeast(0)) { add(14) }
+    if (guideTextLines > 0) add(guideTextLines * 14)
+    if (avatarRowCount > 0) {
+        add(
+            avatarRowCount * PEEK_AVATAR_BASE_SIZE_DP +
+                (avatarRowCount - 1) * PEEK_AVATAR_SPACING_DP + 4
+        )
+    }
+    repeat(infoLineCount.coerceAtLeast(0)) { add(14) }
+    repeat(questRowCount.coerceAtLeast(0)) { add(PEEK_QUEST_ROW_HEIGHT_DP) }
+    if (hasStepperRow) add(24 + 3)
+    return height
+}
+
 /* ---- Peek minimise + lock awareness (Jordon 22 Dec 2026) ----
    "Make it so the pinned item is able to be minimised as its too big
    and obnoxious" + "overlay does not show locked champions". The
@@ -1215,7 +1364,19 @@ internal class OverlayBaubleGestureController(
     private val onExtraTapRegion: (String) -> Unit = {},
     private val isOverCloseZoneProvider: (Int, Int, Int, Int, OverlayWindowBounds) -> Boolean = { _, _, _, _, _ -> false },
     private val onCloseZoneHoverChanged: (Boolean) -> Unit = {},
-    private val onDropInCloseZone: () -> Unit = {}
+    private val onDropInCloseZone: () -> Unit = {},
+    // Peek body scroll (v1.0.273): the expanded peek card is
+    // height-capped and its body scrolls under the pinned header.
+    // Children never see touches in this window, so Compose cannot
+    // scroll the body itself — a drag that STARTS inside the
+    // scroll viewport while content is left to scroll becomes a
+    // body scroll here instead of a window drag. Candidacy is
+    // latched at ACTION_DOWN from the DOWN point (window-local,
+    // the same space the viewport reports its bounds in), so a
+    // gesture can never switch modes mid-flight.
+    private val scrollRegionProvider: () -> IntArray? = { null },
+    private val scrollMaxOffsetProvider: () -> Int = { 0 },
+    private val onScrollBy: (Int) -> Unit = {}
 ) {
     private var startX = 0
     private var startY = 0
@@ -1224,6 +1385,10 @@ internal class OverlayBaubleGestureController(
     private var moved = false
     private var tracking = false
     private var overCloseZone = false
+    // Peek body scroll state (v1.0.273): latched at ACTION_DOWN,
+    // fed per-MOVE finger deltas while the gesture scrolls.
+    private var scrollGesture = false
+    private var lastRawY = 0f
     // Window bounds are resolved once per gesture (at ACTION_DOWN)
     // instead of on every event: resolving them queries the window
     // metrics/insets over IPC, and doing that per MOVE event can
@@ -1256,6 +1421,15 @@ internal class OverlayBaubleGestureController(
                 moved = false
                 tracking = true
                 overCloseZone = false
+                // Peek body scroll candidacy (v1.0.273), latched
+                // from the DOWN point: inside the card's scroll
+                // viewport AND content left to scroll. Otherwise
+                // the gesture belongs to the window, as before.
+                lastRawY = rawY
+                scrollGesture = scrollRegionProvider()?.let { region ->
+                    scrollMaxOffsetProvider() > 0 &&
+                        overlayPointInTapRegion(localX, localY, region)
+                } ?: false
                 onPressedChanged(true)
                 onDraggingChanged(false)
                 onCloseZoneHoverChanged(false)
@@ -1263,6 +1437,23 @@ internal class OverlayBaubleGestureController(
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!tracking) return false
+                if (scrollGesture) {
+                    // Body scroll: the finger's per-event delta
+                    // feeds the peek scroll; the window does NOT
+                    // move, the close zone never arms, and the
+                    // release below is consumed (no tap). The
+                    // drag state callbacks stay untouched so the
+                    // card never flickers or hides mid-scroll.
+                    val stepDy = (rawY - lastRawY).roundToInt()
+                    lastRawY = rawY
+                    if (abs(rawX - initialRawX) > touchSlopPx ||
+                        abs(rawY - initialRawY) > touchSlopPx
+                    ) {
+                        moved = true
+                    }
+                    if (moved && stepDy != 0) onScrollBy(stepDy)
+                    return true
+                }
                 val dx = (rawX - initialRawX).roundToInt()
                 val dy = (rawY - initialRawY).roundToInt()
                 if (moved || abs(dx) > touchSlopPx || abs(dy) > touchSlopPx) {
@@ -1293,6 +1484,18 @@ internal class OverlayBaubleGestureController(
                 onCloseZoneHoverChanged(false)
                 onPressedChanged(false)
                 onDraggingChanged(false)
+                if (scrollGesture && moved) {
+                    // A body scroll ends here (v1.0.273): no tap,
+                    // no close-zone drop, no position change.
+                    scrollGesture = false
+                    moved = false
+                    gestureBounds = null
+                    return true
+                }
+                // An unmoved press inside the scroll viewport was
+                // never a scroll: it falls through to the tap
+                // routing below with the flag cleared.
+                scrollGesture = false
                 if (droppedInCloseZone) {
                     moved = false
                     gestureBounds = null
@@ -1346,6 +1549,7 @@ internal class OverlayBaubleGestureController(
                 if (!tracking) return false
                 tracking = false
                 gestureBounds = null
+                scrollGesture = false
                 overCloseZone = false
                 onCloseZoneHoverChanged(false)
                 onPressedChanged(false)
@@ -1473,6 +1677,16 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     // Unlock quest popover shown inside the bubble window (peek card),
     // by champion name; null when closed.
     private val peekQuestUnitState = mutableStateOf<String?>(null)
+    // Peek card body scroll (v1.0.273): the expanded card is
+    // height-capped and its body scrolls under the pinned header.
+    // The offset lives here (px, Compose snapshot state) because
+    // the root gesture controller — not Compose — owns this
+    // window's touches and drives the scroll. The viewport bounds
+    // and the scrollable range are reported by the card in the
+    // same window-local pattern as every other peek control.
+    private val peekScrollOffsetPxState = mutableIntStateOf(0)
+    private var peekScrollRegionInWindowPx: IntArray? = null
+    private var peekScrollMaxOffsetPx = 0
     private val customWidthDpState = mutableStateOf<Float?>(null)
     private val customHeightDpState = mutableStateOf<Float?>(null)
     private var savedExpandedOriginPx: Pair<Int, Int>? = null
@@ -2256,6 +2470,19 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         notePeekInteraction()
     }
 
+    /** Feed a finger drag (px, positive = the finger moved down)
+     *  into the peek card's body scroll (v1.0.273). Called by the
+     *  bauble gesture controller for drags that start inside the
+     *  card's scroll viewport; the offset is clamped to the range
+     *  the card last reported. */
+    private fun scrollPeekBodyBy(fingerDeltaPx: Int) {
+        peekScrollOffsetPxState.intValue = resolvePeekScrollOffsetPx(
+            currentOffsetPx = peekScrollOffsetPxState.intValue,
+            fingerDeltaPx = fingerDeltaPx,
+            maxOffsetPx = peekScrollMaxOffsetPx
+        )
+    }
+
     /** The pinned comp the overlay is allowed to show, or null when
      *  nothing is pinned to the overlay (pin gate). Since the
      *  session-pin fix (Jordon 23 Dec 2026 00:54) the ONLY pin that
@@ -2818,7 +3045,24 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                                 peekLockedBoundsInWindowPx[unitName] = bounds
                             }
                         },
-                        onCloseQuest = { peekQuestUnitState.value = null }
+                        onCloseQuest = { peekQuestUnitState.value = null },
+                        peekScrollOffsetPx = peekScrollOffsetPxState.intValue,
+                        onPeekScrollRegionChanged = { bounds ->
+                            peekScrollRegionInWindowPx = bounds
+                        },
+                        onPeekScrollMetricsChanged = { contentHeightPx, viewportHeightPx ->
+                            peekScrollMaxOffsetPx = resolvePeekMaxScrollOffsetPx(
+                                contentHeightPx,
+                                viewportHeightPx
+                            )
+                            // If the content shrank under the live
+                            // offset (a shorter comp pinned), pull
+                            // the offset back inside the range.
+                            if (peekScrollOffsetPxState.intValue > peekScrollMaxOffsetPx) {
+                                peekScrollOffsetPxState.intValue = peekScrollMaxOffsetPx
+                            }
+                        },
+                        onPeekScrollReset = { peekScrollOffsetPxState.intValue = 0 }
                     )
                 }
             }
@@ -2946,7 +3190,26 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                 onDropInCloseZone = {
                     runCatching { performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
                     stopSelf()
-                }
+                },
+                scrollRegionProvider = {
+                    // The peek scroll viewport exists only while
+                    // the expanded peek card is actually on screen
+                    // (the same gating as the minimise region).
+                    // Window-local bounds, used exactly as the
+                    // card reported them (dead-tap fix #2 pattern).
+                    val local = peekScrollRegionInWindowPx
+                    val peekOnScreen = displayState.value == OverlayDisplayState.BUBBLE &&
+                        !peekMinimisedState.value &&
+                        !isDraggingState.value &&
+                        currentPeekComp() != null
+                    if (local == null || !peekOnScreen) {
+                        null
+                    } else {
+                        local.copyOf()
+                    }
+                },
+                scrollMaxOffsetProvider = { peekScrollMaxOffsetPx },
+                onScrollBy = { deltaPx -> scrollPeekBodyBy(deltaPx) }
             )
 
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -3103,7 +3366,14 @@ private fun OverlayFloatingBauble(
     questUnitName: String? = null,
     onLockedUnitTap: (String) -> Unit = {},
     onLockedUnitBoundsChanged: (String, IntArray?) -> Unit = { _, _ -> },
-    onCloseQuest: () -> Unit = {}
+    onCloseQuest: () -> Unit = {},
+    // Body scroll (v1.0.273): the offset is owned by the service
+    // (the gesture controller drives it); the card reports its
+    // scroll viewport bounds + content/viewport heights back.
+    peekScrollOffsetPx: Int = 0,
+    onPeekScrollRegionChanged: (IntArray?) -> Unit = {},
+    onPeekScrollMetricsChanged: (Int, Int) -> Unit = { _, _ -> },
+    onPeekScrollReset: () -> Unit = {}
 ) {
     val dragScale by animateFloatAsState(
         targetValue = when {
@@ -3147,6 +3417,12 @@ private fun OverlayFloatingBauble(
     val peekContent = if (!isDrawerOpen && !isDragging) peekComp?.let { overlayPeekContent(it) } else null
     val presentation = resolvePeekPresentation(peekContent != null, peekMinimised)
     val peek = if (presentation == OverlayPeekPresentation.EXPANDED) peekContent else null
+    // Body scroll reset (v1.0.273): a different comp — or a card
+    // returning from minimised/closed — always starts at the top
+    // of its own guide, never mid-scroll on another comp's.
+    LaunchedEffect(peekComp?.id, presentation) {
+        if (presentation == OverlayPeekPresentation.EXPANDED) onPeekScrollReset()
+    }
     // Lock awareness: same guides unlock data as the app (32 unlockable
     // champions); locked units are badged in the roster line and get a
     // coach line under the stage plan.
@@ -3259,6 +3535,12 @@ private fun OverlayFloatingBauble(
             shadowElevation = 10.dp,
             modifier = Modifier
                 .width(peekCardWidthDp.dp)
+                // Height cap (v1.0.273): the card can never grow
+                // past the capped fraction of the display; the
+                // body scrolls inside it (see the viewport below).
+                .heightIn(
+                    max = resolvePeekCardMaxHeightDp(configuration.screenHeightDp).dp
+                )
                 .graphicsLayer {
                     alpha = clampOverlayOpacity(overlayOpacity).coerceAtLeast(0.85f)
                 }
@@ -3394,270 +3676,321 @@ private fun OverlayFloatingBauble(
                         )
                     }
                 }
-                // Coach order (mock 09 — the comp's Plan zone
-                // miniaturised): NOW stage line first, then the mini
-                // board with padlocks, carry/tank one-liners and the
-                // lock-aware coach line. (The locked-unit rows below
-                // stay outside this block — they report tap bounds,
-                // and bounds reporters never move, so the 264 tap
-                // routing stays exact.)
-                //
-                // GHOST FIX (Jordon 22 Dec 2026 20:35): this body used
-                // to be an AnimatedContent slide/fade between comps.
-                // AnimatedContent composes BOTH the outgoing and the
-                // incoming body for the whole transition, offset by
-                // the slide — and on the v1.0.267 phone test a pin
-                // change racing the pin gate's GONE -> VISIBLE window
-                // toggle left that transition frozen mid-flight, so
-                // the card rendered DOUBLED (every body line and the
-                // avatar row printed twice with an offset) and the
-                // frozen pair stayed on screen after the bauble was
-                // closed. The body now renders the pinned comp
-                // directly: exactly one layer can ever exist, a pin
-                // change hard-swaps, and there is no transition state
-                // left to freeze or bleed through.
-                val bodyComp = peekComp
-                if (bodyComp != null) {
-                    val bodyLockedNames = lockedInfos.map { it.name }.toSet()
-                    val bodyLockLine = overlayPeekLockLine(bodyComp, lockedInfos)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        peek.stageLine?.let { line ->
-                            Text(
-                                text = line,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = ArcaneCyan
+                // Scroll viewport (v1.0.273): everything under the
+                // pinned header lives in this height-capped, clipped
+                // viewport; the inner column is shifted by the scroll
+                // offset the bauble gesture controller drives (the
+                // window root owns every touch, so Compose never sees
+                // a scroll gesture — drags starting inside this
+                // viewport become offset changes instead). The card's
+                // total height is capped on the Surface above; this
+                // viewport takes the body share of that cap.
+                val peekBodyMaxHeightDp = resolvePeekBodyMaxHeightDp(
+                    configuration.screenHeightDp
+                )
+                var peekContentHeightPx by remember { mutableIntStateOf(0) }
+                var peekViewportHeightPx by remember { mutableIntStateOf(0) }
+                LaunchedEffect(peekContentHeightPx, peekViewportHeightPx) {
+                    onPeekScrollMetricsChanged(peekContentHeightPx, peekViewportHeightPx)
+                }
+                DisposableEffect(Unit) {
+                    onDispose { onPeekScrollRegionChanged(null) }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = peekBodyMaxHeightDp.dp)
+                        .clipToBounds()
+                        .onGloballyPositioned { coords ->
+                            val pos = coords.positionInWindow()
+                            onPeekScrollRegionChanged(
+                                intArrayOf(
+                                    pos.x.roundToInt(),
+                                    pos.y.roundToInt(),
+                                    (pos.x + coords.size.width).roundToInt(),
+                                    (pos.y + coords.size.height).roundToInt()
+                                )
                             )
                         }
-                        peek.levelNowLine?.let { line ->
-                            Text(
-                                text = line,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = BrightGold
-                            )
-                        }
-                        if (bodyComp.hexPlacements.isNotEmpty()) {
-                            // Avatar fit (Jordon 23 Dec 2026 00:54):
-                            // the row used to be a fixed 30.dp per
-                            // avatar, so a full 10-unit board (327.dp)
-                            // overflowed the upright card's ~300.dp
-                            // inner width and the last icons were
-                            // cropped at the card edge. The layout is
-                            // now derived from the card's real inner
-                            // width: avatars shrink to share one row,
-                            // or wrap to a second row at the minimum
-                            // size — never cropped.
-                            val peekPlacements = bodyComp.hexPlacements
-                                .sortedWith(compareBy({ it.row }, { it.col }))
-                                .take(10)
-                            val avatarLayout = resolvePeekAvatarLayout(
-                                innerWidthDp = peekCardWidthDp -
-                                    2 * PEEK_CARD_HORIZONTAL_PADDING_DP,
-                                count = peekPlacements.size
-                            )
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
-                                modifier = Modifier.padding(vertical = 2.dp)
-                            ) {
-                                peekPlacements
-                                    .chunked(avatarLayout.perRow)
-                                    .forEach { rowPlacements ->
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            rowPlacements.forEach { placement ->
-                                                TftChampionAvatar(
-                                                    name = placement.unitName,
-                                                    cost = placement.cost,
-                                                    isCarry = placement.isCarry ||
-                                                        placement.unitName.equals(bodyComp.carryName, ignoreCase = true),
-                                                    size = avatarLayout.sizeDp.dp,
-                                                    environment = bodyComp.environment,
-                                                    locked = placement.unitName in bodyLockedNames
-                                                )
+                        .onSizeChanged { peekViewportHeightPx = it.height }
+                ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .wrapContentHeight(unbounded = true, align = Alignment.Top)
+                        .offset { IntOffset(0, -peekScrollOffsetPx) }
+                        .onSizeChanged { peekContentHeightPx = it.height }
+                ) {
+                        // Coach order (mock 09 — the comp's Plan zone
+                        // miniaturised): NOW stage line first, then the mini
+                        // board with padlocks, carry/tank one-liners and the
+                        // lock-aware coach line. (The locked-unit rows below
+                        // live inside the same scroll viewport: they report
+                        // tap bounds, and scrolling shifts those bounds —
+                        // onGloballyPositioned re-reports the true position
+                        // on every layout, and taps are only routed on a
+                        // release that did not move, so the routing stays
+                        // exact at any scroll position.)
+                        //
+                        // GHOST FIX (Jordon 22 Dec 2026 20:35): this body used
+                        // to be an AnimatedContent slide/fade between comps.
+                        // AnimatedContent composes BOTH the outgoing and the
+                        // incoming body for the whole transition, offset by
+                        // the slide — and on the v1.0.267 phone test a pin
+                        // change racing the pin gate's GONE -> VISIBLE window
+                        // toggle left that transition frozen mid-flight, so
+                        // the card rendered DOUBLED (every body line and the
+                        // avatar row printed twice with an offset) and the
+                        // frozen pair stayed on screen after the bauble was
+                        // closed. The body now renders the pinned comp
+                        // directly: exactly one layer can ever exist, a pin
+                        // change hard-swaps, and there is no transition state
+                        // left to freeze or bleed through.
+                        val bodyComp = peekComp
+                        if (bodyComp != null) {
+                            val bodyLockedNames = lockedInfos.map { it.name }.toSet()
+                            val bodyLockLine = overlayPeekLockLine(bodyComp, lockedInfos)
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                peek.stageLine?.let { line ->
+                                    Text(
+                                        text = line,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ArcaneCyan
+                                    )
+                                }
+                                peek.levelNowLine?.let { line ->
+                                    Text(
+                                        text = line,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BrightGold
+                                    )
+                                }
+                                if (bodyComp.hexPlacements.isNotEmpty()) {
+                                    // Avatar fit (Jordon 23 Dec 2026 00:54):
+                                    // the row used to be a fixed 30.dp per
+                                    // avatar, so a full 10-unit board (327.dp)
+                                    // overflowed the upright card's ~300.dp
+                                    // inner width and the last icons were
+                                    // cropped at the card edge. The layout is
+                                    // now derived from the card's real inner
+                                    // width: avatars shrink to share one row,
+                                    // or wrap to a second row at the minimum
+                                    // size — never cropped.
+                                    val peekPlacements = bodyComp.hexPlacements
+                                        .sortedWith(compareBy({ it.row }, { it.col }))
+                                        .take(10)
+                                    val avatarLayout = resolvePeekAvatarLayout(
+                                        innerWidthDp = peekCardWidthDp -
+                                            2 * PEEK_CARD_HORIZONTAL_PADDING_DP,
+                                        count = peekPlacements.size
+                                    )
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        modifier = Modifier.padding(vertical = 2.dp)
+                                    ) {
+                                        peekPlacements
+                                            .chunked(avatarLayout.perRow)
+                                            .forEach { rowPlacements ->
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    rowPlacements.forEach { placement ->
+                                                        TftChampionAvatar(
+                                                            name = placement.unitName,
+                                                            cost = placement.cost,
+                                                            isCarry = placement.isCarry ||
+                                                                placement.unitName.equals(bodyComp.carryName, ignoreCase = true),
+                                                            size = avatarLayout.sizeDp.dp,
+                                                            environment = bodyComp.environment,
+                                                            locked = placement.unitName in bodyLockedNames
+                                                        )
+                                                    }
+                                                }
                                             }
+                                    }
+                                } else {
+                                    Text(
+                                        text = peek.boardUnits.joinToString(" · ") { name ->
+                                            if (name in bodyLockedNames) "$name 🔒" else name
+                                        },
+                                        fontSize = 11.sp,
+                                        color = MistText
+                                    )
+                                }
+                                peek.carryLine?.let { line ->
+                                    Text(
+                                        text = line,
+                                        fontSize = 11.sp,
+                                        color = ArcaneCyan
+                                    )
+                                }
+                                peek.tankLine?.let { line ->
+                                    Text(
+                                        text = line,
+                                        fontSize = 11.sp,
+                                        color = MistText
+                                    )
+                                }
+                                bodyLockLine?.let { line ->
+                                    Text(
+                                        text = line,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BrightGold
+                                    )
+                                }
+                            }
+                        }
+                        // Locked-unit rows: tap one to open its unlock quest
+                        // popover inside the overlay (mock 10). Like the
+                        // chips above, each row only REPORTS its bounds; the
+                        // gesture controller routes the tap.
+                        lockedInfos.forEach { info ->
+                            DisposableEffect(info.name) {
+                                onDispose { onLockedUnitBoundsChanged(info.name, null) }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(BrightGold.copy(alpha = 0.08f))
+                                    .border(1.dp, BrightGold.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                    .onGloballyPositioned { coords ->
+                                        val pos = coords.positionInWindow()
+                                        onLockedUnitBoundsChanged(
+                                            info.name,
+                                            intArrayOf(
+                                                pos.x.roundToInt(),
+                                                pos.y.roundToInt(),
+                                                (pos.x + coords.size.width).roundToInt(),
+                                                (pos.y + coords.size.height).roundToInt()
+                                            )
+                                        )
+                                    }
+                                    .semantics {
+                                        contentDescription = "${info.name} is locked. Show unlock quest"
+                                        onClick(label = "Show unlock quest for ${info.name}") {
+                                            onLockedUnitTap(info.name)
+                                            true
                                         }
                                     }
-                            }
-                        } else {
-                            Text(
-                                text = peek.boardUnits.joinToString(" · ") { name ->
-                                    if (name in bodyLockedNames) "$name 🔒" else name
-                                },
-                                fontSize = 11.sp,
-                                color = MistText
-                            )
-                        }
-                        peek.carryLine?.let { line ->
-                            Text(
-                                text = line,
-                                fontSize = 11.sp,
-                                color = ArcaneCyan
-                            )
-                        }
-                        peek.tankLine?.let { line ->
-                            Text(
-                                text = line,
-                                fontSize = 11.sp,
-                                color = MistText
-                            )
-                        }
-                        bodyLockLine?.let { line ->
-                            Text(
-                                text = line,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = BrightGold
-                            )
-                        }
-                    }
-                }
-                // Locked-unit rows: tap one to open its unlock quest
-                // popover inside the overlay (mock 10). Like the
-                // chips above, each row only REPORTS its bounds; the
-                // gesture controller routes the tap.
-                lockedInfos.forEach { info ->
-                    DisposableEffect(info.name) {
-                        onDispose { onLockedUnitBoundsChanged(info.name, null) }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(BrightGold.copy(alpha = 0.08f))
-                            .border(1.dp, BrightGold.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                            .onGloballyPositioned { coords ->
-                                val pos = coords.positionInWindow()
-                                onLockedUnitBoundsChanged(
-                                    info.name,
-                                    intArrayOf(
-                                        pos.x.roundToInt(),
-                                        pos.y.roundToInt(),
-                                        (pos.x + coords.size.width).roundToInt(),
-                                        (pos.y + coords.size.height).roundToInt()
-                                    )
+                                    .testTag("overlay_peek_locked_${info.name}")
+                                    .padding(horizontal = 7.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "🔒 ${info.name} — tap for quest",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BrightGold
                                 )
                             }
-                            .semantics {
-                                contentDescription = "${info.name} is locked. Show unlock quest"
-                                onClick(label = "Show unlock quest for ${info.name}") {
-                                    onLockedUnitTap(info.name)
-                                    true
+                        }
+                        // Peek steppers (dynamic peek, Jordon 22 Dec 2026
+                        // 16:37 — replaces the item-12 "Next saved comp"
+                        // chip): ◀ "n of N" ▶ along the card's bottom edge,
+                        // so he can flick through armies himself without
+                        // opening the drawer. Like every other card control
+                        // the chips only REPORT their bounds; the gesture
+                        // controller routes taps to the "cycle_prev" /
+                        // "cycle" regions. Shown only while browsing —
+                        // peekNavLabel is null when the peek is locked on
+                        // his own pick and when there is nothing to step to.
+                        if (peekNavLabel != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                DisposableEffect(Unit) {
+                                    onDispose { onPrevBoundsChanged(null) }
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(ArcaneCyan.copy(alpha = 0.14f))
+                                        .border(1.dp, ArcaneCyan.copy(alpha = 0.6f), CircleShape)
+                                        .onGloballyPositioned { coords ->
+                                            val pos = coords.positionInWindow()
+                                            onPrevBoundsChanged(
+                                                intArrayOf(
+                                                    pos.x.roundToInt(),
+                                                    pos.y.roundToInt(),
+                                                    (pos.x + coords.size.width).roundToInt(),
+                                                    (pos.y + coords.size.height).roundToInt()
+                                                )
+                                            )
+                                        }
+                                        .semantics {
+                                            contentDescription = "Show previous comp"
+                                            onClick(label = "Show previous comp") {
+                                                onStepPeekComp(-1)
+                                                true
+                                            }
+                                        }
+                                        .testTag("overlay_peek_prev")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                        contentDescription = null,
+                                        tint = ArcaneCyan,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                                Text(
+                                    text = peekNavLabel,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MutedSlateText,
+                                    maxLines = 1
+                                )
+                                DisposableEffect(Unit) {
+                                    onDispose { onCycleBoundsChanged(null) }
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(ArcaneCyan.copy(alpha = 0.14f))
+                                        .border(1.dp, ArcaneCyan.copy(alpha = 0.6f), CircleShape)
+                                        .onGloballyPositioned { coords ->
+                                            val pos = coords.positionInWindow()
+                                            onCycleBoundsChanged(
+                                                intArrayOf(
+                                                    pos.x.roundToInt(),
+                                                    pos.y.roundToInt(),
+                                                    (pos.x + coords.size.width).roundToInt(),
+                                                    (pos.y + coords.size.height).roundToInt()
+                                                )
+                                            )
+                                        }
+                                        .semantics {
+                                            contentDescription = "Show next comp"
+                                            onClick(label = "Show next comp") {
+                                                onStepPeekComp(1)
+                                                true
+                                            }
+                                        }
+                                        .testTag("overlay_peek_cycle")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = ArcaneCyan,
+                                        modifier = Modifier.size(15.dp)
+                                    )
                                 }
                             }
-                            .testTag("overlay_peek_locked_${info.name}")
-                            .padding(horizontal = 7.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "🔒 ${info.name} — tap for quest",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = BrightGold
-                        )
-                    }
+                        }
                 }
-                // Peek steppers (dynamic peek, Jordon 22 Dec 2026
-                // 16:37 — replaces the item-12 "Next saved comp"
-                // chip): ◀ "n of N" ▶ along the card's bottom edge,
-                // so he can flick through armies himself without
-                // opening the drawer. Like every other card control
-                // the chips only REPORT their bounds; the gesture
-                // controller routes taps to the "cycle_prev" /
-                // "cycle" regions. Shown only while browsing —
-                // peekNavLabel is null when the peek is locked on
-                // his own pick and when there is nothing to step to.
-                if (peekNavLabel != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        DisposableEffect(Unit) {
-                            onDispose { onPrevBoundsChanged(null) }
-                        }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(ArcaneCyan.copy(alpha = 0.14f))
-                                .border(1.dp, ArcaneCyan.copy(alpha = 0.6f), CircleShape)
-                                .onGloballyPositioned { coords ->
-                                    val pos = coords.positionInWindow()
-                                    onPrevBoundsChanged(
-                                        intArrayOf(
-                                            pos.x.roundToInt(),
-                                            pos.y.roundToInt(),
-                                            (pos.x + coords.size.width).roundToInt(),
-                                            (pos.y + coords.size.height).roundToInt()
-                                        )
-                                    )
-                                }
-                                .semantics {
-                                    contentDescription = "Show previous comp"
-                                    onClick(label = "Show previous comp") {
-                                        onStepPeekComp(-1)
-                                        true
-                                    }
-                                }
-                                .testTag("overlay_peek_prev")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = null,
-                                tint = ArcaneCyan,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                        Text(
-                            text = peekNavLabel,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MutedSlateText,
-                            maxLines = 1
-                        )
-                        DisposableEffect(Unit) {
-                            onDispose { onCycleBoundsChanged(null) }
-                        }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(ArcaneCyan.copy(alpha = 0.14f))
-                                .border(1.dp, ArcaneCyan.copy(alpha = 0.6f), CircleShape)
-                                .onGloballyPositioned { coords ->
-                                    val pos = coords.positionInWindow()
-                                    onCycleBoundsChanged(
-                                        intArrayOf(
-                                            pos.x.roundToInt(),
-                                            pos.y.roundToInt(),
-                                            (pos.x + coords.size.width).roundToInt(),
-                                            (pos.y + coords.size.height).roundToInt()
-                                        )
-                                    )
-                                }
-                                .semantics {
-                                    contentDescription = "Show next comp"
-                                    onClick(label = "Show next comp") {
-                                        onStepPeekComp(1)
-                                        true
-                                    }
-                                }
-                                .testTag("overlay_peek_cycle")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = ArcaneCyan,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
                 }
             }
         }

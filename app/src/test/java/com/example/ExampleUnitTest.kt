@@ -60,6 +60,17 @@ import com.example.overlay.resolvePinGateAction
 import com.example.overlay.PEEK_AVATAR_BASE_SIZE_DP
 import com.example.overlay.PEEK_AVATAR_MIN_ONE_ROW_SIZE_DP
 import com.example.overlay.PEEK_AVATAR_SPACING_DP
+import com.example.overlay.PEEK_CARD_HEADER_HEIGHT_DP
+import com.example.overlay.PEEK_CARD_MAX_HEIGHT_FRACTION
+import com.example.overlay.PEEK_CARD_ROW_SPACING_DP
+import com.example.overlay.PEEK_CARD_VERTICAL_PADDING_DP
+import com.example.overlay.PEEK_QUEST_ROW_HEIGHT_DP
+import com.example.overlay.estimatePeekBodyHeightDp
+import com.example.overlay.isPeekRowReachable
+import com.example.overlay.resolvePeekBodyMaxHeightDp
+import com.example.overlay.resolvePeekCardMaxHeightDp
+import com.example.overlay.resolvePeekMaxScrollOffsetPx
+import com.example.overlay.resolvePeekScrollOffsetPx
 import com.example.overlay.stepPeekCompId
 import com.example.overlay.PEEK_AUTO_CYCLE_INTERVAL_MS
 import com.example.overlay.PEEK_CYCLE_PAUSE_AFTER_INTERACT_MS
@@ -1901,6 +1912,209 @@ class ExampleUnitTest {
         }
         // No placements -> no rows (the card hides the row anyway).
         assertEquals(0, resolvePeekAvatarLayout(300, 0).perRow)
+    }
+
+    @Test
+    fun `peek card height is capped and every quest row stays reachable however many champs are locked`() {
+        // Full-screen panel (Jordon 23 Dec 2026 13:11, phone-testing
+        // v1.0.272 in game): "Cant view the unlock quests as the text
+        // is pushing the pill too far down" / "Its using entire
+        // screen". The expanded peek card sized itself to its
+        // content, so the Ashe Lulu guide grew it to the whole
+        // landscape display and the quest rows landed on the bottom
+        // edge. His follow-up the same day: "What if there's more
+        // than 2 champs unlockable in a comp?" — so this test runs
+        // the lock count from today's 2 up to 10: every unit of a
+        // full board unlockable, the largest case the card can
+        // render from one comp (the board the card draws is capped
+        // at 10 placements; the set's unlock pool is the 32 names
+        // in set19_guides.json).
+        //
+        // The cap: never the entire screen, never past the agreed
+        // fraction, in either orientation.
+        for (screen in listOf(320, 360, 393, 480, 800, 960)) {
+            val cap = resolvePeekCardMaxHeightDp(screen)
+            assertTrue("cap $cap must stay below the full screen $screen", cap < screen)
+            assertTrue(
+                "cap $cap exceeds the fraction of $screen",
+                cap <= (screen * PEEK_CARD_MAX_HEIGHT_FRACTION).toInt() + 1
+            )
+            assertEquals(
+                cap - PEEK_CARD_HEADER_HEIGHT_DP - PEEK_CARD_VERTICAL_PADDING_DP,
+                resolvePeekBodyMaxHeightDp(screen)
+            )
+        }
+        // A full 10-unit board still fits ONE avatar row at both
+        // card widths, so the model below uses one avatar row.
+        assertEquals(10, resolvePeekAvatarLayout(400, 10).perRow)
+        assertEquals(10, resolvePeekAvatarLayout(300, 10).perRow)
+
+        // The Ashe Lulu body profile: NOW line, the long level-now
+        // paragraph (9 wrapped lines in the wide landscape card,
+        // 12 in the upright one), one avatar row, carry/tank/lock
+        // one-liners and the stepper row — plus N quest rows.
+        for ((screen, guideLines) in listOf(360 to 9, 800 to 12)) {
+            val bodyMax = resolvePeekBodyMaxHeightDp(screen)
+            val headerContent = estimatePeekBodyHeightDp(
+                stageLineCount = 1, guideTextLines = guideLines,
+                avatarRowCount = 1, infoLineCount = 3,
+                questRowCount = 0, hasStepperRow = false
+            )
+            for (questRows in listOf(2, 3, 4, 5, 6, 10)) {
+                val content = estimatePeekBodyHeightDp(
+                    stageLineCount = 1, guideTextLines = guideLines,
+                    avatarRowCount = 1, infoLineCount = 3,
+                    questRowCount = questRows, hasStepperRow = true
+                )
+                // The rendered card is the header + padding + the
+                // body CLIPPED at the body cap: it can never pass
+                // the card cap however long the guide or however
+                // many quest rows the comp carries.
+                val cardHeight = PEEK_CARD_VERTICAL_PADDING_DP +
+                    PEEK_CARD_HEADER_HEIGHT_DP + minOf(content, bodyMax)
+                assertTrue(
+                    "screen=$screen quests=$questRows card $cardHeight exceeds cap",
+                    cardHeight <= resolvePeekCardMaxHeightDp(screen)
+                )
+                // Every quest row can be scrolled fully into the
+                // viewport: row i sits right under the header
+                // content, one row height + spacing per step.
+                val maxScroll = resolvePeekMaxScrollOffsetPx(content, bodyMax)
+                for (i in 0 until questRows) {
+                    val top = headerContent + PEEK_CARD_ROW_SPACING_DP +
+                        i * (PEEK_QUEST_ROW_HEIGHT_DP + PEEK_CARD_ROW_SPACING_DP)
+                    val bottom = top + PEEK_QUEST_ROW_HEIGHT_DP
+                    assertTrue(
+                        "screen=$screen quests=$questRows row $i [$top,$bottom] " +
+                            "unreachable (viewport $bodyMax, maxScroll $maxScroll)",
+                        isPeekRowReachable(top, bottom, bodyMax, maxScroll)
+                    )
+                }
+                // The stepper row under the last quest row is
+                // reachable too (it carries the browse chips).
+                val stepperTop = headerContent + PEEK_CARD_ROW_SPACING_DP +
+                    questRows * (PEEK_QUEST_ROW_HEIGHT_DP + PEEK_CARD_ROW_SPACING_DP)
+                assertTrue(
+                    isPeekRowReachable(stepperTop, stepperTop + 24, bodyMax, maxScroll)
+                )
+            }
+        }
+        // The reported bug itself, in the model: uncapped, the
+        // 2-quest Ashe Lulu card needs ~339.dp of the 360.dp
+        // landscape display — the entire screen in practice. The
+        // body alone overflows the capped viewport, so scrolling
+        // is genuinely required and the offset math must clamp.
+        val bugContent = estimatePeekBodyHeightDp(
+            stageLineCount = 1, guideTextLines = 9, avatarRowCount = 1,
+            infoLineCount = 3, questRowCount = 2, hasStepperRow = true
+        )
+        assertTrue(
+            bugContent + PEEK_CARD_HEADER_HEIGHT_DP + PEEK_CARD_VERTICAL_PADDING_DP >
+                resolvePeekCardMaxHeightDp(360)
+        )
+        val bugMaxScroll = resolvePeekMaxScrollOffsetPx(bugContent, resolvePeekBodyMaxHeightDp(360))
+        assertTrue(bugMaxScroll > 0)
+        // Scroll offsets: finger up (negative delta) scrolls down
+        // the content; both ends clamp; content that fits cannot
+        // scroll at all.
+        assertEquals(50, resolvePeekScrollOffsetPx(0, -50, bugMaxScroll))
+        assertEquals(bugMaxScroll, resolvePeekScrollOffsetPx(0, -100000, bugMaxScroll))
+        assertEquals(0, resolvePeekScrollOffsetPx(10, 50, bugMaxScroll))
+        assertEquals(0, resolvePeekMaxScrollOffsetPx(120, resolvePeekBodyMaxHeightDp(360)))
+        // A row taller than the viewport could never be fully
+        // shown — the reachability check must say so, not lie.
+        assertFalse(isPeekRowReachable(0, 500, 244, 300))
+    }
+
+    @Test
+    fun `peek body drag scrolls the card instead of moving the window`() {
+        // The bubble window's root owns every touch (children
+        // never see them), so the v1.0.273 body scroll is driven
+        // by the gesture controller itself: a drag starting inside
+        // the card's scroll viewport — while content is left to
+        // scroll — feeds scroll deltas and the window stays put;
+        // a plain tap inside the viewport still routes as a tap;
+        // a drag starting anywhere else still moves the window.
+        var originX = 40
+        var originY = 120
+        var taps = 0
+        var scrollTotal = 0
+        var scrollCalls = 0
+        val bounds = OverlayWindowBounds(widthPx = 1080, heightPx = 2400, density = 3f)
+        val controller = OverlayBaubleGestureController(
+            touchSlopPx = 24,
+            marginPx = 18,
+            currentOriginProvider = { originX to originY },
+            viewSizeProvider = { 700 to 900 },
+            boundsProvider = { bounds },
+            onPressedChanged = {},
+            onDraggingChanged = {},
+            onPositionUpdated = { x, y ->
+                originX = x
+                originY = y
+            },
+            onTap = { taps++ },
+            scrollRegionProvider = { intArrayOf(100, 100, 700, 800) },
+            scrollMaxOffsetProvider = { 300 },
+            onScrollBy = { delta ->
+                scrollCalls++
+                scrollTotal += delta
+            }
+        )
+        // Tap inside the viewport, no travel: still a tap (quest
+        // rows route through exactly this path), no scroll.
+        assertTrue(controller.onTouchEvent(0, 300f, 400f, 200f, 300f))
+        assertTrue(controller.onTouchEvent(1, 300f, 400f, 200f, 300f))
+        assertEquals(1, taps)
+        assertEquals(0, scrollCalls)
+        // Drag up inside the viewport: per-move deltas feed the
+        // scroll (finger up = negative), the window does NOT move
+        // and the release fires no tap.
+        assertTrue(controller.onTouchEvent(0, 300f, 400f, 200f, 300f))
+        assertTrue(controller.onTouchEvent(2, 300f, 340f, 200f, 240f))
+        assertTrue(controller.onTouchEvent(2, 300f, 300f, 200f, 200f))
+        assertTrue(controller.onTouchEvent(1, 300f, 300f, 200f, 200f))
+        assertEquals(1, taps)
+        assertEquals(40 to 120, originX to originY)
+        assertEquals(-100, scrollTotal)
+        assertTrue(scrollCalls >= 1)
+        // Drag starting OUTSIDE the viewport (on the bauble):
+        // the window drags exactly as before, no scroll feeds.
+        assertTrue(controller.onTouchEvent(0, 150f, 150f, 50f, 50f))
+        assertTrue(controller.onTouchEvent(2, 450f, 450f, 50f, 50f))
+        assertTrue(controller.onTouchEvent(1, 450f, 450f, 50f, 50f))
+        assertEquals(1, taps)
+        assertEquals(-100, scrollTotal)
+        assertTrue(originX != 40 || originY != 120)
+        // Nothing left to scroll (content fits): even a drag that
+        // starts inside the region belongs to the window again.
+        var origin2X = 40
+        var origin2Y = 120
+        var taps2 = 0
+        var scroll2 = 0
+        val fittingController = OverlayBaubleGestureController(
+            touchSlopPx = 24,
+            marginPx = 18,
+            currentOriginProvider = { origin2X to origin2Y },
+            viewSizeProvider = { 700 to 900 },
+            boundsProvider = { bounds },
+            onPressedChanged = {},
+            onDraggingChanged = {},
+            onPositionUpdated = { x, y ->
+                origin2X = x
+                origin2Y = y
+            },
+            onTap = { taps2++ },
+            scrollRegionProvider = { intArrayOf(100, 100, 700, 800) },
+            scrollMaxOffsetProvider = { 0 },
+            onScrollBy = { scroll2 += it }
+        )
+        assertTrue(fittingController.onTouchEvent(0, 300f, 400f, 200f, 300f))
+        assertTrue(fittingController.onTouchEvent(2, 500f, 600f, 200f, 300f))
+        assertTrue(fittingController.onTouchEvent(1, 500f, 600f, 200f, 300f))
+        assertEquals(0, taps2)
+        assertEquals(0, scroll2)
+        assertTrue(origin2X != 40 || origin2Y != 120)
     }
 
     @Test

@@ -53,6 +53,8 @@ import com.example.overlay.resolvePinnedPeekComp
 import com.example.overlay.OverlayPinSession
 import com.example.overlay.resolvePeekAvatarLayout
 import com.example.overlay.resolveSessionPinnedPeekComp
+import com.example.overlay.PinGateAction
+import com.example.overlay.resolvePinGateAction
 import com.example.overlay.PEEK_AVATAR_BASE_SIZE_DP
 import com.example.overlay.PEEK_AVATAR_MIN_ONE_ROW_SIZE_DP
 import com.example.overlay.PEEK_AVATAR_SPACING_DP
@@ -1778,6 +1780,49 @@ class ExampleUnitTest {
         assertEquals("s2", OverlayPinSession.pinnedCompId.value)
         OverlayPinSession.clear()
         assertEquals(null, OverlayPinSession.pinnedCompId.value)
+    }
+
+    @Test
+    fun `pin gate keeps a panel he opened from the app button`() {
+        // Open-on-tap (Jordon 23 Dec 2026 10:40, phone): "I want the
+        // overlay to open as soon as i click the button as right now
+        // it only opens when i have a army pinned." The gate decision:
+        // a pin always wins the bubble window; with no pin, a panel
+        // HE opened from the app button (flag set AND drawer open)
+        // is kept standing so he can browse/pick/pin from it;
+        // everything else hides, exactly like the v1.0.267 gate.
+        // Pinned: bubble shows, panel state irrelevant.
+        assertEquals(
+            PinGateAction.SHOW_BUBBLE,
+            resolvePinGateAction(hasPinnedComp = true, panelOpenedByUser = false, isDrawerOpen = false)
+        )
+        assertEquals(
+            PinGateAction.SHOW_BUBBLE,
+            resolvePinGateAction(hasPinnedComp = true, panelOpenedByUser = true, isDrawerOpen = true)
+        )
+        // No pin + his panel open: keep the panel.
+        assertEquals(
+            PinGateAction.KEEP_USER_PANEL,
+            resolvePinGateAction(hasPinnedComp = false, panelOpenedByUser = true, isDrawerOpen = true)
+        )
+        // No pin + flag set but the drawer already closed (the flag
+        // is cleared on close; a stale flag must never raise or keep
+        // anything by itself).
+        assertEquals(
+            PinGateAction.HIDE_ALL,
+            resolvePinGateAction(hasPinnedComp = false, panelOpenedByUser = true, isDrawerOpen = false)
+        )
+        // No pin, nothing opened by him: the original gate.
+        assertEquals(
+            PinGateAction.HIDE_ALL,
+            resolvePinGateAction(hasPinnedComp = false, panelOpenedByUser = false, isDrawerOpen = false)
+        )
+        // An expanded drawer he did NOT open from the button (e.g. a
+        // leftover ghost/drawer state) still collapses with no pin.
+        assertEquals(
+            PinGateAction.HIDE_ALL,
+            resolvePinGateAction(hasPinnedComp = false, panelOpenedByUser = false, isDrawerOpen = true)
+        )
     }
 
     @Test

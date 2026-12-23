@@ -93,6 +93,7 @@ fun AboutScreen(
     preferences: UserPreferencesDoc,
     themeMode: ThemeMode,
     isOverlayRunning: Boolean,
+    isOverlayPanelOpen: Boolean = false,
     appUpdateState: AppUpdateUiState,
     onCheckAppUpdate: () -> Unit,
     onCheckCompUpdate: () -> Unit = {},
@@ -667,8 +668,11 @@ fun AboutScreen(
                         text = when {
                             !canDrawOverlay ->
                                 "Grant 'display over other apps' permission"
-                            isOverlayRunning -> "Stop live match overlay"
-                            else -> "Launch floating bubble overlay"
+                            // v1.0.270: the toggle opens the panel
+                            // first; "Stop" only once it is open.
+                            isOverlayRunning && isOverlayPanelOpen -> "Stop live match overlay"
+                            isOverlayRunning -> "Open live match panel"
+                            else -> "Launch live match overlay"
                         },
                         fill = WebGold,
                         contentColor = AboutOnGold,

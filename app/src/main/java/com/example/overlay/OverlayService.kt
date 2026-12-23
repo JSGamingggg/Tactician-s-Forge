@@ -247,8 +247,15 @@ object OverlayController {
     private val _isRunning = MutableStateFlow(false)
     val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
 
+    private val _isPanelOpen = MutableStateFlow(false)
+    val isPanelOpen: StateFlow<Boolean> = _isPanelOpen.asStateFlow()
+
     internal fun setRunning(running: Boolean) {
         _isRunning.value = running
+    }
+
+    internal fun setPanelOpen(open: Boolean) {
+        _isPanelOpen.value = open
     }
 
     fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
@@ -256,6 +263,24 @@ object OverlayController {
     fun start(context: Context) {
         if (!canDrawOverlays(context)) return
         val intent = Intent(context, OverlayService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent)
+        } else {
+            context.startService(intent)
+        }
+    }
+
+    /** The app Overlay button's action since v1.0.270 (Jordon
+     *  23 Dec 2026 10:40): start the service if needed AND open the
+     *  full Live Match panel immediately, pinned or not — the button
+     *  never just arms a hidden overlay any more. Delivered as a
+     *  start intent so a fresh service opens the panel from
+     *  onStartCommand, and a running one opens it on the spot. */
+    fun openPanel(context: Context) {
+        if (!canDrawOverlays(context)) return
+        val intent = Intent(context, OverlayService::class.java).apply {
+            action = OverlayService.ACTION_OPEN_PANEL
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.startForegroundService(intent)
         } else {
@@ -505,6 +530,36 @@ internal fun resolveSessionPinnedPeekComp(
 ): MetaComp? {
     val id = sessionPinnedCompId?.takeIf { it.isNotBlank() } ?: return null
     return allComps.firstOrNull { it.id == id }
+}
+
+/** What the pin gate (syncOverlayPinGate) should do on a given sync.
+ *  HIDE_ALL: nothing pinned and no user-opened panel — the whole
+ *  overlay stays off screen (the v1.0.267 gate). SHOW_BUBBLE: a comp
+ *  is pinned, so the bubble window shows exactly that comp.
+ *  KEEP_USER_PANEL: nothing pinned, but HE opened the full Live
+ *  Match panel himself from the app's Overlay button (Jordon
+ *  23 Dec 2026 10:40: "I want the overlay to open as soon as i click
+ *  the button") — the panel is his to browse/pick/pin from, so the
+ *  gate must not collapse it; only the bubble window stays hidden. */
+internal enum class PinGateAction {
+    HIDE_ALL,
+    SHOW_BUBBLE,
+    KEEP_USER_PANEL
+}
+
+/** Pin-gate decision (v1.0.270). The KEEP_USER_PANEL exemption needs
+ *  BOTH the explicit button-open flag AND the drawer actually open:
+ *  the flag alone never raises anything by itself, and the moment
+ *  the drawer closes the flag is cleared (transitionDisplayState),
+ *  so a later gate sync hides everything again exactly as before. */
+internal fun resolvePinGateAction(
+    hasPinnedComp: Boolean,
+    panelOpenedByUser: Boolean,
+    isDrawerOpen: Boolean
+): PinGateAction = when {
+    hasPinnedComp -> PinGateAction.SHOW_BUBBLE
+    panelOpenedByUser && isDrawerOpen -> PinGateAction.KEEP_USER_PANEL
+    else -> PinGateAction.HIDE_ALL
 }
 
 data class OverlayPeekContent(
@@ -1271,6 +1326,14 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     private val savedStateRegistryController = SavedStateRegistryController.create(this)
 
     private val displayState = mutableStateOf(OverlayDisplayState.BUBBLE)
+    // True only while the full Live Match panel is on screen because
+    // HE opened it from the app's Overlay button (v1.0.270, Jordon
+    // 23 Dec 2026 10:40). Session-only and in-memory like the pin:
+    // set by openPanelFromAppButton, cleared the moment the panel
+    // closes (transitionDisplayState) or the service dies. While it
+    // is set the pin gate leaves the open panel alone — the gate
+    // governs the bubble window, not a panel he asked for.
+    private val panelOpenedByUserState = mutableStateOf(false)
     private val dockEdgeState = mutableStateOf(OverlayDockEdge.LEFT)
     private val isDraggingState = mutableStateOf(false)
     private val isOverCloseZoneState = mutableStateOf(false)
@@ -1460,7 +1523,33 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
             return START_NOT_STICKY
         }
         reloadCompsFromCache()
+        if (intent?.action == ACTION_OPEN_PANEL) {
+            openPanelFromAppButton()
+        }
         return START_STICKY
+    }
+
+    /** The app Overlay button (v1.0.270, Jordon 23 Dec 2026 10:40:
+     *  "I want the overlay to open as soon as i click the button as
+     *  right now it only opens when i have a army pinned"): raise the
+     *  full Live Match panel NOW, pinned or not, so he can browse,
+     *  pick and pin from it — exactly the panel his screenshot shows.
+     *  The panelOpenedByUser flag is what tells the pin gate to leave
+     *  this panel standing (see resolvePinGateAction); it clears the
+     *  moment the panel closes, so nothing about the gate's
+     *  hidden-until-pinned rule changes for the bubble window. Ghost
+     *  mode is dropped first: a panel he just asked to browse must be
+     *  touchable, not click-through. */
+    private fun openPanelFromAppButton() {
+        panelOpenedByUserState.value = true
+        if (ghostModeState.value) setGhostMode(false)
+        notePeekInteraction()
+        if (displayState.value != OverlayDisplayState.EXPANDED) {
+            transitionDisplayState(OverlayDisplayState.EXPANDED)
+        } else {
+            syncDrawerWindowState(isOpen = true)
+        }
+        scheduleAutoHide()
     }
 
     private fun reloadCompsFromCache() {
@@ -1606,7 +1695,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         val notification = NotificationCompat.Builder(this, TftNotificationHelper.CHANNEL_OVERLAY)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("Live Match Overlay Active")
-            .setContentText("Shows only the comp you pin to the overlay — nothing appears until you pin one.")
+            .setContentText("The Overlay button opens the comp panel any time; in game it shows only the comp you pin.")
             .setOngoing(true)
             .setContentIntent(openAppIntent)
             .addAction(0, getString(R.string.overlay_action_stop), stopIntent)
@@ -1962,6 +2051,12 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         dockEdgeState.value = dockEdge
         displayState.value = targetState
         val isOpen = targetState == OverlayDisplayState.EXPANDED
+        // The user-panel exemption lives only while the panel is
+        // actually open: any close (his collapse tap, auto-hide,
+        // the drawer's own controls) ends it, and the pin gate goes
+        // back to hiding everything when nothing is pinned.
+        if (!isOpen) panelOpenedByUserState.value = false
+        OverlayController.setPanelOpen(isOpen)
         syncDrawerWindowState(isOpen)
     }
 
@@ -1995,23 +2090,48 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
      *  and an open drawer or ghost mode collapses with it. The moment
      *  a pin exists the window comes back showing exactly that comp.
      *  Called whenever an input changes: favourites, the comp cache,
-     *  a network sync, and once after the windows attach. */
+     *  a network sync, and once after the windows attach.
+     *
+     *  v1.0.270 exemption (Jordon 23 Dec 2026 10:40): a full panel HE
+     *  opened from the app's Overlay button is not the gate's to
+     *  collapse — it is the comp browser he picks and pins from, so
+     *  it stands until he closes it. The bubble window still hides
+     *  while nothing is pinned; the decision is resolvePinGateAction. */
     private fun syncOverlayPinGate() {
         val bubble = bubbleView
-        if (currentPinnedPeekComp() == null) {
-            if (ghostModeState.value) ghostModeState.value = false
-            // Clear the quest popover with the pin: a previous comp's
-            // quest must never bleed into the next pin (ghost fix,
-            // Jordon 22 Dec 2026 20:35).
-            peekQuestUnitState.value = null
-            if (displayState.value == OverlayDisplayState.EXPANDED) {
-                transitionDisplayState(OverlayDisplayState.BUBBLE)
+        when (resolvePinGateAction(
+            hasPinnedComp = currentPinnedPeekComp() != null,
+            panelOpenedByUser = panelOpenedByUserState.value,
+            isDrawerOpen = displayState.value == OverlayDisplayState.EXPANDED
+        )) {
+            PinGateAction.SHOW_BUBBLE -> {
+                if (bubble != null && bubble.visibility != View.VISIBLE) {
+                    bubble.visibility = View.VISIBLE
+                }
             }
-            if (bubble != null && bubble.visibility != View.GONE) {
-                bubble.visibility = View.GONE
+            PinGateAction.KEEP_USER_PANEL -> {
+                // His panel stays exactly as it is; only the bubble
+                // window hides (nothing pinned to show on it). Ghost
+                // cannot coexist with a panel he is browsing — drop
+                // it without collapsing the drawer.
+                if (ghostModeState.value) setGhostMode(false)
+                if (bubble != null && bubble.visibility != View.GONE) {
+                    bubble.visibility = View.GONE
+                }
             }
-        } else if (bubble != null && bubble.visibility != View.VISIBLE) {
-            bubble.visibility = View.VISIBLE
+            PinGateAction.HIDE_ALL -> {
+                if (ghostModeState.value) ghostModeState.value = false
+                // Clear the quest popover with the pin: a previous comp's
+                // quest must never bleed into the next pin (ghost fix,
+                // Jordon 22 Dec 2026 20:35).
+                peekQuestUnitState.value = null
+                if (displayState.value == OverlayDisplayState.EXPANDED) {
+                    transitionDisplayState(OverlayDisplayState.BUBBLE)
+                }
+                if (bubble != null && bubble.visibility != View.GONE) {
+                    bubble.visibility = View.GONE
+                }
+            }
         }
     }
 
@@ -2652,6 +2772,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         sessionState.reset()
         serviceScope.cancel()
         OverlayController.setRunning(false)
+        OverlayController.setPanelOpen(false)
         bubbleComposeContentView?.let { composeView ->
             runCatching { composeView.disposeComposition() }
         }
@@ -2690,6 +2811,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         private const val NOTIFICATION_ID = 7701
         private const val ACTIVE_OVERLAY_SYNC_INTERVAL_MS = 60_000L
         const val ACTION_STOP_OVERLAY = "com.example.overlay.ACTION_STOP"
+        const val ACTION_OPEN_PANEL = "com.example.overlay.ACTION_OPEN_PANEL"
     }
 }
 

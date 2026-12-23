@@ -386,6 +386,7 @@ private fun MainWorkspace(
         appUpdateState.status is AppUpdateStatus.ReadyToInstall
 
     val isOverlayRunning by OverlayController.isRunning.collectAsStateWithLifecycle()
+    val isOverlayPanelOpen by OverlayController.isPanelOpen.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable {
         mutableStateOf(AppTab.fromKey(initialTabKey))
@@ -507,20 +508,28 @@ private fun MainWorkspace(
         }
     }
 
+    // Overlay button (v1.0.270, Jordon 23 Dec 2026 10:40: "I want the
+    // overlay to open as soon as i click the button as right now it
+    // only opens when i have a army pinned"): a tap now OPENS the
+    // full Live Match panel immediately — starting the service first
+    // if needed — whether or not anything is pinned. The only tap
+    // that closes anything is a tap while the panel is already open,
+    // which stops the overlay entirely, as the button always did
+    // once the overlay was up.
     val toggleOverlayAction = {
-        if (isOverlayRunning) {
-            OverlayController.stop(context)
-            mainViewModel.showMessage("Live Match Overlay closed.")
-        } else if (!OverlayController.canDrawOverlays(context)) {
+        if (!OverlayController.canDrawOverlays(context)) {
             val intent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:${context.packageName}")
             )
             context.startActivity(intent)
             mainViewModel.showMessage("Grant 'Display over other apps' permission to launch the floating overlay.")
+        } else if (isOverlayRunning && isOverlayPanelOpen) {
+            OverlayController.stop(context)
+            mainViewModel.showMessage("Live Match Overlay closed.")
         } else {
-            OverlayController.start(context)
-            mainViewModel.showMessage("Live Match Overlay active — it stays hidden until you pin a comp to it.")
+            OverlayController.openPanel(context)
+            mainViewModel.showMessage("Live Match panel open — browse the comps, pin the one you want and it stays on screen in game.")
         }
     }
 
@@ -860,6 +869,7 @@ private fun MainWorkspace(
                                         // signature cleanup is a PatchAlertsScreen follow-up.
                                         themeMode = ThemeMode.DARK,
                                         isOverlayRunning = isOverlayRunning,
+                                        isOverlayPanelOpen = isOverlayPanelOpen,
                                         appUpdateState = appUpdateState,
                                          onCheckAppUpdate = { mainViewModel.checkForAppUpdate(userInitiated = true) },
                                          onCheckCompUpdate = { mainViewModel.refreshPatchVersions(notifyIfUpdated = true) },

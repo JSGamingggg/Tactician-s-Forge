@@ -1635,3 +1635,35 @@ html.bigtext body{zoom:1.18}
    a third comp column) instead of the same 1180px strip. */
 @media (min-width:1600px){ :root{--content-w:1380px} }
 @media (min-width:2100px){ :root{--content-w:1560px} }
+
+/* ---------- Comp page: centred hex board + easier on the eye (23 Dec 2026, Jordon) ----------
+   On PC the hex board sat in the left of three squeezed columns.
+   Now the Board zone spans the full width at the top with the board
+   itself centred on the page, and Items / Plan sit side by side
+   underneath with more air around everything. Phones and the APK
+   (single-column / tab layout) are untouched. */
+@media (min-width:900px){
+  /* Centre the board block: heading, side-variant chips and the note
+     all centre, and the board sits in the middle of its zone at a
+     comfortable size instead of stretching the full column. */
+  .zone-board>h2{text-align:center}
+  .zone-board .hex-view-chips{justify-content:center}
+  .zone-board>p.muted{max-width:680px; margin-left:auto; margin-right:auto; text-align:center}
+  .zone-board .board.comp-board{max-width:660px; margin-left:auto; margin-right:auto;
+    padding:14px; gap:8px; border-radius:18px;
+    background:linear-gradient(160deg,rgba(45,212,191,.05),rgba(242,176,30,.035))}
+  /* The why-here / variants text under the board keeps a readable
+     line length, centred under the board. */
+  .zone-board .collapsible,.zone-board .hex-why{max-width:780px; margin-left:auto; margin-right:auto}
+  /* Easier on the eye across the comp page: looser text and more
+     space between sections. */
+  .comp-cockpit{line-height:1.55}
+  .comp-cockpit h2{margin-top:24px}
+}
+@media (min-width:1100px){
+  /* Board zone becomes a full-width centred hero row; Items and Plan
+     share the row below; More keeps its full-width row. */
+  .cockpit{grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:22px}
+  .zone-board{grid-column:1 / -1}
+  .zone-more{grid-column:1 / -1}
+}

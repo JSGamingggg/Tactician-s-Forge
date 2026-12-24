@@ -1768,3 +1768,57 @@ html.bigtext body{zoom:1.18}
   .comp-cockpit .zone-plan{grid-area:plan; min-width:0}
   .comp-cockpit .zone-more{grid-area:more; min-width:0}
 }
+
+/* ============================================================
+   Comp detail follow-up (24 Dec 2026, Jordon): "move the copy
+   code to just a button under the win, avg, placement etc."
+   and "clean up all the bottom portion under the hex board".
+   Desktop only — phones/APK untouched.
+   - The big comp-code panel under the board is gone: the panel
+     dissolves and only its Copy button remains, sitting in the
+     right-hand column directly under the AVG / TOP 4 / WIN /
+     GAMES stack. The code string, heading and explainer no
+     longer render on desktop (the button still copies the
+     full code; the share card keeps its own copy button).
+     Row 3 is max-content and row 4 is 1fr so the tall board
+     zone spanning both rows cannot push the button away from
+     the stats — the 1fr row absorbs the extra height.
+   - The no-code fallback panel keeps its honest "no code can
+     be built" notice, as a compact card under the board.
+   - Bottom tidy: the Board / Items / Plan / More zones become
+     even-rhythm columns (one 16px gap, stray child margins
+     neutralised, collapsible toggles flush), and the Plan
+     column stretches to the row height with Pivot options
+     anchored to its foot — no more dead void under the
+     pivots when the Items column runs longer.
+   ============================================================ */
+@media (min-width:1100px){
+  .comp-cockpit{grid-template-rows:auto auto max-content 1fr auto auto;
+    grid-template-areas:
+    "actions actions actions actions"
+    "head head head head"
+    "unlock board board stats"
+    "unlock board board copy"
+    "items items plan plan"
+    "more more more more"}
+  /* --- Copy code: just a button under the stats --- */
+  .comp-cockpit>.comp-code-panel{display:contents}
+  .comp-code-panel:has(.copy-code-btn) .comp-code-head,
+  .comp-code-panel:has(.copy-code-btn) .comp-code-text,
+  .comp-code-panel:has(.copy-code-btn)>p{display:none}
+  .comp-code-panel .copy-code-btn{grid-area:copy; align-self:start; margin:0; width:100%}
+  .comp-cockpit>.comp-code-panel:not(:has(.copy-code-btn)){
+    display:block; grid-column:2/4; grid-row:4; align-self:start; margin:0}
+  /* --- Bottom tidy: even rhythm through the lower zones --- */
+  .comp-cockpit .zone-board,.comp-cockpit .zone-items,
+  .comp-cockpit .zone-plan,.comp-cockpit .zone-more{
+    display:flex; flex-direction:column; gap:16px}
+  .comp-cockpit .zone-board>*,.comp-cockpit .zone-items>*,
+  .comp-cockpit .zone-plan>*,.comp-cockpit .zone-more>*{
+    margin-top:0!important; margin-bottom:0!important}
+  .comp-cockpit .collapse-toggle{margin:0}
+  .comp-cockpit .collapsible-body{margin-top:10px}
+  /* Plan column fills the row; pivots sit at its foot */
+  .comp-cockpit .zone-plan{align-self:stretch}
+  .comp-cockpit .zone-plan:has(>a.comp-row)>h2:last-of-type{margin-top:auto!important}
+}

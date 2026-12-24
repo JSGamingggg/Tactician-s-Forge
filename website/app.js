@@ -1679,6 +1679,16 @@ function collapsibleHtml(title, meta, bodyHtml) {
     <div class="collapsible-body">${bodyHtml}</div>
   </div>`;
 }
+/* Desktop comp detail (24 Dec 2026, Jordon): on PC every content
+   section under the hex board starts collapsed behind the same
+   toggle header and opens on click. Below the desktop breakpoint
+   the plain HTML is used, so phones render exactly as before. */
+function detailDesktop() {
+  return typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(min-width:1100px)").matches;
+}
+function detailSectionHtml(title, meta, bodyHtml, plainHtml) {
+  return detailDesktop() ? collapsibleHtml(title, meta, bodyHtml) : plainHtml;
+}
 document.addEventListener("click", e => {
   const b = e.target && e.target.closest ? e.target.closest(".collapse-toggle") : null;
   if (!b) return;
@@ -1839,11 +1849,11 @@ function unlockPathHtml(c) {
     ${rows}
     <p class="kv" style="margin-top:8px"><b>Until they unlock:</b> ${subs.length ? "field the opener — " + esc(subs.join(", ")) + " — and hold items on the opener holder, then swap across." : "field your strongest shop units and hold items on a temporary holder, then swap across."} <span class="pill">Curated</span></p></div>`;
 }
-function honestNumbersHtml(c) {
+function honestNumbersHtml(c, bare) {
   const sample = hasRealStats(c)
     ? fmtNum(c.games) + " games (" + sampleBand(c) + "), patch " + (c.env === "pbe" ? pbePatchLabel() : livePatchLabel())
     : "no ranked games behind this guide yet — stats forming, so no figures are shown";
-  return `<div class="card honest-numbers"><h3>Honest numbers</h3>
+  return `<div class="card honest-numbers">${bare ? "" : "<h3>Honest numbers</h3>"}
     <p class="kv"><span class="pill">Match sample</span> Avg / top 4 / win / pick: ${esc(sample)}.</p>
     <p class="kv"><span class="pill">Calculated</span> Tier is calculated from avg place (S ≤ 4.15 · A ≤ 4.42 · B ≤ 4.68 · else C); contested band is calculated from pick rate.</p>
     <p class="kv"><span class="pill">Curated</span> Board, items, augments and level guide are curated guidance, not measured results.</p>
@@ -1945,9 +1955,10 @@ function pivotOptions(c) {
     .sort((a, b) => (b.shared - a.shared) || ((a.o.avgPlacement ?? 99) - (b.o.avgPlacement ?? 99)))
     .slice(0, 3);
   if (!scored.length) return "";
-  return `<h2>Pivot options — if this comp is taken</h2>
+  const body = `
     <p class="muted small" style="margin-bottom:8px">Comps that share this carry or most of this board, so the switch costs the fewest units:</p>
     ${scored.map(({ o, shared, sameCarry }) => `<a class="row comp-row" href="#/comp/${encodeURIComponent(o.id)}" aria-label="Open ${esc(o.title)}"><span class="body"><b>${esc(o.title)} <span class="chev">›</span></b><span>${esc(tierText(o.tier))} · ${hasRealStats(o) ? "avg " + esc(String(o.avgPlacement)) + " · " + esc(fmtNum(o.games)) + " games (" + esc(sampleBand(o)) + ")" : "stats forming"} · ${sameCarry ? "same carry (" + esc(o.carryName) + ")" : shared + " shared units"}</span>${compRosterHtml(o)}</span></a>`).join("")}`;
+  return detailSectionHtml("Pivot options — if this comp is taken", "cheapest switches", body, `<h2>Pivot options — if this comp is taken</h2>${body}`);
 }
 /* root: optional container (Browse right pane does not use comps, but the
    same pattern keeps the full-page and pane renders identical). */
@@ -2421,7 +2432,7 @@ function compUnlocksHtml(c) {
   if (!locked.length) return "";
   return `<div class="comp-meta">🔓 Unlocks in this comp: ${locked.map(u => `<b>${esc(u.name)}</b> — ${esc(u.condition)}${u.level ? " · Level " + esc(String(u.level)) + " required" : ""}`).join(" · ")}</div>`;
 }
-function itemsByRoleHtml(c) {
+function itemsByRoleHtml(c, bare) {
   const r = itemRolesFor(c);
   const group = (label, cls, list, note) => list.length ? `
     <div class="role-group">
@@ -2433,7 +2444,7 @@ function itemsByRoleHtml(c) {
     + group("✦ Other item holders", "", r.other, "— spare completed items sit here, never split them");
   if (!body) return "";
   return `<section class="items-by-role" aria-label="Items by role">
-    <h2>Items by role — carry, tank &amp; holders</h2>
+    ${bare ? "" : "<h2>Items by role — carry, tank &amp; holders</h2>"}
     <p class="muted small" style="margin-bottom:8px">Every item on this board, grouped by who holds it. Tank items are part of the comp — slam them on the frontline holders, do not leave them on the bench. <span class="pill">Curated</span></p>
     ${body}
   </section>`;
@@ -2733,6 +2744,27 @@ function renderCompDetail(id) {
                + conditional logic + pivot options
        More  = honest numbers + trust/contested lines + patch chips +
                overlay + share card + save actions */
+  /* Desktop-collapsed sections (24 Dec 2026, Jordon): on PC the
+     long sections under the hex board sit behind the standard
+     toggle headers and start collapsed; phones keep the plain
+     rendering they have always had inside the zone tabs. */
+  const openerBody = `
+        <p class="muted small" style="margin-bottom:6px">Early holders only — these are swapped out for the final board above, they are not part of the finished army.</p>
+        <div class="roster">${(c.early || []).filter(u => unlockLevel(u.unit) <= 5).map(u => faceHtml(champIcon19(u.unit), u.unit, COST[(D19.championCosts && D19.championCosts[u.unit]) || 3] || "c1", u.items)).join("") || `<span class="muted">—</span>`}</div>
+        ${(c.early || []).some(u => (u.items || []).length) ? `<p class="muted small" style="margin-top:6px">${(c.early || []).filter(u => (u.items || []).length).map(u => esc(u.unit) + ": " + esc(u.items.join(", "))).join(" · ")}</p>` : ""}`;
+  const openerHtml = detailSectionHtml("Opener — temporary units", "early holders", openerBody, `<h2>Opener — temporary units</h2>${openerBody}`);
+  const levelUpsBody = c.levelUps && c.levelUps.length ? `<div class="roster">${c.levelUps.map(u => faceHtml(champIcon19(u), u, COST[(D19.championCosts && D19.championCosts[u]) || 3] || "c1")).join("")}</div>` : "";
+  const levelUpsHtml = c.levelUps && c.levelUps.length ? detailSectionHtml("Level-up units", c.levelUps.length + " units", levelUpsBody, `<h2>Level-up units</h2>${levelUpsBody}`) : "";
+  const patchChips = patchChangeChipsHtml(c);
+  const patchHtml = patchChips ? detailSectionHtml("Patch changes", "", `<p style="margin-bottom:10px">${patchChips}</p>`, `<h2>Patch changes</h2><p style="margin-bottom:10px">${patchChips}</p>`) : "";
+  const shareInner = `
+          <p class="meta" style="margin-bottom:10px">Copy the Team Planner code to paste in TFT, share the board as an image, or copy a ready-made Discord post with the code and link. Codes carry champions only — no items, stars or positions.</p>
+          ${copyCodeBtnHtml(c)}
+          <button class="btn teal-o block" data-sharelink="${esc(c.id)}" style="margin-bottom:8px">🔗 Copy share link</button>
+          <button class="btn teal-o block" data-shareimage="${esc(c.id)}" style="margin-bottom:8px">🖼️ Share board image</button>
+          <button class="btn ghost block" data-discordcopy="${esc(c.id)}">💬 Copy for Discord</button>
+          <p class="muted small" style="margin-top:8px; overflow-wrap:anywhere">https://js-tft.co.uk/#/comp/${esc(c.id)}</p>`;
+  const shareHtml = detailSectionHtml("Share this comp", "code, image & Discord post", `<div class="card share-card">${shareInner}\n        </div>`, `<div class="card share-card">\n          <h3 style="margin-bottom:6px">Share this comp</h3>${shareInner}\n        </div>`);
   const boardZone = `
         <h2>Hex board — frontline top, backline bottom${hexMirroredFor(c) ? " (mirrored)" : ""}</h2>
         <div class="chips hex-view-chips" role="group" aria-label="Board side variants">
@@ -2743,37 +2775,26 @@ function renderCompDetail(id) {
         ${hexWhy ? collapsibleHtml("Why here? — positioning", "plain-English reasons", hexWhy) : ""}
         ${compVariantsHtml(c)}`;
   const itemsZone = `
-        ${itemsByRoleHtml(c)}
-        ${carries.length ? `<h2>Carry</h2>${carries.map(h => unitRowHtml(h, c)).join("")}` : ""}
+        ${itemsByRoleHtml(c) ? detailSectionHtml("Items by role — carry, tank & holders", "grouped by who holds them", itemsByRoleHtml(c, true), itemsByRoleHtml(c)) : ""}
+        ${carries.length ? detailSectionHtml("Carry", carries.length + (carries.length === 1 ? " carry" : " carries"), carries.map(h => unitRowHtml(h, c)).join(""), `<h2>Carry</h2>${carries.map(h => unitRowHtml(h, c)).join("")}`) : ""}
         ${collapsibleHtml("Units & items", (c.hex || []).length + " units", (c.hex || []).map(h => unitRowHtml(h, c)).join(""))}
         ${(c.augments || []).length ? collapsibleHtml("Augments", c.augments.length + " augments", `<p class="muted small" style="margin-bottom:8px">Listed augments for this comp. No augment win-rates are shown — that data does not exist in the feed. <span class="pill">Curated</span></p><div class="tag-row">${c.augments.map(n => `<button type="button" class="item-chip" data-pop="aug:${esc(n)}">${augThumbHtml(n)}${esc(n)}</button>`).join("")}</div>`) : ""}
         ${(c.carousel || []).length ? collapsibleHtml("Carousel priority", c.carousel.length + " items", `<div class="tag-row">${c.carousel.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>`) : ""}`;
   const planZone = `
         ${collapsibleHtml("Game plan", "how this comp plays", gamePlanHtml(c, progression))}
         ${collapsibleHtml("Stage-by-stage boards", progression.length + " stages", `<p class="muted small">The board to aim for at each level — keep, add and remove from the level before. Built from this comp's own opener, final board and level-up units. <span class="pill">Calculated</span></p>${stageHtml || `<p class="muted">No level guide for this comp yet.</p>`}`)}
-        <h2>Opener — temporary units</h2>
-        <p class="muted small" style="margin-bottom:6px">Early holders only — these are swapped out for the final board above, they are not part of the finished army.</p>
-        <div class="roster">${(c.early || []).filter(u => unlockLevel(u.unit) <= 5).map(u => faceHtml(champIcon19(u.unit), u.unit, COST[(D19.championCosts && D19.championCosts[u.unit]) || 3] || "c1", u.items)).join("") || `<span class="muted">—</span>`}</div>
-        ${(c.early || []).some(u => (u.items || []).length) ? `<p class="muted small" style="margin-top:6px">${(c.early || []).filter(u => (u.items || []).length).map(u => esc(u.unit) + ": " + esc(u.items.join(", "))).join(" · ")}</p>` : ""}
-        ${c.levelUps && c.levelUps.length ? `<h2>Level-up units</h2><div class="roster">${c.levelUps.map(u => faceHtml(champIcon19(u), u, COST[(D19.championCosts && D19.championCosts[u]) || 3] || "c1")).join("")}</div>` : ""}
+        ${openerHtml}
+        ${levelUpsHtml}
         ${condLogic ? collapsibleHtml("If you get it", "emblem, artifact, opener & augment calls", condLogic) : ""}
         ${pivotOptions(c)}`;
   const moreZone = `
-        ${honestNumbersHtml(c)}
+        ${detailSectionHtml("Honest numbers", "", honestNumbersHtml(c, true), honestNumbersHtml(c))}
         <button type="button" class="btn rb-overlay-cta" data-comp-overlay="${esc(c.id)}">▶ PLAY THIS COMP IN OVERLAY</button>
         <p class="muted small trust-line" style="margin-bottom:6px">${esc(compTrustText(c))}. ${hasRealStats(c) ? "Trend is avg-place change vs the last update (lower avg place is better)." : "Stats will appear here once ranked games back this comp."} The data does not carry a rank band, so none is shown.</p>
         <p class="muted small" style="margin-bottom:10px">Contested: <b>${esc(contestedBand(c))}</b>${hasRealStats(c) ? " (from pick rate " + esc(String(c.pickRate)) + "%)" : ""} · Difficulty: <b>${esc(c.difficulty || "Not stated")}</b></p>
-        ${patchChangeChipsHtml(c) ? `<h2>Patch changes</h2><p style="margin-bottom:10px">${patchChangeChipsHtml(c)}</p>` : ""}
+        ${patchHtml}
         <p class="comp-actions"><button class="btn ${favd ? "gold" : "ghost"}" data-fav="comps:${esc(c.id)}">${favd ? "★ Saved" : "☆ Save comp"}</button> <button class="btn ghost" data-comp-overlay="${esc(c.id)}">📌 Pin to Overlay</button> <button class="btn ghost" data-compare="${esc(c.id)}">⚖️ ${compareIds.includes(c.id) ? "In compare" : "Compare"}</button> <button class="btn ghost" data-copylink="${esc(c.id)}">🔗 Copy link</button></p>
-        <div class="card share-card">
-          <h3 style="margin-bottom:6px">Share this comp</h3>
-          <p class="meta" style="margin-bottom:10px">Copy the Team Planner code to paste in TFT, share the board as an image, or copy a ready-made Discord post with the code and link. Codes carry champions only — no items, stars or positions.</p>
-          ${copyCodeBtnHtml(c)}
-          <button class="btn teal-o block" data-sharelink="${esc(c.id)}" style="margin-bottom:8px">🔗 Copy share link</button>
-          <button class="btn teal-o block" data-shareimage="${esc(c.id)}" style="margin-bottom:8px">🖼️ Share board image</button>
-          <button class="btn ghost block" data-discordcopy="${esc(c.id)}">💬 Copy for Discord</button>
-          <p class="muted small" style="margin-top:8px; overflow-wrap:anywhere">https://js-tft.co.uk/#/comp/${esc(c.id)}</p>
-        </div>
+        ${shareHtml}
         <div style="margin-top:14px">${favStarBtn("comps", c.id, "Save comp")}</div>
         <p class="muted small" style="margin-top:12px">Set ${LIVE_SET_NUM} · ${esc(c.env === "pbe" ? "PBE" : "LIVE")}<br>Made By JS96 + MK</p>`;
   $("#view").innerHTML = `

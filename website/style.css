@@ -1667,3 +1667,104 @@ html.bigtext body{zoom:1.18}
   .zone-board{grid-column:1 / -1}
   .zone-more{grid-column:1 / -1}
 }
+
+/* ============================================================
+   Desktop readability + comp-detail restructure (24 Dec 2026, Jordon)
+   "Increase sizes for easy reading" on PC, plus the comp page
+   layout he asked for: unlock path down the LEFT of the hex
+   board, stats down the RIGHT, board centred at the top with
+   the comp-code panel directly underneath it. Desktop only —
+   nothing below 1024px changes, so phones (and the APK, which
+   mirrors the phone layout) are untouched.
+   ============================================================ */
+@media (min-width:1024px){
+  /* --- Type scale: ~20% larger text across the desktop site --- */
+  body{font-size:18px; line-height:1.5}
+  h1{font-size:31px}
+  h2{font-size:19px}
+  .sub{font-size:15px}
+  .small{font-size:14px}
+  .card{padding:18px}
+  .card h3{font-size:19px}
+  .card .meta{font-size:15px; line-height:1.45}
+  .kv{font-size:16px; line-height:1.5}
+  .pill{font-size:13.5px; padding:4px 12px}
+  .chip{font-size:15px; padding:9px 16px}
+  .btn{font-size:17px; padding:14px 22px}
+  .item-chip{font-size:15px; padding:7px 13px 7px 7px}
+  .stats label{font-size:12.5px}
+  .stats b{font-size:19px}
+  .stats>div{padding:12px 6px}
+  .search,.sel{font-size:16px}
+  .env-toggle button{font-size:15px; padding:10px 18px}
+  .tier-chip{font-size:15px; padding:10px 16px}
+  .tier-chip b{font-size:13.5px}
+  .site-footer{font-size:13.5px}
+  .logo b{font-size:19px}
+  .logo small{font-size:13.5px}
+  .header-about{font-size:15.5px}
+  /* Comps list cards: the 22 Dec density squeeze relaxes on
+     desktop — same data, readable size, more air around it. */
+  .comp-grid{gap:12px}
+  .comp-card{padding:15px 17px; border-radius:14px}
+  .comp-card .comp-top b{font-size:17.5px}
+  .comp-card .comp-meta{font-size:14px; line-height:1.45; margin-top:3px}
+  .comp-card .roleline{font-size:15px; line-height:1.45; margin-top:3px}
+  .comp-card .comp-traits{gap:6px; margin-top:8px}
+  .comp-card .comp-traits .pill,.comp-card .tag-line .pill,.comp-card .patch-chips .pill{padding:3px 10px; font-size:13px}
+  .comp-card .roster{margin-top:8px; gap:6px}
+  .comp-card .roster .face{width:34px; height:34px; border-radius:8px}
+  .comp-card .roster .face .init{font-size:12.5px}
+  .comp-card .comp-src{font-size:13px; margin-top:7px}
+  .comp-card .trust-line{font-size:13px}
+  .comp-card-copy{font-size:15.5px}
+  /* Generic rows (Browse lists, Solver / finder results) */
+  .row .body b{font-size:17px}
+  .row .body span{font-size:14.5px; line-height:1.4}
+  .unit .nm{font-size:14px}
+  .unit .sub2{font-size:13.5px}
+  .urow{padding:11px 14px}
+  .urow .ubody b{font-size:17px}
+  .urow .ubody span{font-size:14.5px; line-height:1.4}
+  /* Comp detail text */
+  .comp-code-text{font-size:15px; padding:12px 14px}
+  .lvl-name{font-size:14px}
+  .stage-head b{font-size:16.5px}
+}
+@media (min-width:1100px){
+  /* Rail (sidebar) text up with the rest of the desktop scale */
+  .rail-dests a{font-size:16px; padding:14px 12px}
+  .rail .brand b{font-size:19px}
+  .rail .principles{font-size:12.5px}
+  .rail .patchbox .h-label{font-size:12px}
+
+  /* --- Comp detail: three-column hero (Jordon 24 Dec 2026) ---
+     Unlock path LEFT, hex board CENTRE-TOP with the comp-code
+     panel directly below it, stats RIGHT stacked vertically.
+     Items and Plan share the row underneath; More keeps the
+     full-width row. Same zones, same content — layout only.
+     The .cockpit wrapper dissolves (display:contents) so its
+     zone panels become direct items of this grid. */
+  .comp-cockpit{display:grid; align-items:start; gap:16px 22px;
+    grid-template-columns:minmax(0,300px) minmax(0,1fr) minmax(0,1fr) minmax(0,250px);
+    grid-template-areas:
+      "actions actions actions actions"
+      "head head head head"
+      "unlock board board stats"
+      "unlock code code stats"
+      "items items plan plan"
+      "more more more more"}
+  .comp-cockpit>.comp-actions{grid-area:actions; margin:0}
+  .comp-cockpit>.cockpit-head{grid-area:head; margin:0}
+  .comp-cockpit>.unlock-path{grid-area:unlock; margin:0; width:auto}
+  .comp-cockpit>.stats{grid-area:stats; margin:0; flex-direction:column}
+  .comp-cockpit>.stats>div{padding:13px 8px}
+  .comp-cockpit>.stats>div+div{border-left:none; border-top:1px solid var(--line)}
+  .comp-cockpit>.notice{grid-area:stats; margin:0}
+  .comp-cockpit>.comp-code-panel{grid-area:code; margin:0; width:auto}
+  .comp-cockpit>.cockpit{display:contents}
+  .comp-cockpit .zone-board{grid-area:board; min-width:0}
+  .comp-cockpit .zone-items{grid-area:items; min-width:0}
+  .comp-cockpit .zone-plan{grid-area:plan; min-width:0}
+  .comp-cockpit .zone-more{grid-area:more; min-width:0}
+}

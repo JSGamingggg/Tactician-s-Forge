@@ -1822,3 +1822,11 @@ html.bigtext body{zoom:1.18}
   .comp-cockpit .zone-plan{align-self:stretch}
   .comp-cockpit .zone-plan:has(>a.comp-row)>h2:last-of-type{margin-top:auto!important}
 }
+
+/* --- Bug fix (27 Dec 2026 audit): the Copy code and Compare buttons
+   under each comp card were covered by the next card — .comp-card
+   {height:100%} stretched the card link over them, so taps hit the
+   next card instead of the button. Flex column keeps the card
+   filling its row while the buttons stay in flow and tappable. --- */
+.comp-card-wrap{display:flex; flex-direction:column}
+.comp-card-wrap .comp-card{height:auto; flex:1 1 auto}

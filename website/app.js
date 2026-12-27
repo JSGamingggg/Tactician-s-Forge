@@ -982,6 +982,17 @@ function compOfTheDay() {
   }
   return pool.slice().sort(byResults)[0];
 }
+/* Patch stamp on the Tonight home (Reborn design, 22 Dec 2026).
+   Restored 27 Dec 2026: the definition was dropped from app.js while
+   renderHome kept calling it, which threw a ReferenceError and left
+   the Tonight page blank on web and in the APK WebView. */
+function homePatchStampHtml() {
+  const liveGames = ((COMPS && COMPS.live) || []).reduce((s, c) => s + (Number(c.games) || 0), 0);
+  return `<div class="rb-stamp">
+    <div class="rb-stamp-main">PATCH ${esc(livePatchLabel())} · LIVE</div>
+    <div class="rb-stamp-sub">Data ${esc(relAgo(compsStampFor("live")))}${liveGames ? " · " + esc(fmtNum(liveGames)) + " games" : ""} · PBE ${esc(pbePatchLabel())} separate</div>
+  </div>`;
+}
 function homeCotdHtml() {
   const c = compOfTheDay();
   if (!c) return "";

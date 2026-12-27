@@ -46,6 +46,109 @@ def catalog_sha256(path):
     return hashlib.sha256(blob).hexdigest()
 
 
+def strip_js_noncode(js):
+    """Blank out comments, string literals, template-literal text and
+    regex literals, leaving only executable code (template ${...}
+    interpolations are kept). Lets the undefined-call check below scan
+    real code without prose false positives."""
+    out = []
+    i, n = 0, len(js)
+    stack = []  # 'tpl' for a template literal, int brace-depth in ${...}
+    state = "code"
+    in_class = False
+    last_sig = ""
+    last_word = ""
+    word_buf = ""
+    regex_prev_chars = set("(=,:[!&|?{};+-*%~^<>")
+    regex_prev_words = {"return", "typeof", "case", "in", "of", "new",
+                        "delete", "void", "instanceof", "yield", "await",
+                        "do", "else"}
+    while i < n:
+        ch = js[i]
+        nxt = js[i + 1] if i + 1 < n else ""
+        if state == "code":
+            if ch == "/" and nxt == "/":
+                state = "line"; i += 2; continue
+            if ch == "/" and nxt == "*":
+                state = "block"; i += 2; continue
+            if ch == "/" and (last_sig in regex_prev_chars
+                              or last_word in regex_prev_words
+                              or last_sig == ""):
+                state = "regex"; in_class = False
+                out.append(" "); i += 1; continue
+            if ch == "'":
+                state = "sq"; out.append(" "); i += 1; continue
+            if ch == '"':
+                state = "dq"; out.append(" "); i += 1; continue
+            if ch == "`":
+                stack.append("tpl"); state = "tpl"
+                out.append(" "); i += 1; continue
+            if stack and stack[-1] != "tpl":
+                if ch == "{":
+                    stack[-1] += 1
+                elif ch == "}":
+                    stack[-1] -= 1
+                    if stack[-1] == 0:
+                        stack.pop(); state = "tpl"
+                        out.append(" "); i += 1; continue
+            out.append(ch)
+            if ch.isalnum() or ch in "_$":
+                word_buf += ch
+                last_sig = ch
+            else:
+                if word_buf:
+                    last_word = word_buf; word_buf = ""
+                if not ch.isspace():
+                    last_sig = ch
+            i += 1; continue
+        if state == "line":
+            if ch == "\n":
+                state = "code"; out.append(ch)
+            else:
+                out.append(" ")
+            i += 1; continue
+        if state == "block":
+            if ch == "*" and nxt == "/":
+                state = "code"; i += 2; continue
+            out.append("\n" if ch == "\n" else " ")
+            i += 1; continue
+        if state == "regex":
+            if ch == "\\":
+                out.append("  "); i += 2; continue
+            if ch == "[":
+                in_class = True
+            elif ch == "]":
+                in_class = False
+            elif ch == "/" and not in_class:
+                state = "code"; last_sig = "/"; last_word = ""; word_buf = ""
+                out.append(" "); i += 1; continue
+            elif ch == "\n":
+                state = "code"; out.append(ch); i += 1; continue
+            out.append(" ")
+            i += 1; continue
+        if state in ("sq", "dq"):
+            q = "'" if state == "sq" else '"'
+            if ch == "\\":
+                out.append("  "); i += 2; continue
+            if ch == q:
+                state = "code"; last_sig = q; last_word = ""; word_buf = ""
+            out.append(" ")
+            i += 1; continue
+        if state == "tpl":
+            if ch == "\\":
+                out.append("  "); i += 2; continue
+            if ch == "`":
+                stack.pop(); state = "code"; last_sig = "`"
+                last_word = ""; word_buf = ""
+                out.append(" "); i += 1; continue
+            if ch == "$" and nxt == "{":
+                stack.append(1); state = "code"
+                out.append(" "); i += 2; continue
+            out.append("\n" if ch == "\n" else " ")
+            i += 1; continue
+    return "".join(out)
+
+
 def main(argv):
     site = argv[1] if len(argv) > 1 else os.path.dirname(os.path.abspath(__file__))
     errors = []
@@ -102,6 +205,43 @@ def main(argv):
     for rel in ("index.html", "app.js"):
         if re.search(r"favorit", served[rel], re.I):
             errors.append("US spelling 'favorite' in %s (use favourites)" % rel)
+
+    # --- app.js: no calls to undefined functions -------------------------
+    # 27 Dec 2026: renderHome() called homePatchStampHtml() after its
+    # definition was dropped from app.js. The ReferenceError killed the
+    # render, leaving the Tonight home blank on the website AND in the
+    # APK (same app.js in a WebView), while every other check passed.
+    # Catch the whole class: a bare identifier call in app.js code with
+    # no definition in the file and not a browser/JS builtin.
+    JS_BUILTINS = {
+        "if", "for", "while", "switch", "catch", "return", "typeof", "new",
+        "do", "else", "function", "var", "let", "const", "of", "in",
+        "instanceof", "void", "delete", "yield", "await", "case",
+        "Number", "String", "Boolean", "Array", "Object", "Math", "JSON",
+        "Date", "Promise", "Set", "Map", "WeakMap", "WeakSet", "parseInt",
+        "parseFloat", "isNaN", "isFinite", "encodeURIComponent",
+        "decodeURIComponent", "encodeURI", "decodeURI", "fetch",
+        "setTimeout", "setInterval", "clearTimeout", "clearInterval",
+        "requestAnimationFrame", "cancelAnimationFrame", "alert", "confirm",
+        "prompt", "URL", "URLSearchParams", "Intl", "RegExp", "Error",
+        "TypeError", "RangeError", "Symbol", "Blob", "File", "FileReader",
+        "Image", "Event", "CustomEvent", "DOMParser", "AbortController",
+        "structuredClone", "queueMicrotask", "atob", "btoa", "Notification",
+        "TextEncoder", "TextDecoder", "FormData", "Uint8Array",
+        "ArrayBuffer", "Proxy", "Reflect",
+    }
+    code = strip_js_noncode(served["app.js"])
+    defined = set(re.findall(r"function\s+([A-Za-z_$][\w$]*)\s*\(", code))
+    defined |= set(re.findall(r"(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=",
+                              code))
+    defined |= set(re.findall(
+        r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?function", code))
+    defined |= set(re.findall(
+        r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*\([^()]*\)\s*\{", code))
+    for name in sorted(set(re.findall(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(",
+                                      code))):
+        if name not in defined and name not in JS_BUILTINS:
+            errors.append("app.js calls undefined function %s()" % name)
 
     # --- no accounts (removed 7 Dec 2026) --------------------------------
     # No sign-in UI, no account script/config in the served tree, and no

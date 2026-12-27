@@ -49,7 +49,6 @@ android {
       return fallback
     }
     val resolvedGithubRepo = resolveBuildSecret("GITHUB_REPO", "GITHUB_REPOSITORY", fallback = "JSGamingggg/Tactician-s-Forge")
-    val resolvedGithubToken = resolveBuildSecret("GITHUB_TOKEN", "GH_RELEASE_TOKEN", "GITHUB_PAT", "GH_TOKEN", "GITHUB_SECRET")
 
     applicationId = "com.aistudio.tftforge.kxmzpq"
     minSdk = 24
@@ -61,7 +60,6 @@ android {
     buildConfigField("String", "GIT_COMMIT_SHA", "\"$ciGitCommitSha\"")
     buildConfigField("long", "BUILD_TIMESTAMP_MS", "${ciBuildTimestampMs}L")
     buildConfigField("String", "RESOLVED_GITHUB_REPO", "\"$resolvedGithubRepo\"")
-    buildConfigField("String", "RESOLVED_GITHUB_TOKEN", "\"$resolvedGithubToken\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -77,6 +75,15 @@ android {
       keyPassword = System.getenv("KEY_PASSWORD")
     }
     create("debugConfig") {
+      // NOTE (audit #20/#107, 27 Dec 2026): despite the name, this is the
+      // ESTABLISHED update key for the rolling latest-apk channel — its
+      // SHA-1 is pinned in CI (build-apk.yml) and every installed copy
+      // verifies updates against it. The "android" passwords are the
+      // Android-standard debug-keystore passwords (public knowledge, not
+      // a secret). Do NOT rotate or replace this key casually: changing
+      // it breaks in-place updates for every installed copy. A proper
+      // release-signing migration is planned work (#107), sequenced
+      // deliberately, not improvised here.
       storeFile = file("${rootDir}/debug.keystore")
       storePassword = "android"
       keyAlias = "androiddebugkey"
@@ -135,10 +142,20 @@ android {
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
 // to match the convention used in Web projects.
+// Audit #20 (27 Dec 2026): GitHub credential keys are on the ignoreList
+// so they can NEVER be generated into BuildConfig — anything in
+// BuildConfig ships inside the APK, readable by anyone who decompiles
+// it, and the CI build environment carries these secrets. The repo is
+// public; the updater runs unauthenticated (see GitHubReleaseUpdater).
 secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("GITHUB_TOKEN")
+  ignoreList.add("GH_RELEASE_TOKEN")
+  ignoreList.add("GITHUB_PAT")
+  ignoreList.add("GH_TOKEN")
+  ignoreList.add("GITHUB_SECRET")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

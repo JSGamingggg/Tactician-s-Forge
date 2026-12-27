@@ -696,19 +696,14 @@ object AppUpdateCoordinator {
     }
 
     suspend fun resolveConfiguredToken(prefsStore: LocalPreferencesStore): String? {
-        val override = GitHubReleaseParser.normalizeGithubToken(prefsStore.getGithubTokenOverride())
-        if (override != null) return override
-        val fromResolvedBuildToken = GitHubReleaseParser.normalizeGithubToken(
-            runCatching { BuildConfig.RESOLVED_GITHUB_TOKEN }.getOrNull()
-        )
-        if (fromResolvedBuildToken != null) return fromResolvedBuildToken
-        val fromGithubToken = GitHubReleaseParser.normalizeGithubToken(
-            runCatching { BuildConfig.GITHUB_TOKEN }.getOrNull()
-        )
-        if (fromGithubToken != null) return fromGithubToken
-        return GitHubReleaseParser.normalizeGithubToken(
-            runCatching { BuildConfig.GH_RELEASE_TOKEN }.getOrNull()
-        )
+        // Audit #20 (27 Dec 2026): NO build-time token. CI used to bake a
+        // GitHub credential into BuildConfig (RESOLVED_GITHUB_TOKEN plus
+        // the secrets-plugin GITHUB_TOKEN / GH_RELEASE_TOKEN fields),
+        // where anyone decompiling the APK could read it. The repo is
+        // public, so update checks run unauthenticated; the only token
+        // honoured now is one the user types into Settings themselves,
+        // stored on their own device only.
+        return GitHubReleaseParser.normalizeGithubToken(prefsStore.getGithubTokenOverride())
     }
 
     suspend fun refreshSettingsSnapshot(context: Context) {

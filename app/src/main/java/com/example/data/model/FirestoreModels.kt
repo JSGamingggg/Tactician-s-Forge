@@ -1,16 +1,16 @@
+// Local data models. The file name is historical: these classes were
+// Firestore documents while the app had accounts. Accounts were
+// removed 7 Dec 2026 and the app has been local-only (DataStore on the
+// device) since; audit #21 (27 Dec 2026) removed the Firebase
+// libraries, the google-services plugin and its fallback config, so
+// nothing in the shipped app talks to Firebase any more.
 package com.example.data.model
 
 import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
 
 @Keep
-@IgnoreExtraProperties
 data class FavoriteCompDoc(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val compId: String = "",
     val environment: String = "LIVE",
@@ -22,29 +22,9 @@ data class FavoriteCompDoc(
     val hexPositions: List<String> = emptyList(),
     val pinnedToOverlay: Boolean = false,
     val notes: String? = null,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMillis: Long? = null,
+    val updatedAtMillis: Long? = null
 ) {
-    fun toCreateMap(uid: String): Map<String, Any> {
-        val base = mutableMapOf<String, Any>(
-            "userId" to uid,
-            "compId" to compId.take(128),
-            "environment" to TftEnvironment.fromRaw(environment).name,
-            "title" to title.trim().take(80),
-            "tier" to TierRank.fromRaw(tier).name,
-            "playstyle" to playstyle.trim().ifBlank { "Flex" }.take(40),
-            "carryName" to carryName.trim().ifBlank { "Carry" }.take(50),
-            "coreUnits" to coreUnits.take(10).map { it.take(160) },
-            "hexPositions" to hexPositions.take(10).map { it.take(160) },
-            "pinnedToOverlay" to pinnedToOverlay,
-            "createdAt" to FieldValue.serverTimestamp(),
-            "updatedAt" to FieldValue.serverTimestamp()
-        )
-        notes?.trim()?.takeIf { it.isNotEmpty() }?.let {
-            base["notes"] = it.take(300)
-        }
-        return base
-    }
 
     fun toMetaComp(): MetaComp = MetaComp(
         id = compId.ifBlank { id },
@@ -78,9 +58,8 @@ data class FavoriteCompDoc(
 
 
 @Keep
-@IgnoreExtraProperties
 data class UserPreferencesDoc(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val themeMode: String = ThemeMode.DARK.name,
     val selectedEnvironment: String = TftEnvironment.LIVE.name,
@@ -90,20 +69,7 @@ data class UserPreferencesDoc(
     val trendingAlertsEnabled: Boolean = true,
     val lastSeenLivePatch: String = "19.1",
     val lastSeenPbePatch: String = "19.2-PBE",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMillis: Long? = null,
+    val updatedAtMillis: Long? = null
 ) {
-    fun toCreateMap(uid: String): Map<String, Any> = mapOf(
-        "userId" to uid,
-        "themeMode" to ThemeMode.fromRaw(themeMode).name,
-        "selectedEnvironment" to TftEnvironment.fromRaw(selectedEnvironment).name,
-        "patchAlertsEnabled" to patchAlertsEnabled,
-        "pbeAlertsEnabled" to pbeAlertsEnabled,
-        "balanceAlertsEnabled" to balanceAlertsEnabled,
-        "trendingAlertsEnabled" to trendingAlertsEnabled,
-        "lastSeenLivePatch" to lastSeenLivePatch.take(32),
-        "lastSeenPbePatch" to lastSeenPbePatch.take(32),
-        "createdAt" to FieldValue.serverTimestamp(),
-        "updatedAt" to FieldValue.serverTimestamp()
-    )
 }

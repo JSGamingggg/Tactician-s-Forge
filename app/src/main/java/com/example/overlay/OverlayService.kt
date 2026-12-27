@@ -914,7 +914,37 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
     private val customWidthDpState = mutableStateOf<Float?>(null)
     private val customHeightDpState = mutableStateOf<Float?>(null)
     private var savedExpandedOriginPx: Pair<Int, Int>? = null
+    // Audit #22 (27 Dec 2026): the bauble position persists on this
+    // device (SharedPreferences) so it survives the overlay service
+    // being stopped or killed — before, it lived only in this field
+    // and reset to the default spot on every relaunch. Geometry only:
+    // the session-only rule governs the pinned comp, not where the
+    // bauble sits. Every assignment is clamped on screen at layout
+    // time, so a stale position from another display can't strand it.
+    private val bubbleGeomPrefs = "tf_overlay_geom"
+    private val bubbleGeomX = "bubble_x"
+    private val bubbleGeomY = "bubble_y"
     private var savedBubblePosPx: Pair<Int, Int>? = null
+        set(value) {
+            field = value
+            if (value != null) {
+                runCatching {
+                    getSharedPreferences(bubbleGeomPrefs, MODE_PRIVATE).edit()
+                        .putInt(bubbleGeomX, value.first)
+                        .putInt(bubbleGeomY, value.second)
+                        .apply()
+                }
+            }
+        }
+
+    private fun loadPersistedBubblePos(): Pair<Int, Int>? = runCatching {
+        val prefs = getSharedPreferences(bubbleGeomPrefs, MODE_PRIVATE)
+        if (prefs.contains(bubbleGeomX) && prefs.contains(bubbleGeomY)) {
+            prefs.getInt(bubbleGeomX, 0) to prefs.getInt(bubbleGeomY, 0)
+        } else {
+            null
+        }
+    }.getOrNull()
     private var lastKnownIsLandscape: Boolean? = null
     private val configurationVersion = mutableIntStateOf(0)
     private val allCompsState = mutableStateOf<List<MetaComp>>(emptyList())
@@ -1719,9 +1749,10 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         }
 
         val defaultBubbleSizePx = dpToPx(OVERLAY_BAUBLE_TOUCH_TARGET_DP)
+        val persistedBubblePos = loadPersistedBubblePos()
         val (initialBubbleX, initialBubbleY) = clampBubbleWindowPosition(
-            desiredX = initialBounds.safeLeftPx + dpToPx(12),
-            desiredY = initialBounds.safeTopPx + dpToPx(18),
+            desiredX = persistedBubblePos?.first ?: (initialBounds.safeLeftPx + dpToPx(12)),
+            desiredY = persistedBubblePos?.second ?: (initialBounds.safeTopPx + dpToPx(18)),
             viewWidthPx = defaultBubbleSizePx,
             viewHeightPx = defaultBubbleSizePx,
             bounds = initialBounds,

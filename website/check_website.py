@@ -242,11 +242,13 @@ def main(argv):
             errors.append("index.html missing %s" % needle)
     if "Sitemap:" not in served["robots.txt"]:
         errors.append("robots.txt missing Sitemap line")
-    if "https://js-tft.co.uk/#/comps" not in served["sitemap.xml"]:
-        errors.append("sitemap.xml missing hash routes")
+    # Audit #63 (27 Dec 2026): fragment URLs in a sitemap are stripped
+    # by crawlers — dead weight that inflates the SEO inventory. The
+    # sitemap must list only real URLs; the hash routes themselves
+    # still have to exist in the app (checked just below).
+    if "js-tft.co.uk/#" in served["sitemap.xml"]:
+        errors.append("sitemap.xml still carries fragment (#) URLs")
     for route in ("builder", "finder"):
-        if "https://js-tft.co.uk/#/" + route not in served["sitemap.xml"]:
-            errors.append("sitemap.xml missing #/%s route" % route)
         if 'page === "%s"' % route not in served["app.js"]:
             errors.append("app.js missing #/%s route" % route)
     # SEO static pages (website-only): when generated pages are present
@@ -274,8 +276,8 @@ def main(argv):
         if needle not in served["app.js"]:
             errors.append("app.js missing data-trust marker %r" % needle)
     for route in ("daily", "tierbuilder", "early"):
-        if "https://js-tft.co.uk/#/" + route not in served["sitemap.xml"]:
-            errors.append("sitemap.xml missing #/%s route" % route)
+        if 'page === "%s"' % route not in served["app.js"]:
+            errors.append("app.js missing #/%s route" % route)
     if "data/teamplanner_codes.json" not in served["sw.js"]:
         errors.append("sw.js CORE missing teamplanner_codes.json")
     build_sh_path = os.path.join(site, "build.sh")

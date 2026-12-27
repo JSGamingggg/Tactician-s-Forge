@@ -213,7 +213,7 @@ nav.bottomnav{position:fixed; left:0; right:0; bottom:0; z-index:40; background:
   user-select:none; -webkit-user-select:none; touch-action:manipulation}
 button.unit{padding:0; text-align:left; width:100%}
 .face-btn{padding:0; background:none; border:0; border-radius:10px; line-height:0}
-.linklike{padding:0; color:var(--text); font:inherit; text-align:left}
+.linklike{padding:9px 3px; margin:-9px 0; color:var(--text); font:inherit; text-align:left}
 /* Augment tier frame — drawn from the catalog tier (the source of truth),
    so the frame always matches the augment's real tier even when Riot's
    single-version icon art is gold-toned. Silver: grey, Gold: gold,
@@ -1103,7 +1103,7 @@ body.overlay-page main{max-width:none; margin:0; padding:0}
 
 /* Personal bundle + daily + tier builder (15 Dec 2026) */
 .plain-list{padding-left:1.2em;line-height:1.7}
-.slam-step{background:var(--card);color:var(--gold);border:1px solid var(--gold-dim);border-radius:6px;width:24px;height:24px;font-weight:700;cursor:pointer;margin:0 4px}
+.slam-step{background:var(--card);color:var(--gold);border:1px solid var(--gold-dim);border-radius:10px;width:40px;height:40px;font-weight:700;font-size:17px;cursor:pointer;margin:0 4px}
 .tier-builder-row{display:flex;gap:10px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0;cursor:pointer;min-height:56px}
 .tier-builder-label{flex:none;width:44px;height:44px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;color:#0a1128;background:var(--gold)}
 .tier-builder-label.tier-A{background:#2dd4bf}.tier-builder-label.tier-B{background:#60a5fa}
@@ -1348,11 +1348,11 @@ header.topbar .brand .sub{display:block; font-size:9px; font-weight:800; letter-
 header.topbar .brand-text{line-height:1.15; white-space:nowrap}
 .topbar-switch{margin-left:auto; display:flex; flex-direction:column; align-items:flex-end; gap:2px}
 .global-patch-note{font-size:10.5px; font-weight:700; color:#C4B5FD}
-.searchbtn{width:38px; height:38px; flex:none; border-radius:12px; border:1.5px solid var(--line);
+.searchbtn{width:44px; height:44px; flex:none; border-radius:12px; border:1.5px solid var(--line);
   background:var(--card2); display:flex; align-items:center; justify-content:center; font-size:16px}
 /* the global switch reuses .env-toggle markup, restyled as a pill */
 .global-patch-switch .env-toggle{display:flex; background:var(--card2); border:1.5px solid var(--line); border-radius:999px; padding:3px; margin:0}
-.global-patch-switch .env-toggle button{font-size:11.5px; font-weight:900; letter-spacing:.05em; padding:6px 11px; border-radius:999px; color:var(--muted)}
+.global-patch-switch .env-toggle button{font-size:11.5px; font-weight:900; letter-spacing:.05em; padding:9px 13px; border-radius:999px; color:var(--muted)}
 .global-patch-switch .env-toggle button.on{background:var(--teal); color:#06251F}
 .global-patch-switch .env-toggle button.on[data-env="pbe"]{background:#C4B5FD; color:#1D1440}
 .env-mirror{font-size:12.5px; color:var(--muted); margin:0 0 10px}
@@ -1463,8 +1463,8 @@ nav.bottomnav a.dest.solver .orb{width:52px; height:52px; border-radius:50%; bac
   header.topbar .brand{font-size:13.5px; gap:7px}
   header.topbar .brand img{width:28px; height:28px}
   header.topbar .brand .sub{font-size:8px}
-  .global-patch-switch .env-toggle button{font-size:10.5px; padding:5px 8px; white-space:nowrap}
-  .searchbtn{width:34px; height:34px}
+  .global-patch-switch .env-toggle button{font-size:10.5px; padding:8px 9px; white-space:nowrap}
+  .searchbtn{width:42px; height:42px}
 }
 @media (max-width:480px){
   /* Wordmark protection: the patch switch takes its own full-width
@@ -1823,10 +1823,152 @@ html.bigtext body{zoom:1.18}
   .comp-cockpit .zone-plan:has(>a.comp-row)>h2:last-of-type{margin-top:auto!important}
 }
 
-/* --- Bug fix (27 Dec 2026 audit): the Copy code and Compare buttons
-   under each comp card were covered by the next card — .comp-card
-   {height:100%} stretched the card link over them, so taps hit the
-   next card instead of the button. Flex column keeps the card
-   filling its row while the buttons stay in flow and tappable. --- */
+/* ================= Improvement pass — 27 Dec 2026 =================
+   Comp list cards rebuilt to the simpler deck anatomy (tier badge,
+   playstyle tag, one stats line, portraits with names/items/stars),
+   bigger phone tap targets, focus visibility, reduced motion. */
+/* --- Comp card anatomy --- */
+.comp-card{contain-intrinsic-size:auto 250px}
+.comp-card .comp-top{justify-content:flex-start}
+.comp-badge{flex:none; width:42px; height:42px; border-radius:11px; display:flex; align-items:center; justify-content:center; font-size:19px; font-weight:900; color:#10131f; background:var(--tierC)}
+.comp-badge.tier-S{background:var(--tierS)}
+.comp-badge.tier-A{background:var(--tierA)}
+.comp-badge.tier-B{background:var(--tierB)}
+.comp-badge.tier-C{background:var(--tierC)}
+.comp-badge.tier-X{background:var(--tierX)}
+.comp-tblock{display:flex; flex-direction:column; min-width:0; flex:1}
+.comp-tblock b{font-size:16px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.comp-ptag{color:var(--teal); font-size:12px; font-weight:700; margin-top:1px}
+.comp-saved{color:var(--gold); font-size:17px; flex:none; line-height:1}
+.comp-card .stats-line{margin-top:8px}
+.diff-pill{text-transform:capitalize; vertical-align:1px}
+.comp-chips{display:flex; flex-wrap:wrap; gap:6px; margin-top:8px}
+.comp-card .unlock-line{margin-top:8px}
+.comp-card .unlock-line b{color:var(--text)}
+/* --- Labelled roster: portrait + stars + items + name per unit --- */
+.roster.labelled{gap:7px; margin-top:10px}
+.roster.labelled .unit-cell{display:flex; flex-direction:column; align-items:center; width:47px}
+.roster.labelled .face{width:42px; height:42px; border-radius:9px}
+.roster.labelled .unit-cell.carry .face{border-color:var(--gold); box-shadow:0 0 0 1.5px var(--gold)}
+.unit-stars{display:block; height:11px; color:var(--gold); font-size:9px; line-height:11px; letter-spacing:1px; margin-top:2px}
+.unit-items{display:flex; gap:2px; height:15px; margin-top:1px}
+.unit-items img{width:15px; height:15px; border-radius:4px; display:block}
+.unit-name{display:block; font-size:10px; color:var(--muted); max-width:47px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; text-align:center}
+/* --- Unlocks guide: rules behind a summary --- */
+.guide-rules{margin:0 0 12px; border:1px solid var(--line); border-radius:12px; padding:8px 14px; background:var(--bg2)}
+.guide-rules summary{cursor:pointer; font-weight:700; color:var(--gold); font-size:14px; padding:8px 0}
+.guide-rules .kv{margin:4px 0 8px}
+/* --- Bigger, clearer tap targets --- */
+#view > section > p:first-of-type > a[href^="#/"]:only-child,
+#view > div > p:first-of-type > a[href^="#/"]:only-child{display:inline-block; padding:10px 12px 10px 0}
+input[type="radio"], input[type="checkbox"]{width:20px; height:20px; accent-color:var(--gold); flex:none}
+/* --- Focus + motion + selection polish --- */
+:focus-visible{outline:2px solid var(--gold); outline-offset:2px}
+::selection{background:var(--gold); color:#131313}
+@media (prefers-reduced-motion: reduce){
+  *, *::before, *::after{transition:none !important; animation:none !important; scroll-behavior:auto !important}
+}
+/* --- Fix (found in the 27 Dec audit, pre-existing): the Copy code and
+   Compare buttons under each comp card were covered by the next card —
+   .comp-card{height:100%} stretched the card link over them, so taps
+   hit the next card instead. Flex column keeps the card filling the
+   row while the buttons stay in flow and tappable. --- */
 .comp-card-wrap{display:flex; flex-direction:column}
 .comp-card-wrap .comp-card{height:auto; flex:1 1 auto}
+
+/* ================= REDESIGN — "Forge, refined" (27 Dec 2026) =================
+   A full visual evolution of the Forge identity: same navy / gold / teal,
+   same logo, same routes and structure — with a deeper backdrop, a
+   crafted-metal card system, gradient tier colours, a floating glass
+   nav dock on phones, and a tighter type scale. Staged for Jordon's
+   before/after approval; not a rebrand. */
+:root{
+  --bg:#070d1f; --bg2:#0b1330; --card:#121b3e; --card2:#1a2450;
+  --line:#303c6e; --line-soft:#232c52;
+  --gold:#f5b82e; --gold-hi:#ffd34d; --gold-deep:#d98e04;
+  --text:#f2f4ff; --muted:#a3abd0; --muted2:#77809f;
+  --radius:18px;
+  --shadow-card:0 12px 28px rgba(1,4,14,.42), inset 0 1px 0 rgba(255,255,255,.045);
+  --shadow-pop:0 22px 48px rgba(1,4,14,.55);
+}
+/* --- Backdrop: layered forge glow over deep navy --- */
+body{
+  background:
+    radial-gradient(1050px 520px at 88% -90px, rgba(45,212,191,.10), rgba(45,212,191,0) 60%),
+    radial-gradient(920px 500px at 6% -70px, rgba(245,184,46,.13), rgba(245,184,46,0) 55%),
+    linear-gradient(180deg, #0a1128 0, #070d1f 360px, #060a18 100%);
+  background-attachment:fixed;
+  font-size:15.5px;
+}
+/* --- Type scale --- */
+h1{font-size:clamp(25px, 6.2vw, 33px); font-weight:850; letter-spacing:-.015em; line-height:1.12; margin:4px 0 6px}
+h2{letter-spacing:-.01em}
+.sub{color:var(--muted); font-size:14.5px}
+.comp-meta, .rb-row-sub, .rb-fav-side, .stats-line{font-variant-numeric:tabular-nums}
+/* --- Top bar: glass --- */
+header.topbar{background:rgba(7,11,26,.86); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); border-bottom:1px solid rgba(245,184,46,.22)}
+header.topbar .brand .sub{color:var(--gold)}
+/* --- Phone nav: floating glass dock --- */
+nav.bottomnav{
+  left:10px; right:10px; bottom:calc(8px + env(safe-area-inset-bottom, 0px));
+  border:1px solid var(--line); border-radius:22px;
+  background:rgba(10,16,38,.92); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
+  box-shadow:var(--shadow-pop);
+}
+nav.bottomnav .nav-in{padding:8px 8px 9px}
+nav.bottomnav a.dest{border-radius:14px; padding:5px 0 4px}
+nav.bottomnav a.dest.on{background:rgba(245,184,46,.12)}
+/* --- Desktop rail --- */
+@media (min-width:900px){
+  .rail{background:linear-gradient(180deg, #0c1434 0%, #080e24 100%); border-right:1px solid var(--line)}
+  .rail-dests a{transition:background .15s ease, color .15s ease}
+  .rail-dests a.on{background:linear-gradient(90deg, rgba(245,184,46,.16), rgba(245,184,46,.05)); box-shadow:inset 0 0 0 1.5px rgba(245,184,46,.45); color:var(--text)}
+}
+/* --- Card system: crafted metal --- */
+.card, .comp-card, .rb-row, .notice, .patch-notes, .guide-rules{
+  background:linear-gradient(180deg, var(--card2), var(--card));
+  border-color:var(--line);
+  box-shadow:var(--shadow-card);
+}
+.comp-card{transition:border-color .15s ease, box-shadow .15s ease, transform .15s ease}
+@media (hover:hover){
+  .comp-card:hover{border-color:var(--gold); box-shadow:0 16px 34px rgba(1,4,14,.5), inset 0 1px 0 rgba(255,255,255,.05); transform:translateY(-2px)}
+  .rb-row:hover{border-color:var(--gold-dim)}
+}
+.rb-sec-head{display:flex; align-items:center; gap:12px; text-transform:uppercase; font-size:13.5px; letter-spacing:.14em}
+.rb-sec-head::after{content:""; flex:1; height:1px; background:linear-gradient(90deg, var(--line), transparent)}
+/* --- Buttons & chips --- */
+.btn{transition:transform .08s ease, background .15s ease, border-color .15s ease, box-shadow .15s ease}
+.btn:active{transform:scale(.98)}
+.btn.gold{background:linear-gradient(180deg, var(--gold-hi), var(--gold-deep)); color:#1a1200; box-shadow:0 8px 20px rgba(245,184,46,.28), inset 0 1px 0 rgba(255,255,255,.35)}
+.btn.ghost{background:rgba(255,255,255,.03)}
+.chip, .tier-chip, .pill{border-color:var(--line)}
+.chip.on, .fav-toggle.on{background:linear-gradient(180deg, var(--gold-hi), var(--gold-deep)); color:#1a1200; border-color:var(--gold-deep)}
+.tier-chip.on{box-shadow:0 6px 16px rgba(1,4,14,.4)}
+/* --- Tier colours: gradient tiles --- */
+.pill.tier-S, .comp-badge.tier-S{background:linear-gradient(180deg, #ffd34d, #eda20a)}
+.pill.tier-A, .comp-badge.tier-A{background:linear-gradient(180deg, #5eead4, #14b8a6)}
+.pill.tier-B, .comp-badge.tier-B{background:linear-gradient(180deg, #93c5fd, #3b82f6)}
+.pill.tier-C, .comp-badge.tier-C{background:linear-gradient(180deg, #c9d1e3, #8b96b0)}
+.pill.tier-X, .comp-badge.tier-X{background:linear-gradient(180deg, #f9a8d4, #ec4899)}
+.comp-badge{box-shadow:inset 0 1px 0 rgba(255,255,255,.35), 0 6px 14px rgba(1,4,14,.35)}
+/* --- Inputs --- */
+input.search, .search-panel input, select.dd-select, input[type="text"], input[type="number"]{
+  background:#0c1633; border:1px solid var(--line); border-radius:14px;
+}
+input.search:focus, .search-panel input:focus, select.dd-select:focus, input[type="text"]:focus, input[type="number"]:focus{
+  outline:none; border-color:var(--gold); box-shadow:0 0 0 3px rgba(245,184,46,.22);
+}
+/* --- Sheets, boards, faces --- */
+.sheet{background:linear-gradient(180deg, var(--bg2), var(--bg)); box-shadow:var(--shadow-pop); border-color:var(--line)}
+.board .cell{border-color:var(--line-soft); background:#0a1230}
+.board .cell.filled{border-color:rgba(245,184,46,.65)}
+.face{box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)}
+/* --- Freshness strip + hero polish --- */
+.tag-row .pill, .fresh-pill{box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+/* --- Desktop scrollbar --- */
+@media (min-width:900px){
+  ::-webkit-scrollbar{width:10px; height:10px}
+  ::-webkit-scrollbar-thumb{background:#2a3560; border-radius:6px; border:2px solid var(--bg)}
+  ::-webkit-scrollbar-track{background:transparent}
+}

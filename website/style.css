@@ -1721,7 +1721,8 @@ html.bigtext body{zoom:1.18}
       "more more more more"}
   .comp-cockpit>.comp-actions{grid-area:actions; margin:0}
   .comp-cockpit>.cockpit-head{grid-area:head; margin:0}
-  .comp-cockpit>.unlock-path{grid-area:unlock; margin:0; width:auto}
+  .comp-cockpit>.left-rail{grid-area:unlock; min-width:0; display:flex; flex-direction:column; gap:14px}
+  .comp-cockpit>.left-rail .unlock-path{margin:0; width:auto}
   .comp-cockpit>.stats{grid-area:stats; margin:0; flex-direction:column}
   .comp-cockpit>.stats>div{padding:13px 8px}
   .comp-cockpit>.stats>div+div{border-left:none; border-top:1px solid var(--line)}
@@ -1936,4 +1937,20 @@ input.search:focus, .search-panel input:focus, select.dd-select:focus, input[typ
   ::-webkit-scrollbar{width:10px; height:10px}
   ::-webkit-scrollbar-thumb{background:#2a3560; border-radius:6px; border:2px solid var(--bg)}
   ::-webkit-scrollbar-track{background:transparent}
+}
+
+/* Gameplan line + derived carousel (Jordon 27 Dec 2026, desktop
+   detail view only — phones keep the layout they have always had).
+   The gameplan cell sits in the stats stack directly under WIN;
+   the derived carousel card sits in the left rail under the unlock
+   path. Both appear only in the >=1100px desktop layout. */
+.stats .gameplan-cell{display:none}
+.desktop-only{display:none}
+@media (min-width:1100px){
+  .desktop-only{display:block}
+  .comp-cockpit>.stats .gameplan-cell{display:block; text-align:left}
+  .comp-cockpit>.stats .gameplan-cell p{margin:3px 0 0; font-size:12.5px; line-height:1.5; font-weight:400}
+}
+@media (max-width:1099px){
+  .left-rail{display:contents}
 }

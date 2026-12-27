@@ -2097,6 +2097,65 @@ function pivotCompList(c) {
     .sort((a, b) => (b.shared - a.shared) || ((a.o.avgPlacement ?? 99) - (b.o.avgPlacement ?? 99)))
     .slice(0, 3);
 }
+/* Gameplan line for the desktop stats stack (Jordon 27 Dec 2026):
+   the comp's own plan text — the first sentence of its first listed
+   tip, else the first sentence of its first level-guide stage tip,
+   else nothing (the caller then shows the playstyle label alone).
+   Verbatim data only: nothing is summarised or invented here. */
+function gameplanLineText(c) {
+  const firstSentence = t => {
+    const txt = String(t || "").trim();
+    if (!txt) return "";
+    const m = txt.match(/^[^.!?]+[.!?]/);
+    return (m ? m[0] : txt).trim();
+  };
+  const tip = (c.tips || []).map(t => t && t.tip).find(Boolean);
+  if (tip) return firstSentence(tip);
+  const stage = (c.levelGuide || []).map(s2 => s2 && s2.tip).find(Boolean);
+  if (stage) return firstSentence(stage);
+  return "";
+}
+/* The detail-page stats strip with the gameplan line sitting
+   directly under the WIN cell (desktop layout stacks the stats
+   vertically; the line is desktop-only CSS, phones keep the plain
+   strip they have always had). */
+function compDetailStatsHtml(c) {
+  const cell = (label, val, cls) => `<div><label>${esc(label)}</label><b class="${cls || ""}">${esc(val)}</b></div>`;
+  const plan = gameplanLineText(c);
+  const planCell = (plan || c.playstyle)
+    ? `<div class="gameplan-cell"><label>Gameplan</label><p>${c.playstyle ? `<b>${esc(c.playstyle)}</b>` : ""}${plan ? `${c.playstyle ? " — " : ""}${esc(plan)}` : ""}</p></div>`
+    : "";
+  return `<div class="stats">${cell("AVG", String(c.avgPlacement))}${cell("TOP 4", String(c.top4Rate) + "%", "gold")}${cell("WIN", String(c.winRate) + "%", "purple")}${planCell}${cell("GAMES", fmtNum(c.games))}</div>`;
+}
+/* Carousel priority, derived (Jordon 27 Dec 2026): component
+   frequency across the carry's and tank's listed items — the same
+   carry/tank the game plan names — using the catalog's own combine
+   recipes. Most-needed component first; ties keep first-seen order.
+   Labelled Calculated like every other derived figure on the site.
+   Renders nothing when the comp's items cannot support it. */
+function carouselDerivedHtml(c) {
+  const hex = c.hex || [];
+  const carry = hex.find(h => h.unit === c.carryName) || hex.find(h => h.carry) || null;
+  const tank = hex.filter(h => h !== carry && (h.items || []).length)
+    .sort((a, b) => (a.row ?? 9) - (b.row ?? 9))[0] || null;
+  const holders = [carry, tank].filter(Boolean);
+  if (!holders.length) return "";
+  const counts = new Map();
+  let resolved = 0;
+  holders.forEach(h => (h.items || []).forEach(name => {
+    const it = (D19.items || []).find(x => x.name === name);
+    const parts = (it && it.combine) || [];
+    if (parts.length) resolved++;
+    parts.forEach(p => counts.set(p, (counts.get(p) || 0) + 1));
+  }));
+  if (!resolved || !counts.size) return "";
+  const order = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  return `<div class="card carousel-derived desktop-only">
+    <h3>🎠 Carousel priority <span class="pill">Calculated</span></h3>
+    <p class="muted small" style="margin-bottom:8px">The components this comp's carry and tank items are built from, most-needed first — counted from the listed items above, not an outside tier list.</p>
+    <div class="tag-row">${order.map(([n, k]) => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}${k > 1 ? " ×" + k : ""}</button>`).join("")}</div>
+  </div>`;
+}
 function gamePlanHtml(c, progression) {
   const hex = c.hex || [];
   const carry = hex.find(h => h.unit === c.carryName) || hex.find(h => h.carry) || null;
@@ -2815,9 +2874,9 @@ function renderCompDetail(id) {
         }).join("") || `<span class="muted">—</span>`}</div>
       </div>
     </div>
-    ${hasRealStats(c) ? statStrip([["AVG", String(c.avgPlacement), ""], ["TOP 4", String(c.top4Rate) + "%", "gold"], ["WIN", String(c.winRate) + "%", "purple"], ["GAMES", fmtNum(c.games), ""]])
+    ${hasRealStats(c) ? compDetailStatsHtml(c)
       : `<div class="notice">Stats forming — no ranked games back this guide yet, so no average, top-4, win or pick rate is shown.</div>`}
-    ${unlockPathHtml(c)}
+    <div class="left-rail">${unlockPathHtml(c)}${carouselDerivedHtml(c)}</div>
     ${compCodePanelHtml(c)}
     <div class="zones" role="tablist" aria-label="Comp sections">
       ${[["board", "Board"], ["items", "Items"], ["plan", "Plan"], ["more", "More"]].map(([z, l]) => `<button type="button" role="tab" class="zone-tab${z === "board" ? " on" : ""}" data-zone="${z}" aria-selected="${z === "board"}">${l}</button>`).join("")}

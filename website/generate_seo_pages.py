@@ -293,7 +293,11 @@ def main(argv):
     urls.append("/items/")
 
     # ---- sitemap: static pages first, hash routes kept for the app shell ----
-    locs = [BASE + u for u in urls] + [BASE + "/" + h for h in hash_routes]
+    # Audit #63 (27 Dec 2026): fragment URLs (#/...) are stripped by
+    # crawlers, so the 23 hash-route entries were dead weight that made
+    # SEO coverage look bigger than it is. The sitemap lists only real,
+    # crawlable URLs; the hash routes stay reachable in the app itself.
+    locs = [BASE + u for u in urls]
     sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + \
         "".join(f"  <url><loc>{esc(u)}</loc></url>\n" for u in locs) + "</urlset>\n"
     with open(os.path.join(site, "sitemap.xml"), "w", encoding="utf-8") as fh: fh.write(sitemap)

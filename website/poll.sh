@@ -101,7 +101,7 @@ if [ ! -d "$WEBSITE_DIR" ]; then
   log "ERROR: $WEBSITE_DIR missing after pull — live site untouched"
   exit 1
 fi
-SYNC_EXCLUDES=(poll.sh assets/ update.log last-commit.txt last-failed-commit.txt poll.lock __pycache__/ .muse-github-snapshot-sync.json data/catalog_version.json)
+SYNC_EXCLUDES=(poll.sh assets/ update.log last-commit.txt last-failed-commit.txt poll.lock __pycache__/ .muse-github-snapshot-sync.json data/catalog_version.json data/trend_baseline.json)
 if command -v rsync >/dev/null 2>&1; then
   # --checksum: rsync's default size+mtime quick check once skipped a
   # changed file whose size and mtime happened to match (reproduced in a

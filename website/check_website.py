@@ -146,8 +146,8 @@ def main(argv):
     for bad in ("/api/contact", "/api/player", "#/contact", "renderContact"):
         if bad in app_js:
             errors.append("personal-data endpoint %r still in app.js" % bad)
-    if 'page === "profile"' not in app_js or '"#/player"' not in app_js:
-        errors.append("app.js missing old #/profile -> #/player redirect")
+    if 'page === "profile"' not in app_js or '"#/forge"' not in app_js:
+        errors.append("app.js missing old #/profile -> #/forge redirect")
 
     # --- placeholder stats guard ----------------------------------------
     comps = data.get("set19_comps.json") or {}

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Tactician's Forge public data API: seven stable JSON endpoints for Teamfight Tactics Set 19 comps, catalog, guides, traits, Team Planner codes and patch notes. Free, no key, no account.">
+<meta name="theme-color" content="#0a1128">
+<title>Public Data API — Tactician's Forge</title>
+<link rel="canonical" href="https://js-tft.co.uk/api.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Tactician's Forge">
+<meta property="og:title" content="Tactician's Forge — Public Data API">
+<meta property="og:description" content="Seven stable public JSON endpoints for TFT Set 19 data: comps, catalog, guides, traits, planner codes, patch notes and the live-sync version file. Free, no key.">
+<meta property="og:url" content="https://js-tft.co.uk/api.html">
+<meta property="og:image" content="https://js-tft.co.uk/icon-512.png">
+<meta property="og:locale" content="en_GB">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#0a1128;color:#eef2ff;line-height:1.5}
+main{max-width:720px;margin:0 auto;padding:24px 18px 48px}
+h1{font-size:1.7rem;line-height:1.2;margin:.4em 0}
+h2{font-size:1.15rem;margin:1.4em 0 .4em}
+a{color:#f5c451}
+code{background:#0d1734;border:1px solid #26366b;border-radius:6px;padding:1px 6px;font-size:.92em;word-break:break-all}
+.card{background:#131f42;border:1px solid #26366b;border-radius:14px;padding:16px;margin:14px 0}
+.card h3{margin:.1em 0 .3em;font-size:1.02rem}
+.card p{margin:.3em 0;color:#c6cfef}
+.btn{display:inline-block;background:#f5c451;color:#0a1128;font-weight:700;text-decoration:none;border-radius:10px;padding:10px 16px;margin:8px 8px 0 0}
+.muted{color:#93a3d4;font-size:.92rem}
+</style>
+</head>
+<body>
+<main>
+<p><a href="/">&larr; Tactician's Forge</a></p>
+<h1>Public data API</h1>
+<p>The same JSON files this site runs on, published as seven stable public endpoints. No key, no account, no sign-up — fetch them over HTTPS and build on them. Data refreshes with the site (roughly every few minutes for comps; the catalog and guides change with patches).</p>
+
+<div class="card">
+<h3>1. Comps — LIVE &amp; PBE</h3>
+<p><code>GET https://js-tft.co.uk/data/set19_comps.json</code></p>
+<p>Every tracked team composition for both environments: tier (computed by the site's sample-aware tier engine from average placement, top-4 rate, win rate and the number of ranked games behind the comp), playstyle, board (hex positions, items, stars, carry), level guide, augments and Team Planner code. Stats-forming comps carry <code>null</code> stats rather than invented numbers.</p>
+</div>
+
+<div class="card">
+<h3>2. Set catalog</h3>
+<p><code>GET https://js-tft.co.uk/data/set19_pbe_catalog_preload.json</code></p>
+<p>The current set's full catalog: champion details (cost, traits, ability text), items (recipes and effects), augments and trait data, with icon paths. The filename keeps its historical "pbe" name; the content is the live set.</p>
+</div>
+
+<div class="card">
+<h3>3. Guides data</h3>
+<p><code>GET https://js-tft.co.uk/data/set19_guides.json</code></p>
+<p>Champion unlock conditions and level gates, shop odds by level, and the structured patch-diff tables (what changed, before &rarr; after) used by the Guides and Patches pages.</p>
+</div>
+
+<div class="card">
+<h3>4. Trait details</h3>
+<p><code>GET https://js-tft.co.uk/data/set19_trait_details.json</code></p>
+<p>Every trait's exact breakpoint sequence and per-tier effect text, as shown in the site's trait pop-ups.</p>
+</div>
+
+<div class="card">
+<h3>5. Team Planner codes</h3>
+<p><code>GET https://js-tft.co.uk/data/teamplanner_codes.json</code></p>
+<p>The champion &rarr; Team Planner code table (Riot's v02 planner encoding) for the current set, used to build the one-tap comp codes.</p>
+</div>
+
+<div class="card">
+<h3>6. Patch notes</h3>
+<p><code>GET https://js-tft.co.uk/data/patch_notes.json</code></p>
+<p>Riot's official patch notes for the current LIVE and PBE patches, structured (status per patch, sections and changes) with no third-party commentary added.</p>
+</div>
+
+<div class="card">
+<h3>7. Live-sync version</h3>
+<p><code>GET https://js-tft.co.uk/data/catalog_version.json</code></p>
+<p>A small version file: a monotonic version number, comp counts, total games, and the SHA-256 of the comps file it describes. Poll this to know when endpoints 1–6 have changed instead of re-downloading them.</p>
+</div>
+
+<h2>Fair use</h2>
+<p>Free for personal and community use, including other fan tools, with a visible credit link to Tactician's Forge. Please cache responses (the version file exists so you don't have to re-fetch the big files), don't hammer the endpoints — a check every few minutes is plenty — and don't republish the data as your own feed. The data describes a game we don't own: Tactician's Forge is an unofficial fan project, not endorsed by or affiliated with Riot Games, and Riot's own terms govern the underlying game data.</p>
+<p><a class="btn" href="/">Open Tactician's Forge</a></p>
+</main>
+</body>
+</html>

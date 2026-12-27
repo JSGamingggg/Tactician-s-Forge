@@ -546,14 +546,57 @@ def fetch_json(url):
         return json.load(r)
 
 
+# ---------------------------------------------------------------------------
+# Tier engine (audit #106, 27 Dec 2026) — ONE sample-aware function for
+# both environments, replacing the old fixed-band tier_from_avg and the
+# guide/cluster tier averaging in merge_live.
+#
+# A tier must mean the same thing on LIVE and PBE, but the samples behind
+# them differ by orders of magnitude (LIVE ~1.08M games vs PBE's few
+# thousand — median ~32 games per comp). A raw average from 30 games is
+# mostly luck, so each comp's average is shrunk toward the neutral 4.50
+# by an amount that depends on the games behind it (empirical-Bayes
+# shrinkage):
+#
+#     adjusted = (games * avg + K * 4.50) / (games + K)
+#
+# K is the prior strength in "games": a comp needs roughly K games of
+# its own before its own average outweighs the prior. K is larger for
+# PBE because its samples are far smaller and its tracked-player pool
+# more skewed. The tier BANDS are identical for both environments — the
+# bar never moves, only the evidence weighting does. A comp whose top-4
+# rate flatly contradicts a high tier (a small-sample average fluke) is
+# capped at B. Comps with no stats never pass through here: guide-only
+# comps keep their editorial label and stat-less comps stay X (unrated).
+TIER_PRIOR_AVG = 4.50
+TIER_PRIOR_GAMES = {"live": 300, "pbe": 500}
+TIER_BANDS = ((4.15, "S"), (4.42, "A"), (4.68, "B"))
+
+
+def tier_from_stats(avg, top4, win, games, env):
+    """The tier a comp's RESULTS earn in its environment: (avg, top4,
+    win, games) in, tier out. Never returns X — X means 'no stats to
+    judge', and callers only invoke this with real stats."""
+    if avg is None:
+        return "X"
+    k = TIER_PRIOR_GAMES.get(env, 300)
+    g = max(int(games or 0), 0)
+    adj = (g * float(avg) + k * TIER_PRIOR_AVG) / (g + k)
+    tier = "C"
+    for band, label in TIER_BANDS:
+        if adj <= band:
+            tier = label
+            break
+    if tier in ("S", "A") and top4 is not None and float(top4) < 40.0:
+        tier = "B"
+    return tier
+
+
 def tier_from_avg(avg):
-    if avg <= 4.15:
-        return "S"
-    if avg <= 4.42:
-        return "A"
-    if avg <= 4.68:
-        return "B"
-    return "C"
+    # Back-compat shim for any caller without games/env context: the
+    # raw average against the bands (infinite sample). New code should
+    # call tier_from_stats.
+    return tier_from_stats(avg, None, None, 10 ** 9, "live")
 
 
 def cluster_dict(payload):
@@ -1241,7 +1284,7 @@ def cluster_comp(cat, cid, obj, stats, env):
         count = st.get("count", 0)
     else:
         count = overall.get("count") or st.get("count", 0)
-    tier = tier_from_avg(avg)
+    tier = tier_from_stats(avg, top4, win, count, env)
     lev = str(obj.get("levelling") or "").strip()
     if "lvl 5" in lev.lower() or "slow roll 5" in lev.lower():
         playstyle = "Slow Roll (Lvl 5)"
@@ -1373,17 +1416,16 @@ def merge_live(cat, guides, clusters):
             merged["statsForming"] = False
             if best.get("games"):
                 merged["games"] = best["games"]
-            if g["tier"] == "X":
-                # X is an UNRATED guide, not a tier below C. Averaging it
-                # with the cluster tier invented an "X-TIER" pill on comps
-                # with real stats (He's Electric Kennen: avg 4.73, 1,719
-                # games, shown X-TIER on 18 Dec 2026). A comp with games
-                # takes the tier its avg place earns; X only survives on
-                # guide-only comps with no stats yet (shown as UNRATED).
-                merged["tier"] = best["tier"]
-            else:
-                so = (TIER_ORDER[g["tier"]] + TIER_ORDER[best["tier"]]) / 2.0
-                merged["tier"] = sorted(TIER_ORDER, key=lambda t: TIER_ORDER[t])[round(so)]
+            # Tier comes from the tier engine over the merged stats —
+            # never an average of the guide's label and the cluster's
+            # tier (audit #106: averaging imported labels with computed
+            # tiers is how a B badge ended up on the strongest LIVE
+            # comp while an S badge sat on a weaker one). X-guide comps
+            # included: with real stats merged in, the engine decides;
+            # X survives only on guide-only comps (shown as UNRATED).
+            merged["tier"] = tier_from_stats(
+                merged["avgPlacement"], merged["top4Rate"],
+                merged["winRate"], merged.get("games"), "live")
             if not merged["traits"]:
                 merged["traits"] = best["traits"]
             if not merged["levelGuide"]:
@@ -1772,25 +1814,79 @@ def main():
                                 c["avgPlacement"] if c["avgPlacement"] is not None else 99,
                                 -(c["top4Rate"] or 0), c["title"].lower()))
 
-    prev_by_id = {}
+    # ---- tier engine final pass (audit #106): every comp WITH stats
+    # takes its tier from the one engine, whatever path built it, and
+    # both lists are re-sorted on the result — so deck order, badges,
+    # Comp of the Day and the Solver all read the same tier by
+    # construction. Comps without stats keep their label. ----
+    for _c in live:
+        if _c.get("avgPlacement") is not None:
+            _c["tier"] = tier_from_stats(_c["avgPlacement"], _c.get("top4Rate"),
+                                         _c.get("winRate"), _c.get("games"), "live")
+    for _c in pbe:
+        if _c.get("avgPlacement") is not None:
+            _c["tier"] = tier_from_stats(_c["avgPlacement"], _c.get("top4Rate"),
+                                         _c.get("winRate"), _c.get("games"), "pbe")
+    _tier_sort = lambda c: (TIER_ORDER[c["tier"]],
+                            c["avgPlacement"] if c["avgPlacement"] is not None else 99,
+                            -(c["top4Rate"] or 0), c["title"].lower())
+    live = sorted(live, key=_tier_sort)
+    pbe = sorted(pbe, key=_tier_sort)
+
     _prev = {}
     try:
         with open(out_path, encoding="utf-8") as fh:
             _prev = json.load(fh)
-        if _prev.get("set") == live_set:
-            for _c in (_prev.get("live") or []) + (_prev.get("pbe") or []):
-                prev_by_id[_c.get("id")] = _c
     except Exception:
-        prev_by_id = {}
         _prev = {}
+    # ---- trend (audit #59): measured against a DAILY baseline, not
+    # the previous run. Builds run every few minutes, so run-to-run
+    # deltas rounded to 0.00 and "What moved" showed nothing for five
+    # days. The baseline keeps one snapshot of avg placements for ~24h
+    # per (set, patch): trends are computed against it, and once it is
+    # a day old it is replaced by the current snapshot (after trends
+    # are taken), so movement always means "since about a day ago".
+    # First run of a patch: no baseline -> trends stay null (honestly
+    # "forming") and the baseline is written. The baseline file is
+    # server-side state (poll.sh SYNC_EXCLUDES protects it from the
+    # repo sync, like catalog_version.json). ----
+    import time as _time
+    _baseline_path = os.path.join(site_dir, "data", "trend_baseline.json")
+    _baseline = {}
+    try:
+        with open(_baseline_path, encoding="utf-8") as fh:
+            _baseline = json.load(fh)
+    except Exception:
+        _baseline = {}
+    _patch_key = "%s|%s|%s" % (live_set, live_patch, pbe_patch)
+    _base_avgs = {}
+    _base_ts = 0.0
+    if _baseline.get("patchKey") == _patch_key:
+        _base_avgs = _baseline.get("avgs") or {}
+        try:
+            _base_ts = float(_baseline.get("ts") or 0)
+        except Exception:
+            _base_ts = 0.0
+    _now_ts = _time.time()
     for _c in live + pbe:
-        _p = prev_by_id.get(_c.get("id"))
-        if (_p and isinstance(_p.get("avgPlacement"), (int, float))
-                and isinstance(_c.get("avgPlacement"), (int, float))
-                and _p.get("games")):
-            _c["trend"] = round(_c["avgPlacement"] - _p["avgPlacement"], 2)
+        _b = _base_avgs.get(_c.get("id"))
+        if (isinstance(_b, (int, float))
+                and isinstance(_c.get("avgPlacement"), (int, float))):
+            _c["trend"] = round(_c["avgPlacement"] - _b, 2)
         else:
             _c["trend"] = None
+    if not _base_avgs or (_now_ts - _base_ts) >= 24 * 3600:
+        try:
+            _tmp_b = _baseline_path + ".tmp"
+            with open(_tmp_b, "w", encoding="utf-8") as fh:
+                json.dump({"patchKey": _patch_key, "ts": _now_ts,
+                           "avgs": {_c["id"]: _c["avgPlacement"]
+                                    for _c in live + pbe
+                                    if isinstance(_c.get("avgPlacement"), (int, float))}},
+                          fh, ensure_ascii=False)
+            os.replace(_tmp_b, _baseline_path)
+        except Exception as _e:
+            log("  trend baseline write failed (%s)" % _e)
     games_total = sum(int(_c["games"]) for _c in live + pbe if _c.get("games"))
 
     # ---- team planner codes: the app's "Code" button copies these --------

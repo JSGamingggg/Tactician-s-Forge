@@ -1822,12 +1822,17 @@ function patchChangeChipsHtml(c) {
     if (ch.dir !== "buff" && ch.dir !== "nerf") continue;
     const subject = String(ch.what || "").split(" — ")[0].trim();
     if (!inComp.has(subject)) continue;
-    const id = subject + "|" + ch.dir;
+    // Show WHICH stat moved: one patch can buff an item's Health and
+    // nerf its AP in the same patch (Crownguard, 19.1b: Health
+    // 100→150, AP 20→10) — a bare "Buffed: Crownguard" chip next to
+    // "Nerfed: Crownguard" reads as a contradiction (Jordon, 27 Dec).
+    const label = String(ch.what || "").replace(" — ", ": ");
+    const id = String(ch.what || "") + "|" + ch.dir;
     if (seen.has(id)) continue;
     seen.add(id);
     chips.push(ch.dir === "buff"
-      ? `<span class="pill buff-chip" title="${esc(ch.what)}: ${esc(ch.before)} → ${esc(ch.after)}">▲ Buffed: ${esc(subject)}</span>`
-      : `<span class="pill nerf-chip" title="${esc(ch.what)}: ${esc(ch.before)} → ${esc(ch.after)}">▼ Nerfed: ${esc(subject)}</span>`);
+      ? `<span class="pill buff-chip" title="${esc(ch.what)}: ${esc(ch.before)} → ${esc(ch.after)}">▲ Buffed: ${esc(label)}</span>`
+      : `<span class="pill nerf-chip" title="${esc(ch.what)}: ${esc(ch.before)} → ${esc(ch.after)}">▼ Nerfed: ${esc(label)}</span>`);
   }
   return chips.length ? `<span class="patch-chips" aria-label="Patch ${esc(key)} changes in this comp">${chips.join("")}<span class="muted small">${esc(key)} balance</span></span>` : "";
 }

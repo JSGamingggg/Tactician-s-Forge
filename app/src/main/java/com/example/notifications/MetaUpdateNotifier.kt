@@ -35,7 +35,18 @@ object MetaUpdateNotifier {
             liveVer = bundle.liveVersionInfo.livePatchVersion,
             pbeVer = bundle.liveVersionInfo.pbePatchVersion
         )
-        prefsStore.saveNotifiedCompIds(allCompIds)
+        // UNION, never replace: the app has two disjoint comp-ID namespaces
+        // (website catalog vs scraper fallback). Replacing the watermark with
+        // only this bundle's IDs narrows it to one namespace, and the next
+        // background sync landing on the other namespace then flags that
+        // whole set as "new" (the false "39 New TFT Compositions Released"
+        // alert of 28 Dec 2026). dispatchNotifications() already unions;
+        // this now matches it.
+        val existingKnown = prefsStore.getNotifiedCompIds().orEmpty()
+        prefsStore.saveNotifiedCompIds(existingKnown + allCompIds)
+        CompSourceGuard.classifyBundleSource(allCompIds)?.let { source ->
+            prefsStore.setNotifiedCompSource(source)
+        }
         prefsStore.setLastNotifiedCompsSignature(currentSig)
         val publishedKeys = (bundle.livePatches + bundle.pbePatches)
             .filter { it.headline.contains("notes are published", ignoreCase = true) }
@@ -149,6 +160,20 @@ object MetaUpdateNotifier {
             (diffByStore + syncResult.newlyAddedComps.filter { it.id !in known }).distinctBy { it.id }
         }
 
+        // Namespace-flip / oversized-batch guard (CompSourceGuard): if this
+        // bundle came from the OTHER comp-ID namespace than the watermark
+        // was seeded from, the "new" pool is that namespace's whole set
+        // wearing unfamiliar IDs — not new comps. Likewise a pool above
+        // the cap is a re-seed, not news. Both re-seed silently below.
+        val currentCompSource = CompSourceGuard.classifyBundleSource(allCompIds)
+        val previousCompSource = prefsStore.getNotifiedCompSource()
+        val compSourceFlipped = CompSourceGuard.isSourceFlip(previousCompSource, currentCompSource)
+        val newCompAlertAction = CompSourceGuard.decideNewCompAlert(
+            isInitialSeed = isInitialCompSeed,
+            sourceFlipped = compSourceFlipped,
+            newPoolSize = newlyAddedPool.size
+        )
+
         var compsNotified = false
         var deferredUnnotifiedCompIds: Set<String> = emptySet()
         var nextCompsSig = lastNotifiedCompsSig
@@ -158,7 +183,12 @@ object MetaUpdateNotifier {
         }
 
         if (!isInitialCompSeed && newlyAddedPool.isNotEmpty()) {
-            if (prefs.trendingAlertsEnabled) {
+            if (newCompAlertAction == CompSourceGuard.NewCompAlertAction.RESEED_SILENTLY) {
+                // Namespace flip or implausibly large batch: absorb the
+                // pool into the watermark (the save at the end unions the
+                // IDs) and advance the signature — no notification.
+                nextCompsSig = currentCompsSig
+            } else if (prefs.trendingAlertsEnabled) {
                 val prioritized = newlyAddedPool.sortedWith(
                     compareBy<MetaComp> { it.tier.sortOrder }.thenBy { it.avgPlacement }
                 )
@@ -193,6 +223,7 @@ object MetaUpdateNotifier {
                 nextCompsSig = currentCompsSig
             }
         } else if (!isInitialCompSeed &&
+            !compSourceFlipped &&
             lastNotifiedCompsSig != null &&
             currentCompsSig.isNotBlank() &&
             currentCompsSig != lastNotifiedCompsSig &&
@@ -223,6 +254,14 @@ object MetaUpdateNotifier {
             } else {
                 nextCompsSig = currentCompsSig
             }
+        }
+
+        if (compSourceFlipped) {
+            // The comps signature necessarily changed with the namespace;
+            // absorb it silently so the next same-source sync is judged on
+            // its own merits instead of firing a delayed "updated" alert
+            // for the flip itself.
+            nextCompsSig = currentCompsSig
         }
 
         // Patch-notes publication alerts: a record whose headline says
@@ -276,6 +315,7 @@ object MetaUpdateNotifier {
         prefsStore.setLastNotifiedVersions(newLastLive, newLastPbe)
         val updatedKnownIds = (existingKnownCompIds.orEmpty() + allCompIds) - deferredUnnotifiedCompIds
         prefsStore.saveNotifiedCompIds(updatedKnownIds)
+        currentCompSource?.let { prefsStore.setNotifiedCompSource(it) }
         nextCompsSig?.let { prefsStore.setLastNotifiedCompsSignature(it) }
 
         MetaNotificationDispatchResult(

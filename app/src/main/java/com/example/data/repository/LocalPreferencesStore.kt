@@ -62,6 +62,7 @@ class LocalPreferencesStore(context: Context) {
         val LAST_NOTIFIED_LIVE_DD = stringPreferencesKey("last_notified_live_dd")
         val LAST_NOTIFIED_PBE_TAG = stringPreferencesKey("last_notified_pbe_tag")
         val LAST_NOTIFIED_COMP_IDS = stringPreferencesKey("last_notified_comp_ids")
+        val LAST_NOTIFIED_COMP_SOURCE = stringPreferencesKey("last_notified_comp_source")
         val LAST_NOTIFIED_COMPS_SIGNATURE = stringPreferencesKey("last_notified_comps_signature")
         val LAST_NOTIFIED_PATCH_NOTES_KEYS = stringPreferencesKey("last_notified_patch_notes_keys")
         val LOCAL_FAVORITES_JSON = stringPreferencesKey("local_favorites_json")
@@ -214,6 +215,26 @@ class LocalPreferencesStore(context: Context) {
     suspend fun saveNotifiedCompIds(compIds: Set<String>) {
         appContext.tftDataStore.edit { prefs ->
             prefs[Keys.LAST_NOTIFIED_COMP_IDS] = compIds.sorted().joinToString("\n")
+        }
+    }
+
+    /**
+     * Which comp-ID namespace the notified-comp watermark was last seeded
+     * from ("catalog" / "scraper" / "mixed" — see CompSourceGuard). Null =
+     * never recorded (pre-fix installs). A background sync whose bundle
+     * classifies differently is a namespace flip, not a batch of new
+     * comps, and must re-seed silently instead of alerting.
+     */
+    suspend fun getNotifiedCompSource(): String? =
+        appContext.tftDataStore.data.first()[Keys.LAST_NOTIFIED_COMP_SOURCE]?.takeIf { it.isNotBlank() }
+
+    suspend fun setNotifiedCompSource(source: String?) {
+        appContext.tftDataStore.edit { prefs ->
+            if (source.isNullOrBlank()) {
+                prefs.remove(Keys.LAST_NOTIFIED_COMP_SOURCE)
+            } else {
+                prefs[Keys.LAST_NOTIFIED_COMP_SOURCE] = source
+            }
         }
     }
 

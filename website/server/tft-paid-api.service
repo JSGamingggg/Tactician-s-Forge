@@ -1,0 +1,23 @@
+[Unit]
+Description=Tactician's Forge paid API tier backend (keyed /api/v1 data API)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# The script lives in the site source dir so the 5-min poller deploys it
+# with the site (website/server/paid_api.py -> /root/tft-website/server/)
+# and restarts this unit after a successful deploy (see poll.sh).
+# The KEYS file lives outside that tree (see EnvironmentFile) because
+# the poller syncs /root/tft-website with --delete — anything not in
+# the repo would be wiped on the next deploy.
+ExecStart=/usr/bin/python3 /root/tft-website/server/paid_api.py
+EnvironmentFile=/root/tft-paid-api.env
+Restart=on-failure
+RestartSec=5
+# No secrets in the unit itself; the env file holds paths only
+# (PAID_API_KEYS_FILE / PAID_API_DATA_DIR / PAID_API_STATE_FILE /
+# optional PAID_API_HOST / PAID_API_PORT overrides).
+
+[Install]
+WantedBy=multi-user.target

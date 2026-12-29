@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Tactician's Forge public data API: seven stable JSON endpoints for Teamfight Tactics Set 19 comps, catalog, guides, traits, Team Planner codes and patch notes. Free, no key, no account.">
+<meta name="description" content="Tactician's Forge data API: seven stable public JSON endpoints for Teamfight Tactics Set 19 comps, catalog, guides, traits, Team Planner codes and patch notes — free with no key, plus an optional paid keyed tier for heavier use.">
 <meta name="theme-color" content="#0a1128">
 <title>Public Data API — Tactician's Forge</title>
 <link rel="canonical" href="https://js-tft.co.uk/api.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Tactician's Forge">
 <meta property="og:title" content="Tactician's Forge — Public Data API">
-<meta property="og:description" content="Seven stable public JSON endpoints for TFT Set 19 data: comps, catalog, guides, traits, planner codes, patch notes and the live-sync version file. Free, no key.">
+<meta property="og:description" content="Seven stable public JSON endpoints for TFT Set 19 data: comps, catalog, guides, traits, planner codes, patch notes and the live-sync version file. Free, no key — plus an optional paid keyed tier.">
 <meta property="og:url" content="https://js-tft.co.uk/api.html">
 <meta property="og:image" content="https://js-tft.co.uk/icon-512.png">
 <meta property="og:locale" content="en_GB">
@@ -38,7 +38,7 @@ code{background:#0d1734;border:1px solid #26366b;border-radius:6px;padding:1px 6
 <main>
 <p><a href="/">&larr; Tactician's Forge</a></p>
 <h1>Public data API</h1>
-<p>The same JSON files this site runs on, published as seven stable public endpoints. No key, no account, no sign-up — fetch them over HTTPS and build on them. Data refreshes with the site (roughly every few minutes for comps; the catalog and guides change with patches).</p>
+<p>The same JSON files this site runs on, published as seven stable public endpoints. No key, no account, no sign-up — fetch them over HTTPS and build on them. Data refreshes with the site (roughly every few minutes for comps; the catalog and guides change with patches). A paid, keyed tier with a monthly allowance is also available for heavier or commercial use — <a href="#paid-tier">see below</a>.</p>
 
 <div class="card">
 <h3>1. Comps — LIVE &amp; PBE</h3>
@@ -80,6 +80,25 @@ code{background:#0d1734;border:1px solid #26366b;border-radius:6px;padding:1px 6
 <h3>7. Live-sync version</h3>
 <p><code>GET https://js-tft.co.uk/data/catalog_version.json</code></p>
 <p>A small version file: a monotonic version number, comp counts, total games, and the SHA-256 of the comps file it describes. Poll this to know when endpoints 1–6 have changed instead of re-downloading them.</p>
+</div>
+
+<h2 id="paid-tier">Paid tier — keyed API</h2>
+<p>For heavier or commercial use, the same seven datasets are served through keyed endpoints with a monthly request allowance, so you never have to guess what "fair use" means. The data is identical to the free endpoints above — the key buys allowance and a stable contract, not different data.</p>
+
+<div class="card">
+<h3>Endpoints</h3>
+<p><code>GET https://js-tft.co.uk/api/v1/version</code> · <code>/api/v1/comps</code> · <code>/api/v1/catalog</code> · <code>/api/v1/guides</code> · <code>/api/v1/traits</code> · <code>/api/v1/planner-codes</code> · <code>/api/v1/patch-notes</code></p>
+<p>Each mirrors the free file of the same name above (version, comps, catalog, guides, trait details, planner codes, patch notes).</p>
+</div>
+
+<div class="card">
+<h3>Using a key</h3>
+<p>Send your key on every request, either as a header — <code>X-API-Key: tfk_…</code> — or as <code>Authorization: Bearer tfk_…</code>. Responses carry <code>X-API-Plan</code>, <code>X-Quota-Used</code> and <code>X-Quota-Limit</code> headers so you can watch your allowance. Errors are small JSON objects: <code>401</code> for a missing, wrong or revoked key, <code>429</code> when the month's allowance is used up (the body says how much was used and the limit), <code>503</code> if the paid tier is not configured yet. Allowance resets on the 1st of each month (UTC).</p>
+</div>
+
+<div class="card">
+<h3>Getting a key</h3>
+<p>There is no account and no sign-up form. Pay for the plan on the <a href="/#/support">Support page</a> (payments are taken by Stripe), then message on the Discord with your Stripe payment reference — your key is issued by hand and shown once, so keep it like a password. The server stores only a hash of the key, its plan and a monthly request count. One key is for one holder's own use: don't share or resell it, and don't republish the data as your own feed; a shared or abusive key can be revoked.</p>
 </div>
 
 <h2>Fair use</h2>

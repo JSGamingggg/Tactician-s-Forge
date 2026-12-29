@@ -148,6 +148,16 @@ if "$SRC_DIR/build.sh" "$REPO_DIR" /root/tft; then
       log "WARNING: player lookup backend restart failed (live site unaffected)"
     fi
   fi
+  # Paid API backend (29 Dec 2026): same guarded pattern — restart so a
+  # pushed server/paid_api.py change takes effect; no-op where the unit
+  # is not installed, and a failure never marks the deploy failed.
+  if [ -f /etc/systemd/system/tft-paid-api.service ]; then
+    if systemctl restart tft-paid-api.service >>"$LOG" 2>&1; then
+      log "paid API backend restarted"
+    else
+      log "WARNING: paid API backend restart failed (live site unaffected)"
+    fi
+  fi
 else
   echo "$remote_head" > "$FAIL_FILE"
   log "ERROR: build failed for $short — live site untouched, will retry on a newer commit"

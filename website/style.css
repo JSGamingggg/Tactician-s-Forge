@@ -720,6 +720,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .about-grid .card{margin-bottom:0}
 @media (min-width:700px){.about-grid{grid-template-columns:1fr 1fr}}
 @media (max-width:520px){.about-hero{flex-direction:column; align-items:center; text-align:center}.about-chips{justify-content:center}.about-actions{margin-left:auto; margin-right:auto}}
+/* Support page + sponsor slot (29 Dec 2026): one small labelled card,
+   gold-edged so it reads as a sponsor credit, never as site content. */
+.sponsor-slot{border-color:var(--gold-dim); background:var(--card2)}
+.sponsor-label{display:inline-block; font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:#1a1200; background:var(--gold); border-radius:6px; padding:2px 8px; margin-bottom:8px}
+.sponsor-slot .kv{margin:0}
+.support-page code{background:var(--bg2); border:1px solid var(--line); border-radius:6px; padding:1px 6px; font-size:.92em}
 
 /* Carry badge + skins toggle + comp hex board (7 Dec 2026).
    Carry border stays the champion's cost colour; the gold badge in the

@@ -446,7 +446,7 @@ function goMobileBack() {
 }
 
 /* ---------- router ---------- */
-const NAVPAGE = { home: "tonight", tonight: "tonight", comps: "comps", comp: "comps", champs: "comps", champ: "comps", items: "comps", item: "comps", aug: "comps", trait: "comps", tierlist: "comps", browse: "comps", early: "comps", finder: "solver", solver: "solver", builder: "forge", favs: "forge", forge: "forge", unlocks: "forge", patches: "forge", guides: "forge", tools: "forge", about: "forge", daily: "forge", tierbuilder: "forge", player: "forge", beginner: "forge", positioning: "forge", leveling: "forge", econ: "forge", quests: "forge", collab: "forge", search: "", privacy: "forge", terms: "forge", compare: "comps", review: "forge", wrapped: "forge" };
+const NAVPAGE = { home: "tonight", tonight: "tonight", comps: "comps", comp: "comps", champs: "comps", champ: "comps", items: "comps", item: "comps", aug: "comps", trait: "comps", tierlist: "comps", browse: "comps", early: "comps", finder: "solver", solver: "solver", builder: "forge", favs: "forge", forge: "forge", unlocks: "forge", patches: "forge", guides: "forge", tools: "forge", about: "forge", support: "forge", daily: "forge", tierbuilder: "forge", player: "forge", beginner: "forge", positioning: "forge", leveling: "forge", econ: "forge", quests: "forge", collab: "forge", search: "", privacy: "forge", terms: "forge", compare: "comps", review: "forge", wrapped: "forge" };
 function route() {
   const h = (location.hash || "#/").replace(/^#/, "");
   const parts = h.split("/").filter(Boolean);
@@ -497,6 +497,7 @@ function route() {
   browseActive = (page === "browse");
   if (page === "privacy") return renderPrivacy();
   if (page === "terms") return renderTerms();
+  if (page === "support") return renderSupport();
   if (!loaded) { $("#view").innerHTML = loadError ? `<div class="empty">Could not load data.<br><span class="small">${esc(loadError)}</span></div>` : `<div class="loading">Loading Tactician's Forge…</div>`; return; }
   if (page === "home") return renderHome();
   if (page === "browse") return renderBrowse(parts[1] || null);
@@ -1079,7 +1080,8 @@ function renderHome() {
       </div>
     </div>
     <div class="card movers-card"><h2 class="teal" style="margin-top:0">What moved — trend over the last day</h2>${moversHtml()}</div>
-    <p class="home-foot">Website + APK identical \u00b7 No accounts \u00b7 No ads \u00b7 No analytics \u00b7 ${esc(envLabel())} data \u00b7 <a href="#/about">Full legal notice</a></p>
+    ${sponsorSlotHtml()}
+    <p class="home-foot">Website + APK identical \u00b7 No accounts \u00b7 No ad networks \u00b7 No analytics \u00b7 ${esc(envLabel())} data \u00b7 <a href="#/about">Full legal notice</a></p>
   </section>`;
 }
 
@@ -3111,6 +3113,7 @@ function renderForge() {
       ${entry("#/tierbuilder", "🏗", "Tier-list builder", "Build and share your own tier list")}
       ${entry("#/early", "🌅", "Early boards", "Openers and the first boards to aim for")}
       ${entry("#/about", "ℹ", "About & Discord", "What this is, the principles and the legal notice")}
+      ${entry("#/support", "♥", "Support the Forge", "Supporter jar, the sponsor slot and the paid API tier — all optional")}
     </div>
     <div class="rb-sec-head teal">COMPARE, REVIEW & DISPLAY</div>
     <div class="rb-rows">
@@ -3354,6 +3357,86 @@ function renderFavs() {
     route();
   });
 }
+/* ---------- SUPPORT, SPONSOR & PAID API (29 Dec 2026) ---------------
+   The three monetisation routes chosen on 22 Dec 2026, built
+   account-free, as flagged missing from live on 29 Dec 2026 (flag #60):
+   a Stripe supporter jar, one small sponsor slot, and a paid tier of
+   the data API. None of them adds accounts, a contact form, analytics
+   or tracking:
+   - Payments happen on Stripe's own hosted pages (outbound links,
+     exactly like the Discord link): this site never sees a card
+     number, never learns who paid, and keeps no payment record.
+   - The sponsor slot is a single static, clearly labelled card
+     rendered from the config below — a plain outbound link with
+     rel="sponsored", no scripts, no pixels, no cookies.
+   - Paid API keys are random tokens checked server-side by
+     server/paid_api.py (hashes only — see server/MONETISATION.md).
+   ACTIVATION: create Stripe Payment Links in the Stripe dashboard and
+   paste the URLs into MONETISATION below. An empty URL hides its
+   button; a null sponsor renders nothing. Nothing shows half-set-up. */
+const MONETISATION = {
+  /* Supporter jar: one Stripe Payment Link per amount (a link can also
+     let the payer choose the amount). Empty string = button hidden. */
+  supporterLinks: [
+    { label: "£3", url: "" },
+    { label: "£5", url: "" },
+    { label: "£10", url: "" },
+    { label: "Choose your amount", url: "" },
+  ],
+  /* Paid API tier: one Stripe Payment Link for the API plan. The key
+     itself is issued by hand after payment (see renderSupport). */
+  apiPlanLink: "",
+  /* Sponsor slot: null = no sponsor booked, the slot renders nothing.
+     { name, url, blurb, until: "YYYY-MM-DD" } — one sponsor at a time;
+     after `until` the slot hides itself. Always labelled "Sponsor". */
+  sponsor: null,
+};
+function sponsorActive() {
+  const s = MONETISATION.sponsor;
+  if (!s || !s.name || !s.url) return null;
+  if (s.until && new Date().toISOString().slice(0, 10) > s.until) return null;
+  return s;
+}
+function sponsorSlotHtml() {
+  const s = sponsorActive();
+  if (!s) return "";
+  return `<div class="card sponsor-slot">
+    <span class="sponsor-label">Sponsor</span>
+    <p class="kv"><a href="${esc(s.url)}" target="_blank" rel="sponsored noopener noreferrer"><b>${esc(s.name)}</b></a>${s.blurb ? " — " + esc(s.blurb) : ""}</p>
+  </div>`;
+}
+function supporterJarHtml() {
+  const links = (MONETISATION.supporterLinks || []).filter(l => l && l.url);
+  if (!links.length) {
+    return `<div class="card"><h3>Supporter jar</h3>
+      <p class="kv">The jar is being set up — the payment links are not live yet, so there is nothing to tap. Everything on the site stays free either way.</p></div>`;
+  }
+  return `<div class="card"><h3>Supporter jar</h3>
+    <p class="kv">Tactician's Forge is free and stays free. If it has won you games, you can chip in toward the server it runs on. Payments are taken by Stripe on Stripe's own page — this site never sees your card details and keeps no record of who paid.</p>
+    <div class="btn-row">${links.map(l => `<a class="btn gold" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a>`).join("")}</div>
+  </div>`;
+}
+function renderSupport() {
+  const apiLink = MONETISATION.apiPlanLink;
+  $("#view").innerHTML = `
+  <section class="support-page">
+    <h1>Support the Forge</h1>
+    <p class="sub">Tactician's Forge is free, with no accounts and no ad networks. It runs on a paid server, and these are the only ways money comes in — all of them optional, none of them a paywall.</p>
+    ${supporterJarHtml()}
+    <h2 class="teal">Sponsor slot</h2>
+    ${sponsorSlotHtml() || `<div class="card"><p class="kv">One small sponsor card can appear on the Tonight page and here. It is always labelled “Sponsor”, it is a plain link with no tracking, and there is only ever one at a time. No sponsor is booked right now.</p></div>`}
+    <div class="card"><p class="kv">Want the slot for your TFT-friendly product or stream? Sponsorship is arranged on the Discord — this site has no contact form and takes in no messages.</p>
+    ${DISCORD_INVITE_URL ? `<div class="btn-row"><a class="btn discord-cta" href="${esc(DISCORD_INVITE_URL)}" target="_blank" rel="noopener noreferrer">Join the Discord</a></div>` : ""}</div>
+    <h2 class="teal">Paid API tier</h2>
+    <div class="card">
+      <p class="kv">The public data API stays free for personal and community use. The paid tier is for heavier or commercial use: the same data through keyed endpoints (<code>/api/v1/…</code>) with a monthly request allowance and no fair-use guessing. Full details are on the <a href="api.html">API page</a>.</p>
+      <p class="kv">How a key works: pay for the plan on Stripe, then message on the Discord with your Stripe payment reference. Your key — a random token, shown once — is issued by hand and checked by our server as a hash; we store the hash, the plan and a monthly request count, never your card details. There is still no account: the key is the whole credential, so keep it like a password.</p>
+      ${apiLink ? `<div class="btn-row"><a class="btn gold" href="${esc(apiLink)}" target="_blank" rel="noopener noreferrer">Get the paid API plan</a></div>` : `<p class="kv">The paid tier is being set up — the plan link is not live yet.</p>`}
+    </div>
+    <div class="footer">© 2026 Tactician's Forge. All rights reserved. · <a href="#/privacy">Privacy</a> · <a href="#/terms">Terms</a>${discordLinkHtml()}</div>
+  </section>`;
+}
+
 function renderAbout() {
   const feature = (title, text) => `<div class="card about-feature"><h3>${title}</h3><p class="meta">${text}</p></div>`;
   $("#view").innerHTML = `
@@ -3367,7 +3450,7 @@ function renderAbout() {
           <span class="pill gold">Web v2</span>
           <span class="pill">Set ${LIVE_SET_NUM} LIVE · patch ${esc(livePatchLabel())}</span>
           <span class="pill">PBE · patch ${esc(pbePatchLabel())}</span>
-          <span class="pill">No accounts · No ads · No tracking</span>
+          <span class="pill">No accounts · No ad networks · No tracking</span>
         </div>
         ${DISCORD_INVITE_URL ? `<div class="btn-row about-actions"><a class="btn discord-cta" href="${esc(DISCORD_INVITE_URL)}" target="_blank" rel="noopener noreferrer">Join the Discord</a><a class="btn ghost" href="#/comps">Browse comps</a></div>
         <p class="meta">Questions, feedback, bug reports and live updates happen on Discord, a separate service handled under Discord's own terms and privacy policy — not by this site.</p>` : ""}
@@ -3391,6 +3474,12 @@ function renderAbout() {
       <p class="kv">No accounts, no contact form, no ads, no analytics and no tracking cookies. Favourites, saved boards and settings are stored on your device only. The site is a PWA: install it from your browser (Add to Home screen / Install) and the current patch keeps working offline. <button class="btn gold" data-install-app type="button">Install the app</button></p>
       <p class="kv" style="margin-top:10px">Read-only reference companion: zero memory reading, zero game hooks, zero screen scraping, zero input automation.</p>
     </div>
+
+    <h2 class="teal">Support the Forge</h2>
+    <div class="card">
+      <p class="kv">The site is free and stays free. It is funded, if at all, by an optional supporter jar, one small labelled sponsor slot and a paid tier of the data API — no ad networks, no analytics, no paywall. <a href="#/support">See how it works</a></p>
+    </div>
+    ${sponsorSlotHtml()}
 
     <h2 class="teal">Copyright and unofficial status</h2>
     <div class="card">
@@ -3470,7 +3559,7 @@ function renderGuides(root) {
   <section>
     
     <h1>Guides — Set 19: Prismatic Tour</h1>
-    <p class="sub">The Set 19 questions players actually search for, answered in one place. No ads, no invented numbers.</p>
+    <p class="sub">The Set 19 questions players actually search for, answered in one place. No ad networks, no invented numbers.</p>
     <div class="meta-grid">
       ${GUIDE_HUB_CARDS.map(c => c.pane && inPane
         ? `<button type="button" class="card" data-guide="${c.id}"><h3>${c.icon} ${esc(c.title)}</h3><p class="meta">${esc(c.desc)}</p></button>`
@@ -4056,7 +4145,7 @@ function renderPrivacy() {
   <section>
     <p><a href="#/terms">Terms of use</a></p>
     <h1>Privacy policy</h1>
-    <p class="sub">Last updated 7 December 2026. Tactician's Forge is run by Jordon as an unofficial fan project.</p>
+    <p class="sub">Last updated 29 December 2026. Tactician's Forge is run by Jordon as an unofficial fan project.</p>
     <div class="card">
       <h3>We collect no personal data</h3>
       <p class="kv"><b>No user accounts:</b> there are no user accounts on this site, and nothing you save here is sent to us or stored on our server.</p>
@@ -4065,7 +4154,11 @@ function renderPrivacy() {
       <p class="kv"><b>Player lookup:</b> player lookup is switched off. Searches are saved on your device only and are not sent to this site's server or to Riot. It will only be switched on if the data-protection position is revisited first.</p>
       <p class="kv"><b>Server logs:</b> the hosting server does not keep access logs with IP addresses for this site.</p>
       <h3>Sharing</h3>
-      <p class="kv">We do not sell or share personal data, because we do not collect any. The site carries no advertising or analytics and is served from its own server.</p>
+      <p class="kv">We do not sell or share personal data, because we do not collect any. The site carries no ad-network advertising and no analytics, and is served from its own server. The only promotion ever shown is the single labelled sponsor card described below.</p>
+      <h3>Payments, sponsors and the paid API</h3>
+      <p class="kv"><b>Payments:</b> the supporter jar and the paid API plan are paid through Stripe on Stripe's own pages. This site never sees or stores card details and keeps no record of who paid; Stripe handles payment data under its own privacy policy.</p>
+      <p class="kv"><b>Sponsor slot:</b> if a sponsor card is shown, it is a single static link labelled “Sponsor”. It carries no tracking, no cookies and no analytics, and clicking it takes you to the sponsor's own site, under their policy.</p>
+      <p class="kv"><b>Paid API keys:</b> a paid API key is a random token. Our server stores only a hash of the key, its plan and a monthly request count, so the allowance can be enforced — no name, no email address and no payment details are stored with it.</p>
       <h3>Your rights</h3>
       <p class="kv">Because we hold no personal data about you, there is nothing to access, correct or delete on our side; device data is removed by clearing your browser data. You can complain to the Information Commissioner's Office (ICO) if you are unhappy with how data is handled.</p>
     </div>
@@ -4076,12 +4169,14 @@ function renderTerms() {
   <section>
     <p><a href="#/privacy">Privacy policy</a></p>
     <h1>Terms of use</h1>
-    <p class="sub">Last updated 7 December 2026.</p>
+    <p class="sub">Last updated 29 December 2026.</p>
     <div class="card">
       <p class="kv">Tactician's Forge is a free, unofficial fan-made companion for Teamfight Tactics. It is not endorsed by or affiliated with Riot Games. Teamfight Tactics, League of Legends, Riot Games and all associated properties, champion/item artwork and names are trademarks or copyrighted material of Riot Games, Inc. Tactician's Forge was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
       <p class="kv"><b>Copyright:</b> © 2026 Tactician's Forge. All rights reserved. The Tactician's Forge name, logo, original text, design and code may not be copied, redistributed, sold or reused without written permission. Riot Games material belongs to Riot Games, Inc. and is used under its Legal Jibber Jabber policy.</p>
       <p class="kv"><b>Use of the site:</b> for personal, non-commercial reference only. Do not scrape, resell, or present this site's content as your own or as official. Statistics and guides are provided as-is, may be out of date, and are not guaranteed accurate.</p>
       <p class="kv"><b>No user accounts:</b> there are no user accounts on this site. Favourites, your saved Riot ID and other settings are stored on your own device only, so clearing your browser data removes them and they do not follow you to another device.</p>
+      <p class="kv"><b>Supporter jar and sponsors:</b> payments toward the site are voluntary and do not buy features — the site stays free in full. A sponsor card, when shown, is labelled “Sponsor”; Tactician's Forge does not endorse a sponsor's products, and Riot Games does not endorse or sponsor this project or any sponsor shown on it.</p>
+      <p class="kv"><b>Paid API:</b> paid API keys are for the holder's own use — do not share or resell a key, and do not republish the data as your own feed. A key may be revoked if it is shared, resold or used to hammer the endpoints; the monthly allowance is stated when the key is issued. The free public endpoints stay free under the fair-use terms on the API page.</p>
       <p class="kv"><b>Copyright / takedown:</b> this site has no contact form and collects no personal data. If you believe anything here infringes your rights, please use the abuse process of the domain registrar or hosting provider for this site's domain, with details of the material and where it appears.</p>
       <p class="kv"><b>Liability:</b> to the extent permitted by law, the site is provided without warranties and Jordon is not liable for losses from using it. Nothing here limits liability that cannot be limited by law.</p>
       <p class="kv"><b>Changes:</b> these terms may be updated; the date above shows the current version.</p>

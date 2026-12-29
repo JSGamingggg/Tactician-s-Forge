@@ -210,7 +210,7 @@ def main(argv):
               desc, url, body, ld(f"{title} TFT comp", desc, url),
               (BASE + champ_icon(c.get("carryName"))) if c.get("carryName") and champ_icon(c.get("carryName")) else None))
         comp_links.append((tier_label, title, slug, stats, c.get("playstyle") or ""))
-    body = ("<h1>TFT meta comps — " + esc(set_label) + "</h1><p>Every live comp with its tier, board, items and ranked stats. No ads, no account.</p>"
+    body = ("<h1>TFT meta comps — " + esc(set_label) + "</h1><p>Every live comp with its tier, board, items and ranked stats. No ad networks, no account.</p>"
             + f"<p class=\"muted\">LIVE · {esc(live_patch)} · data updated {esc(updated_label)}. {esc(trust_note)}</p>") + "".join(
         f'<div class="card"><h2><a href="/comps/{s}.html">{esc(t)}</a> <span class="pill">{esc(tier)}</span><span class="pill">{esc(clean(ps))}</span></h2><p class="muted">{esc(st)}</p></div>'
         for tier, t, s, st, ps in comp_links)

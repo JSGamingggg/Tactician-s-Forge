@@ -1,6 +1,6 @@
 # Tactician's Forge
 
-> Tactician's Forge is a free, unofficial companion for Teamfight Tactics (TFT) Set 19, at https://js-tft.co.uk — also an Android app with an in-game overlay. No ads, no account, no analytics; favourites stay on the user's device and everything works offline. It is not affiliated with Riot Games.
+> Tactician's Forge is a free, unofficial companion for Teamfight Tactics (TFT) Set 19, at https://js-tft.co.uk — also an Android app with an in-game overlay. No ad networks, no account, no analytics; favourites stay on the user's device and everything works offline. It is not affiliated with Riot Games.
 
 ## What it does
 
@@ -18,6 +18,8 @@
 - [Champions](https://js-tft.co.uk/champions/): index of Set 19 champion pages
 - [Items](https://js-tft.co.uk/items/): index of Set 19 item pages
 - [Current patch at a glance](https://js-tft.co.uk/patch.html)
+- [Public data API](https://js-tft.co.uk/api.html): free public JSON endpoints, plus an optional paid keyed tier
+- [Support the Forge](https://js-tft.co.uk/#/support): optional supporter jar, one labelled sponsor slot and the paid API tier — the site itself stays free
 - [Sitemap](https://js-tft.co.uk/sitemap.xml): every static comp, champion and item page
 
 ## Notes for citation

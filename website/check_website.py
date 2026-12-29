@@ -391,6 +391,18 @@ def main(argv):
     for route in ("builder", "finder"):
         if 'page === "%s"' % route not in served["app.js"]:
             errors.append("app.js missing #/%s route" % route)
+    # Monetisation (29 Dec 2026): the support page must exist, the
+    # config must be present, and the sponsor slot's link must stay
+    # rel="sponsored" (a paid link search engines must not read as an
+    # endorsement) with its visible "Sponsor" label.
+    if 'page === "support"' not in served["app.js"]:
+        errors.append("app.js missing #/support route")
+    if "MONETISATION" not in served["app.js"]:
+        errors.append("app.js missing MONETISATION config")
+    if "sponsored noopener" not in served["app.js"]:
+        errors.append("app.js sponsor slot link is not rel=sponsored")
+    if "sponsor-label" not in served["app.js"]:
+        errors.append("app.js sponsor slot lost its visible Sponsor label")
     # SEO static pages (website-only): when generated pages are present
     # (staged build), they must carry canonical/OG/JSON-LD, name no source,
     # and be listed in the sitemap. Source tree has no generated dirs.

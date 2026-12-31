@@ -177,7 +177,8 @@ def main(argv):
     data = {rel: load_json("data/" + rel) for rel in
             ("set19_comps.json", "set19_guides.json", "patch_notes.json",
              "set19_trait_details.json", "catalog_version.json",
-             "set19_pbe_catalog_preload.json", "teamplanner_codes.json")}
+             "set19_pbe_catalog_preload.json", "teamplanner_codes.json",
+             "augment_tiers.json")}
 
     # --- forbidden source/feed names + email in served code/data --------
     for rel, txt in served.items():
@@ -432,6 +433,32 @@ def main(argv):
             errors.append("app.js missing #/%s route" % route)
     if "data/teamplanner_codes.json" not in served["sw.js"]:
         errors.append("sw.js CORE missing teamplanner_codes.json")
+    if "data/augment_tiers.json" not in served["sw.js"]:
+        errors.append("sw.js CORE missing augment_tiers.json")
+    if "augtierlist" not in served["app.js"]:
+        errors.append("app.js missing augtierlist route (Forge editorial augment tier list)")
+    # --- Forge editorial augment tiers: complete, labelled, no stats ---
+    aug_tiers = data.get("augment_tiers.json")
+    if aug_tiers is None:
+        errors.append("data/augment_tiers.json missing or invalid")
+    else:
+        if "not win-rate stats" not in str(aug_tiers.get("label") or ""):
+            errors.append("augment_tiers.json label must state it is not win-rate stats")
+        entries = aug_tiers.get("augments") or {}
+        vocab = set(aug_tiers.get("tagsVocabulary") or [])
+        for aug in (catalog_augments := (data.get("set19_pbe_catalog_preload.json") or {}).get("augments") or []):
+            e = entries.get(aug.get("id"))
+            if not e:
+                errors.append("augment_tiers.json missing catalog augment %s" % aug.get("id")); continue
+            if e.get("tier") not in ("S", "A", "B", "C"):
+                errors.append("augment_tiers.json bad tier for %s" % aug.get("id"))
+            if e.get("flex") not in ("flexible", "comp-specific"):
+                errors.append("augment_tiers.json bad flex for %s" % aug.get("id"))
+            if not e.get("tags") or not set(e.get("tags") or []).issubset(vocab):
+                errors.append("augment_tiers.json bad tags for %s" % aug.get("id"))
+            extra = set(e.keys()) - {"tier", "tags", "flex"}
+            if extra:
+                errors.append("augment_tiers.json has non-editorial fields %s for %s (no stats allowed)" % (sorted(extra), aug.get("id")))
     build_sh_path = os.path.join(site, "build.sh")
     if os.path.isfile(build_sh_path):
         with open(build_sh_path, encoding="utf-8", errors="replace") as fh:

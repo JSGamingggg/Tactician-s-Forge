@@ -29,6 +29,7 @@ let PATCH_NOTES = null; /* { set, livePatch, nextPatch, pbePatch, patches: {...}
 let GUIDES = null;
 let TRAIT_DETAILS = null;
 let TEAM_CODES = null; /* data/teamplanner_codes.json: { live: {normKey: "3hex"}, pbe: {...} } */
+let AUG_TIERS = null; /* data/augment_tiers.json: Forge editorial tier list (judgement, NOT stats) keyed by augment id */
 let REFRESH_STATUS = null; /* data/refresh_status.json from build.sh */ /* { set, patch, traits: { catalogName: { description, tiers/groups, note } } } */
 let loaded = false, loadError = null;
 
@@ -386,6 +387,9 @@ async function loadData() {
     TEAM_CODES = await fetch("data/teamplanner_codes.json").then(r => { if (!r.ok) throw new Error("codes " + r.status); return r.json(); });
   } catch (e) { TEAM_CODES = null; }
   try {
+    AUG_TIERS = await fetch("data/augment_tiers.json").then(r => { if (!r.ok) throw new Error("aug tiers " + r.status); return r.json(); });
+  } catch (e) { AUG_TIERS = null; }
+  try {
     REFRESH_STATUS = await fetch("data/refresh_status.json").then(r => r.ok ? r.json() : null);
   } catch (e) { REFRESH_STATUS = null; }
   syncActiveSetMeta();
@@ -446,7 +450,7 @@ function goMobileBack() {
 }
 
 /* ---------- router ---------- */
-const NAVPAGE = { home: "tonight", tonight: "tonight", comps: "comps", comp: "comps", champs: "comps", champ: "comps", items: "comps", item: "comps", aug: "comps", trait: "comps", tierlist: "comps", browse: "comps", early: "comps", finder: "solver", solver: "solver", builder: "forge", favs: "forge", forge: "forge", unlocks: "forge", patches: "forge", guides: "forge", tools: "forge", about: "forge", support: "forge", daily: "forge", tierbuilder: "forge", player: "forge", beginner: "forge", positioning: "forge", leveling: "forge", econ: "forge", quests: "forge", collab: "forge", search: "", privacy: "forge", terms: "forge", compare: "comps", review: "forge", wrapped: "forge" };
+const NAVPAGE = { home: "tonight", tonight: "tonight", comps: "comps", comp: "comps", champs: "comps", champ: "comps", items: "comps", item: "comps", aug: "comps", trait: "comps", tierlist: "comps", augtierlist: "comps", browse: "comps", early: "comps", finder: "solver", solver: "solver", builder: "forge", favs: "forge", forge: "forge", unlocks: "forge", patches: "forge", guides: "forge", tools: "forge", about: "forge", support: "forge", daily: "forge", tierbuilder: "forge", player: "forge", beginner: "forge", positioning: "forge", leveling: "forge", econ: "forge", quests: "forge", collab: "forge", search: "", privacy: "forge", terms: "forge", compare: "comps", review: "forge", wrapped: "forge" };
 function route() {
   const h = (location.hash || "#/").replace(/^#/, "");
   const parts = h.split("/").filter(Boolean);
@@ -503,6 +507,7 @@ function route() {
   if (page === "browse") return renderBrowse(parts[1] || null);
   if (page === "champs") return renderChamps19();
   if (page === "tierlist") return renderTierList();
+  if (page === "augtierlist") return renderAugTierList();
   if (page === "items") { item19UI.tab = "items"; return renderItems19(); }
   if (page === "comps") return renderComps();
   if (page === "champ" && parts[1]) { renderChamps19(); return openChamp19Sheet(decodeURIComponent(parts[1]), "#/champs"); }
@@ -1445,15 +1450,68 @@ function openItem19Sheet(name, returnTo) {
     ${bisItemHtml(it.name)}
     <div style="margin-top:14px">${favStarBtn("items", it.name, "Save item")}</div>`, returnTo);
 }
+
+/* ---------- FORGE EDITORIAL AUGMENT TIERS (data/augment_tiers.json) ----------
+   Our own editorial judgement, rated from each augment's actual effect text.
+   This is NOT a statistic: no win rates, pick rates or sample sizes are used
+   or shown for augments, ever. If the data file is missing, nothing renders. */
+const AUG_TIER_LABEL = "Forge editorial tier list — our judgement, not win-rate stats";
+function augForgeEntry(a) {
+  if (!a || !AUG_TIERS || !AUG_TIERS.augments) return null;
+  return AUG_TIERS.augments[a.id] || null;
+}
+function augForgeBadgeHtml(a) {
+  const e = augForgeEntry(a);
+  if (!e) return "";
+  return `<span class="pill tier-${esc(e.tier)}" title="${esc(AUG_TIER_LABEL)}">Forge ${esc(e.tier)}</span>`;
+}
+function augForgeTagsHtml(a) {
+  const e = augForgeEntry(a);
+  if (!e) return "";
+  const tags = (e.tags || []).map(t => `<span class="pill aug-tag">${esc(t)}</span>`).join("");
+  return tags + `<span class="pill aug-tag">${esc(e.flex === "comp-specific" ? "Comp-specific" : "Flexible")}</span>`;
+}
+function augForgeNoteHtml() {
+  if (!AUG_TIERS) return "";
+  return `<p class="muted small forge-tier-note"><b>${esc(AUG_TIER_LABEL)}.</b> ${esc(AUG_TIERS.methodology || "")} <a href="#/augtierlist">See the full Forge augment tier list</a>.</p>`;
+}
+const augTierUI = { rarity: "all", tag: "all", q: "" };
+function renderAugTierList() {
+  const view = $("#view");
+  const all = (D19.augments || []).slice();
+  const tagsVocab = (AUG_TIERS && AUG_TIERS.tagsVocabulary) || [];
+  let list = all.filter(a => augForgeEntry(a));
+  if (augTierUI.rarity !== "all") list = list.filter(a => a.tier === augTierUI.rarity);
+  if (augTierUI.tag !== "all") list = list.filter(a => (augForgeEntry(a).tags || []).includes(augTierUI.tag));
+  if (augTierUI.q) { const q = augTierUI.q.trim().toLowerCase(); list = list.filter(a => a.name.toLowerCase().includes(q) || (a.bonus || "").toLowerCase().includes(q)); }
+  const groups = ["S", "A", "B", "C"].map(t => [t, list.filter(a => augForgeEntry(a).tier === t).sort((x, y) => x.name.localeCompare(y.name))]).filter(([, g]) => g.length);
+  view.innerHTML = `<section>
+    <p><a href="#/">← Home</a> · <a href="#/items">Augments browser</a></p>
+    <h1>Forge augment tier list — Set ${LIVE_SET_NUM}</h1>
+    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()}</p>
+    ${envToggleHtml()}
+    <div class="notice"><b>${esc(AUG_TIER_LABEL)}.</b> ${esc((AUG_TIERS && AUG_TIERS.methodology) || "")}</div>
+    <div class="chips" role="group" aria-label="Filter by rarity">${[["all", "All rarities"], ["Silver", "Silver"], ["Gold", "Gold"], ["Prismatic", "Prismatic"]].map(([k, l]) => `<button type="button" class="chip${augTierUI.rarity === k ? " on teal-on" : ""}" data-augrarity="${k}">${l}</button>`).join("")}</div>
+    <div class="chips" role="group" aria-label="Filter by playstyle tag">${[["all", "All tags"]].concat(tagsVocab.map(t => [t, t])).map(([k, l]) => `<button type="button" class="chip${augTierUI.tag === k ? " on" : ""}" data-augtag="${esc(k)}">${esc(l)}</button>`).join("")}</div>
+    <input class="search" id="augTierQ" type="search" placeholder="Search augments…" value="${esc(augTierUI.q)}" autocomplete="off" aria-label="Search augments">
+    <div id="augTierGroups">${groups.length ? groups.map(([t, g]) => `<h2 style="margin-top:18px"><span class="pill tier-${t}">Forge ${t}</span> <span class="muted small">${g.length} augment${g.length === 1 ? "" : "s"}</span></h2><div class="list-2col">${g.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>${esc(a.tier || "")} · ${esc((augForgeEntry(a).tags || []).join(" · "))} · ${esc(augForgeEntry(a).flex === "comp-specific" ? "Comp-specific" : "Flexible")} · ${esc((a.bonus || "").slice(0, 60))}</span></span><span class="chev">›</span></button>`).join("")}</div>`).join("") : `<div class="empty">No augments match those filters.</div>`}</div>
+    ${augForgeNoteHtml()}
+  </section>`;
+  $$("[data-augrarity]", view).forEach(b => b.addEventListener("click", () => { augTierUI.rarity = b.dataset.augrarity; renderAugTierList(); }));
+  $$("[data-augtag]", view).forEach(b => b.addEventListener("click", () => { augTierUI.tag = b.dataset.augtag; renderAugTierList(); }));
+  const q = view.querySelector("#augTierQ");
+  if (q) q.addEventListener("input", e => { augTierUI.q = e.target.value; renderAugTierList(); const nq = view.querySelector("#augTierQ"); if (nq) { nq.focus(); nq.setSelectionRange(nq.value.length, nq.value.length); } });
+}
 function openAug19Sheet(name, returnTo) {
   const a = (D19.augments || []).find(x => x.name === name);
   if (!a) return;
   openSheet(`
     <div class="detail-head">${augThumbHtml(a.name)}
       <div><h2 style="margin:0">${esc(a.name)}</h2>
-      <div class="tag-row"><span class="pill gold">LIVE · ${esc(livePatchLabel())}</span><span class="pill">${esc(a.tier || "")}</span></div></div>
+      <div class="tag-row"><span class="pill gold">LIVE · ${esc(livePatchLabel())}</span><span class="pill">${esc(a.tier || "")}</span>${augForgeBadgeHtml(a)}</div></div>
     </div>
     <p class="kv">${esc(a.bonus || "")}</p>
+    ${augForgeEntry(a) ? `<div class="tag-row" style="margin-top:8px">${augForgeTagsHtml(a)}</div>${augForgeNoteHtml()}` : ""}
     <div style="margin-top:14px">${favStarBtn("augments", a.name, "Save augment")}</div>`, returnTo);
 }
 function openTrait19Sheet(name, returnTo) {
@@ -1608,6 +1666,7 @@ function renderItems19(root, tab) {
     </div>
     ${item19UI.tab === "items" ? `<select class="dd-select" id="itemCatSel" aria-label="Filter by category" style="margin-bottom:10px">${(() => { const counts = itemCatCounts(); return ITEM_CATS.filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, l]) => `<option value="${k}"${item19UI.cat === k ? " selected" : ""}>${esc(l)} · ${counts[k] || 0}</option>`).join(""); })()}</select>` : ""}
     ${item19UI.tab === "augments" ? `<select class="dd-select" id="augTierSel" aria-label="Filter by tier" style="margin-bottom:10px">${(() => { const counts = { all: (D19.augments || []).length, Silver: 0, Gold: 0, Prismatic: 0 }; (D19.augments || []).forEach(a => { if (counts[a.tier] != null) counts[a.tier]++; }); return [["all", "All"], ["Silver", "Silver"], ["Gold", "Gold"], ["Prismatic", "Prismatic"]].filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, l]) => `<option value="${k}"${item19UI.augTier === k ? " selected" : ""}>${esc(l)} · ${counts[k] || 0}</option>`).join(""); })()}</select>` : ""}
+    ${item19UI.tab === "augments" ? `<p style="margin-bottom:10px"><a class="btn teal-o" href="#/augtierlist">✦ Forge augment tier list — our judgement, not win-rate stats</a></p>` : ""}
     ${item19UI.tab === "augments" ? `<select class="dd-select" id="augSortSel" aria-label="Sort augments" style="margin-bottom:10px">${[["tierDesc", "Tier (Prismatic → Silver)"], ["tierAsc", "Tier (Silver → Prismatic)"], ["name", "Name (A–Z)"], ["listed", "Most listed by comps"]].map(([k, l]) => `<option value="${k}"${item19UI.augSort === k ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}
     ${item19UI.tab === "items" ? `<div id="recipeQuick">${recipeQuickHtml()}</div>` : ""}
     <input class="search" id="iq" type="search" placeholder="Search…" value="${esc(item19UI.q)}" autocomplete="off">
@@ -1665,7 +1724,7 @@ function renderItem19List(scope) {
     else list.sort((a, b) => augTierRank(a) - augTierRank(b) || a.name.localeCompare(b.name));
     if (item19UI.augTier && item19UI.augTier !== "all") list = list.filter(a => a.tier === item19UI.augTier);
     if (q) list = list.filter(a => a.name.toLowerCase().includes(q) || (a.bonus || "").toLowerCase().includes(q));
-    L.innerHTML = `<div class="list-2col">${list.length ? list.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>${esc(a.tier || "")}${listedCounts ? " · listed by " + (listedCounts[a.name] || 0) + " comps" : ""} · ${esc((a.bonus || "").slice(0, 70))}</span></span><span class="chev">›</span></button>`).join("") : `<div class="empty">No augments match.</div>`}</div>`;
+    L.innerHTML = (list.length && augForgeEntry(list[0]) ? augForgeNoteHtml() : "") + `<div class="list-2col">${list.length ? list.map(a => `<button type="button" class="row" data-pop="aug:${esc(a.name)}">${augThumbHtml(a.name)}<span class="body"><b>${esc(a.name)}</b><span>${esc(a.tier || "")}${listedCounts ? " · listed by " + (listedCounts[a.name] || 0) + " comps" : ""}${augForgeEntry(a) ? " · Forge " + esc(augForgeEntry(a).tier) + " · " + esc((augForgeEntry(a).tags || []).join(" · ")) : ""} · ${esc((a.bonus || "").slice(0, 70))}</span></span><span class="chev">›</span></button>`).join("") : `<div class="empty">No augments match.</div>`}</div>`;
   } else {
     let list = d19Traits();
     if (q) list = list.filter(t => t.toLowerCase().includes(q) || traitDisplayName(t).toLowerCase().includes(q) || traitBreakpointSummary(t).toLowerCase().includes(q));
@@ -3565,7 +3624,7 @@ function renderGuides(root) {
         ? `<button type="button" class="card" data-guide="${c.id}"><h3>${c.icon} ${esc(c.title)}</h3><p class="meta">${esc(c.desc)}</p></button>`
         : `<a class="card" href="${esc(c.pane ? c.route : c.href)}"><h3>${c.icon} ${esc(c.title)}</h3><p class="meta">${esc(c.desc)}</p></a>`).join("")}
     </div>
-    <div class="notice">Augment tier list: deliberately not here. The Set 19 catalog carries no augment quality rating, so no S/A/B grades are shown — each comp page lists the augments that fit that comp, and the Augments browser shows every augment's full in-game text.</div>
+    <div class="notice">Augment guidance: the <a href="#/augtierlist">Forge augment tier list</a> ranks every Set ${LIVE_SET_NUM} augment S/A/B/C with playstyle tags — that is our own editorial judgement, not win-rate stats (no augment win rates exist here and none are invented). Each comp page also lists the augments that fit that comp, and the Augments browser shows every augment's full in-game text.</div>
   </section>`;
 }
 const unlockUI = { q: "", cost: "all" };

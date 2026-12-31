@@ -118,6 +118,14 @@ fi
 #     (fresh lookup, or the committed fallback). The team builder's code
 #     import/export reads it; check_website.py fails the build if it is
 #     missing or a catalog champion has no code. ---
+# --- Forge editorial augment tier list: static editorial data (judgement,
+#     not stats). check_website.py validates it against the catalog. ---
+if [ -s "$SRC_DIR/data/augment_tiers.json" ]; then
+  cp "$SRC_DIR/data/augment_tiers.json" "$STAGE/data/"
+  log "augment tiers staged"
+else
+  fail "no augment_tiers.json (Forge editorial augment tier list needs it)"
+fi
 if [ -s "$SRC_DIR/data/teamplanner_codes.json" ]; then
   cp "$SRC_DIR/data/teamplanner_codes.json" "$STAGE/data/"
   log "team planner codes staged"

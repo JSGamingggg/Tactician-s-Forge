@@ -1,0 +1,1714 @@
+{
+ "set": 19,
+ "version": 1,
+ "updated": "2026-12-31",
+ "label": "Forge editorial tier list — our judgement, not win-rate stats",
+ "methodology": "Editorial judgement by the Tactician's Forge team, rated relative to other augments of the same rarity (Silver, Gold or Prismatic) from each augment's actual in-game effect text: immediate and team-wide value scores highest, delayed, random, narrow or comp-locked effects score lower. No win rates, pick rates or sample sizes are used or shown for augments.",
+ "tagsVocabulary": [
+  "Combat",
+  "Economy",
+  "Items",
+  "Traits",
+  "Reroll",
+  "Level",
+  "Board",
+  "Utility"
+ ],
+ "augments": {
+  "DA_AdvancedLoan": {
+   "tier": "C",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_AdvancedLoanPlus": {
+   "tier": "B",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ArcaneViktory": {
+   "tier": "C",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_Ascension": {
+   "tier": "B",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_AugmentedPower": {
+   "tier": "C",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BacklineBlueprint": {
+   "tier": "B",
+   "tags": [
+    "Traits",
+    "Board"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_BackupBows": {
+   "tier": "A",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BandOfThieves": {
+   "tier": "C",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BandOfThievesII": {
+   "tier": "C",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BandOfThievesIIPlus": {
+   "tier": "C",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BandOfThievesIIPlusPlus": {
+   "tier": "B",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BaronsLair": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Items",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BeltOverflow": {
+   "tier": "B",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BirthdayPresent": {
+   "tier": "B",
+   "tags": [
+    "Economy",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BirthdayReunion": {
+   "tier": "A",
+   "tags": [
+    "Items",
+    "Level",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BodyguardTraining": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Level"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_BonusGift": {
+   "tier": "C",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BonusGiftPlus": {
+   "tier": "B",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BoosterPack": {
+   "tier": "C",
+   "tags": [
+    "Economy",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BoosterPackPlus": {
+   "tier": "B",
+   "tags": [
+    "Economy",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BoosterPackPlusPlus": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BoxingLessons": {
+   "tier": "S",
+   "tags": [
+    "Combat",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BronzeForLifeI": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Traits"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BronzeForLifeII": {
+   "tier": "S",
+   "tags": [
+    "Combat",
+    "Traits"
+   ],
+   "flex": "flexible"
+  },
+  "DA_BuriedTreasuresIII": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Items",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CalculatedLoss": {
+   "tier": "C",
+   "tags": [
+    "Economy",
+    "Reroll"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CallToChaos": {
+   "tier": "C",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CalledShot": {
+   "tier": "B",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CapitalGainsI": {
+   "tier": "A",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CapitalGainsII": {
+   "tier": "A",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CaretakersFavor": {
+   "tier": "S",
+   "tags": [
+    "Items",
+    "Level"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_CarveAPath": {
+   "tier": "S",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CelestialBlessingI": {
+   "tier": "S",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CelestialBlessingII": {
+   "tier": "S",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CelestialBlessingIII": {
+   "tier": "S",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ChallengersGrace": {
+   "tier": "B",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ChampDelivery": {
+   "tier": "C",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ChampDeliveryPlus": {
+   "tier": "B",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ChampDeliveryPlusPlus": {
+   "tier": "B",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ClearMind": {
+   "tier": "A",
+   "tags": [
+    "Level",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ClockworkAccelerator": {
+   "tier": "S",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ClutteredMind": {
+   "tier": "A",
+   "tags": [
+    "Level",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CognitiveOverload": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Reroll",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CognitiveTax": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CognitiveTaxPlus": {
+   "tier": "S",
+   "tags": [
+    "Economy",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ComebackStory": {
+   "tier": "S",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CommerceCore": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Reroll",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ComponentBuffet": {
+   "tier": "S",
+   "tags": [
+    "Items",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_ComponentQuest": {
+   "tier": "C",
+   "tags": [
+    "Economy",
+    "Items",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_ConstructACompanion": {
+   "tier": "C",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CookingPot": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Items"
+   ],
+   "flex": "flexible"
+  },
+  "DA_Coronation": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Traits",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_Corrosion": {
+   "tier": "B",
+   "tags": [
+    "Combat",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CraftedCrafting": {
+   "tier": "S",
+   "tags": [
+    "Items",
+    "Reroll"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CryMeARiver": {
+   "tier": "A",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CursedCrown": {
+   "tier": "S",
+   "tags": [
+    "Combat",
+    "Traits",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CyberneticImplants_Gold": {
+   "tier": "S",
+   "tags": [
+    "Combat",
+    "Items"
+   ],
+   "flex": "flexible"
+  },
+  "DA_CyberneticUplink_Gold": {
+   "tier": "S",
+   "tags": [
+    "Combat",
+    "Items"
+   ],
+   "flex": "flexible"
+  },
+  "DA_DeadlierBlades": {
+   "tier": "B",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_DeadlierCaps": {
+   "tier": "B",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_DoubleTrouble": {
+   "tier": "S",
+   "tags": [
+    "Combat",
+    "Board",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_Dummify": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Board",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_EarlyLearnings": {
+   "tier": "S",
+   "tags": [
+    "Combat",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ElectrochargeI": {
+   "tier": "B",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ElectrochargeII": {
+   "tier": "B",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_EpicRolldown": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Reroll",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_Epoch": {
+   "tier": "A",
+   "tags": [
+    "Reroll",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_EpochPlus": {
+   "tier": "A",
+   "tags": [
+    "Reroll",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ExclusiveCustomization": {
+   "tier": "C",
+   "tags": [
+    "Economy",
+    "Items",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_Expedition": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Level",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ExplosiveGrowth": {
+   "tier": "B",
+   "tags": [
+    "Level",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ExplosiveGrowthPlus": {
+   "tier": "A",
+   "tags": [
+    "Level",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ExtraBuckles": {
+   "tier": "S",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_FeelingLucky": {
+   "tier": "B",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_FindYourCenter": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_Flexible": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Traits",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_FlowingTears": {
+   "tier": "A",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_FocusedFire": {
+   "tier": "S",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ForgeAFriend": {
+   "tier": "B",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ForgedInStrength": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Items",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_FrontlineFoundation": {
+   "tier": "B",
+   "tags": [
+    "Traits",
+    "Board"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_FutureFocused": {
+   "tier": "B",
+   "tags": [
+    "Combat",
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_GainGold": {
+   "tier": "B",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_GiantAndMighty": {
+   "tier": "A",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_GildedSteel": {
+   "tier": "C",
+   "tags": [
+    "Combat",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_GlassCannon_Gold": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_GlassCannon_Silver": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_GoingLong": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_GoldDestiny": {
+   "tier": "C",
+   "tags": [
+    "Economy",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_GoldDestinyPlus": {
+   "tier": "C",
+   "tags": [
+    "Economy",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_GoldenEgg": {
+   "tier": "C",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_GoldenGamble": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Items"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_GoldenGamblePlus": {
+   "tier": "S",
+   "tags": [
+    "Economy",
+    "Items"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_GoldenGamblePlusPlus": {
+   "tier": "S",
+   "tags": [
+    "Economy",
+    "Items"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_GroupHugI": {
+   "tier": "B",
+   "tags": [
+    "Combat",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_GroupHugII": {
+   "tier": "B",
+   "tags": [
+    "Combat",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_HardBargain": {
+   "tier": "B",
+   "tags": [
+    "Combat",
+    "Economy",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_HardCommit": {
+   "tier": "B",
+   "tags": [
+    "Economy",
+    "Traits",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_HealingOrbsI": {
+   "tier": "B",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_HealingOrbsII": {
+   "tier": "B",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_HeartOfSteel": {
+   "tier": "C",
+   "tags": [
+    "Combat",
+    "Traits"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_HedgeFund": {
+   "tier": "A",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_HeroicGrabBag": {
+   "tier": "A",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_HeroicGrabBagPlus": {
+   "tier": "A",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_HeroicGrabBagPlusPlus": {
+   "tier": "S",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_HoldTheLine": {
+   "tier": "B",
+   "tags": [
+    "Combat",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_Hustler": {
+   "tier": "A",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_InfinityProtection": {
+   "tier": "B",
+   "tags": [
+    "Combat",
+    "Economy",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_InvestedPlus": {
+   "tier": "S",
+   "tags": [
+    "Economy",
+    "Reroll",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_InvestedPlusPlus": {
+   "tier": "S",
+   "tags": [
+    "Economy",
+    "Reroll",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_InvestmentStrategy": {
+   "tier": "S",
+   "tags": [
+    "Combat",
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_InvestmentStrategyI": {
+   "tier": "S",
+   "tags": [
+    "Combat",
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_IronAssets": {
+   "tier": "S",
+   "tags": [
+    "Economy",
+    "Items"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_ItemGrabBag": {
+   "tier": "A",
+   "tags": [
+    "Items",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ItsMeBaby": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_JeweledLotus_I": {
+   "tier": "A",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_JeweledLotus_II": {
+   "tier": "A",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_KickStart": {
+   "tier": "C",
+   "tags": [
+    "Economy",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_Kingslayer": {
+   "tier": "C",
+   "tags": [
+    "Combat",
+    "Economy"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_LateGameScaling": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_LateGameSpecialist": {
+   "tier": "S",
+   "tags": [
+    "Economy",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_LatentForge": {
+   "tier": "A",
+   "tags": [
+    "Items"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_LegionOfThrees": {
+   "tier": "S",
+   "tags": [
+    "Combat",
+    "Traits",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_LevelUp": {
+   "tier": "B",
+   "tags": [
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_LivingForge": {
+   "tier": "B",
+   "tags": [
+    "Items"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_LoadedDice": {
+   "tier": "C",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_LuckyGloves": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Items"
+   ],
+   "flex": "flexible"
+  },
+  "DA_LuckyGlovesPlus": {
+   "tier": "A",
+   "tags": [
+    "Items"
+   ],
+   "flex": "flexible"
+  },
+  "DA_LuxurySubscription": {
+   "tier": "C",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_MagicRoll": {
+   "tier": "C",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_MakeshiftArmorI": {
+   "tier": "B",
+   "tags": [
+    "Combat",
+    "Items"
+   ],
+   "flex": "flexible"
+  },
+  "DA_MakeshiftArmorII": {
+   "tier": "B",
+   "tags": [
+    "Combat",
+    "Items"
+   ],
+   "flex": "flexible"
+  },
+  "DA_MaliciousMonetization": {
+   "tier": "C",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_MaxBuild": {
+   "tier": "S",
+   "tags": [
+    "Economy",
+    "Reroll",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_Min_Max": {
+   "tier": "B",
+   "tags": [
+    "Economy",
+    "Items",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_MissedConnections": {
+   "tier": "A",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_MoneyHungryPlus": {
+   "tier": "B",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_MoneyHungry_NotBroken": {
+   "tier": "B",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_MoneyMonsoon": {
+   "tier": "B",
+   "tags": [
+    "Economy",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_NestingAnvils": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Items"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_NestingAnvilsPlus": {
+   "tier": "S",
+   "tags": [
+    "Economy",
+    "Items"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_NestingDolls": {
+   "tier": "S",
+   "tags": [
+    "Combat",
+    "Reroll",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_NoScoutNoPivot": {
+   "tier": "S",
+   "tags": [
+    "Combat",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_OneBuffTwoBuff": {
+   "tier": "B",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_PandorasBench": {
+   "tier": "B",
+   "tags": [
+    "Economy",
+    "Board",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_PandorasItemsI": {
+   "tier": "A",
+   "tags": [
+    "Items",
+    "Board",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_PandorasItemsII": {
+   "tier": "A",
+   "tags": [
+    "Items",
+    "Board",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_PandorasItemsIII": {
+   "tier": "A",
+   "tags": [
+    "Items",
+    "Board",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_PartialAscension": {
+   "tier": "B",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_PatienceIsAVirtue": {
+   "tier": "A",
+   "tags": [
+    "Reroll",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_PatientStudy": {
+   "tier": "B",
+   "tags": [
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_Pilfer": {
+   "tier": "S",
+   "tags": [
+    "Economy",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_PlotArmor": {
+   "tier": "A",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_PortableForge": {
+   "tier": "C",
+   "tags": [
+    "Items",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_PrismaticDestiny": {
+   "tier": "C",
+   "tags": [
+    "Economy",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_PrismaticDestinyPlus": {
+   "tier": "C",
+   "tags": [
+    "Economy",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_PrismaticTicket": {
+   "tier": "B",
+   "tags": [
+    "Economy",
+    "Reroll"
+   ],
+   "flex": "flexible"
+  },
+  "DA_PromisedProtection": {
+   "tier": "B",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_QuickStreaks": {
+   "tier": "C",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_RadiantRascal": {
+   "tier": "A",
+   "tags": [
+    "Items",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_RadiantRelic": {
+   "tier": "B",
+   "tags": [
+    "Items",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_Recombobulator": {
+   "tier": "B",
+   "tags": [
+    "Reroll",
+    "Board",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_Replication": {
+   "tier": "A",
+   "tags": [
+    "Items",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_Retribution": {
+   "tier": "C",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_RollingForDays": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Reroll"
+   ],
+   "flex": "flexible"
+  },
+  "DA_SalvageBin": {
+   "tier": "S",
+   "tags": [
+    "Items",
+    "Traits",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_SalvageBinPlus": {
+   "tier": "S",
+   "tags": [
+    "Items",
+    "Traits",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_SeraphimsStaff": {
+   "tier": "B",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ShimmerscaleEssence": {
+   "tier": "C",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_ShoppingSpree": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Reroll",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_SilverDestiny": {
+   "tier": "C",
+   "tags": [
+    "Economy",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_SilverDestinyPlus": {
+   "tier": "B",
+   "tags": [
+    "Economy",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_SilverDestinyPlusPlus": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_SilverSpoon": {
+   "tier": "A",
+   "tags": [
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_Slammin": {
+   "tier": "B",
+   "tags": [
+    "Economy",
+    "Items",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_SlamminPlus": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Items",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_SliceOfLife": {
+   "tier": "C",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_SlightlyMagicRoll": {
+   "tier": "C",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_SmallGrabBag": {
+   "tier": "A",
+   "tags": [
+    "Items",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_SoloLeveling": {
+   "tier": "S",
+   "tags": [
+    "Items",
+    "Level",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_SoloPlate": {
+   "tier": "C",
+   "tags": [
+    "Combat",
+    "Board",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_SoulAwakening": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Traits",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_SpeedyDoubleKill": {
+   "tier": "A",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  },
+  "DA_SpiritOfRedemption": {
+   "tier": "C",
+   "tags": [
+    "Combat",
+    "Board"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_SpreadingRoots": {
+   "tier": "B",
+   "tags": [
+    "Economy",
+    "Traits",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_SpreadingRootsPlus": {
+   "tier": "B",
+   "tags": [
+    "Economy",
+    "Traits",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_Staffsmith": {
+   "tier": "B",
+   "tags": [
+    "Items",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_StandUnited": {
+   "tier": "S",
+   "tags": [
+    "Combat",
+    "Traits"
+   ],
+   "flex": "flexible"
+  },
+  "DA_SweetTreats": {
+   "tier": "S",
+   "tags": [
+    "Combat",
+    "Items"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_SwordOverflow": {
+   "tier": "B",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_Swordsmith": {
+   "tier": "B",
+   "tags": [
+    "Items",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_TacticiansKitchen": {
+   "tier": "B",
+   "tags": [
+    "Traits",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_TeamBuilding": {
+   "tier": "A",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_TheGoldenDragon": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Economy",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_TheTower": {
+   "tier": "A",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_TheTraitTree": {
+   "tier": "B",
+   "tags": [
+    "Economy",
+    "Traits",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_TheTraitTreePlus": {
+   "tier": "B",
+   "tags": [
+    "Economy",
+    "Traits",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_TimeSkip": {
+   "tier": "B",
+   "tags": [
+    "Economy",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_TonsOfStatsI": {
+   "tier": "S",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_TradeSector": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Reroll",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_TradeSectorPlus": {
+   "tier": "A",
+   "tags": [
+    "Economy",
+    "Reroll",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_TraitLadder": {
+   "tier": "C",
+   "tags": [
+    "Traits",
+    "Board",
+    "Utility"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_TwinGuardians": {
+   "tier": "B",
+   "tags": [
+    "Combat",
+    "Board"
+   ],
+   "flex": "flexible"
+  },
+  "DA_URF": {
+   "tier": "B",
+   "tags": [
+    "Combat",
+    "Items"
+   ],
+   "flex": "flexible"
+  },
+  "DA_UpwardMobility": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Reroll",
+    "Level"
+   ],
+   "flex": "flexible"
+  },
+  "DA_UrfsGrabBag": {
+   "tier": "B",
+   "tags": [
+    "Economy",
+    "Items",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_VerticalityI": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Traits"
+   ],
+   "flex": "flexible"
+  },
+  "DA_VerticalityII": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Traits"
+   ],
+   "flex": "flexible"
+  },
+  "DA_VerticalityIII": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Traits"
+   ],
+   "flex": "flexible"
+  },
+  "DA_WandOverflow": {
+   "tier": "B",
+   "tags": [
+    "Combat"
+   ],
+   "flex": "flexible"
+  },
+  "DA_Warpath": {
+   "tier": "B",
+   "tags": [
+    "Combat",
+    "Items"
+   ],
+   "flex": "flexible"
+  },
+  "DA_WeStickTogether": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Items",
+    "Traits"
+   ],
+   "flex": "comp-specific"
+  },
+  "DA_WorththeWait": {
+   "tier": "A",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_WorththeWaitII": {
+   "tier": "A",
+   "tags": [
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_WovenMagic": {
+   "tier": "A",
+   "tags": [
+    "Combat",
+    "Items",
+    "Utility"
+   ],
+   "flex": "flexible"
+  },
+  "DA_YoungAndWildAndFree": {
+   "tier": "B",
+   "tags": [
+    "Economy"
+   ],
+   "flex": "flexible"
+  }
+ }
+}

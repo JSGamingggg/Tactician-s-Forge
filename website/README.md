@@ -36,10 +36,12 @@ mobile-app UI. Phones keep the bottom nav plus a back button (see below).
   the Set 19 catalog, the rules are there for future data). Augments
   filter by tier (Silver 58, Gold 93, Prismatic 65). Both filters combine
   with search and the LIVE/PBE toggle, on the full page and in Browse.
-  There is **no S/A/B quality sort on augments**: the catalog carries no
-  augment quality rating (fields are bonus/id/name/tier/tierlist, and the
-  undocumented `tierlist` 1–4 number does not behave like a quality
-  scale), so no ratings are invented — that needs a ratings source first.
+  The catalog itself carries no augment quality rating (fields are
+  bonus/id/name/tier/tierlist, and the undocumented `tierlist` 1–4
+  number does not behave like a quality scale) — the S/A/B/C grades on
+  this site come from the Forge editorial tier list in
+  `data/augment_tiers.json` (see "Augment tier list" below), never
+  from the catalog's `tierlist` field and never from stats.
 - **Champion tier list (`#/tierlist`, 9 Dec 2026)** — every champion in
   S/A/B/C/X rows (plus "Not in a listed comp"), tier = highest tier of
   the comps it appears in, following the LIVE/PBE toggle; linked from
@@ -526,10 +528,18 @@ New pages (all hash routes, all in `app.js`):
 - **PWA + speed:** `manifest.webmanifest` + `sw.js` cache the current
   patch's shell and data for offline use; "No ads, fast, works offline"
   note on Home/About. No ads, no Overwolf.
-- **Augment tier list: deliberately not built.** The catalog carries no
-  augment quality rating and no S/A/B grades are invented; the Guides page
-  says so, each comp lists its augments, and the Augments browser shows
-  full in-game text.
+- **Augment tier list (31 Dec 2026):** `data/augment_tiers.json` is the
+  ratings source the catalog never carried — the Forge's own editorial
+  judgement (S/A/B/C + playstyle tags + flexible/comp-specific), rated
+  from each augment's actual effect text, relative to its rarity.
+  Labelled everywhere as "Forge editorial tier list — our judgement,
+  not win-rate stats"; NO win/pick rates or any performance numbers for
+  augments. Shown as badges/tags in the Augments browser and detail
+  sheets, and as a grouped tier-list view at `#/augtierlist` with
+  rarity + tag filters. `check_website.py` fails the build if any
+  catalog augment is missing, a tier/tag is off-vocabulary, or any
+  non-editorial (stat-like) field appears. The JSON is plain
+  id-keyed so the Android app can consume it unchanged.
 - **Android app overlay promotion: skipped** — Jordon said to leave the
   overlay alone.
 - **Patch-notes scrub:** Riot's "3RD PARTY FRIENDS" link list (which names

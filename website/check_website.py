@@ -178,7 +178,7 @@ def main(argv):
             ("set19_comps.json", "set19_guides.json", "patch_notes.json",
              "set19_trait_details.json", "catalog_version.json",
              "set19_pbe_catalog_preload.json", "teamplanner_codes.json",
-             "augment_tiers.json", "item_best_use.json")}
+             "augment_tiers.json", "item_best_use.json", "comp_explainers.json")}
 
     # --- forbidden source/feed names + email in served code/data --------
     for rel, txt in served.items():
@@ -543,6 +543,54 @@ def main(argv):
             extra = set(e.keys()) - {"tier", "tags", "flex"}
             if extra:
                 errors.append("augment_tiers.json has non-editorial fields %s for %s (no stats allowed)" % (sorted(extra), aug.get("id")))
+    # --- Forge editorial comp explainers: real comp ids, 4 bullets, no stats ---
+    # Bullets are editorial reads of each comp's own data. Digits are only
+    # allowed where they quote that comp's own guide/trait data: a level
+    # reference ("level 7"), a stage range ("Stage 3-1 to 4-1") or a trait
+    # breakpoint copied from the comp's own traits ("4 Trickshot"). Any
+    # other digit or a "%" reads as an invented statistic and fails.
+    explainers = data.get("comp_explainers.json")
+    if explainers is None:
+        errors.append("data/comp_explainers.json missing or invalid")
+    else:
+        if "not stats" not in str(explainers.get("label") or ""):
+            errors.append("comp_explainers.json label must state it is not stats")
+        comps_by_id = {}
+        for env_list in ((data.get("set19_comps.json") or {}).get("live") or [],
+                         (data.get("set19_comps.json") or {}).get("pbe") or []):
+            for comp in env_list:
+                if comp.get("id"):
+                    comps_by_id[comp["id"]] = comp
+        entries = explainers.get("comps") or {}
+        if not entries:
+            errors.append("comp_explainers.json has no comp entries")
+        for cid, e in entries.items():
+            comp = comps_by_id.get(cid)
+            if comp is None:
+                errors.append("comp_explainers.json key %s is not a real comp id" % cid); continue
+            if set(e.keys()) != {"winCondition", "powerSpikes", "weaknesses", "positioning"}:
+                errors.append("comp_explainers.json entry %s must have exactly the 4 bullet fields" % cid); continue
+            blob = json.dumps(e, ensure_ascii=False)
+            for trait in comp.get("traits") or []:
+                blob = blob.replace(trait, "TRAIT")
+            blob = re.sub(r"Stage \d+-\d+(?: to \d+-\d+)?", "STAGE", blob)
+            blob = re.sub(r"[Ll]evel \d+", "LEVEL", blob)
+            if re.search(r"[0-9%]", blob):
+                errors.append("comp_explainers.json entry %s has a stat-like number/percentage beyond its own level/stage/trait references (no stats allowed)" % cid)
+            for field, val in e.items():
+                if not val or not isinstance(val, str) or len(val) < 40:
+                    errors.append("comp_explainers.json entry %s has a missing/short %s bullet" % (cid, field))
+        if "data/comp_explainers.json" not in served["sw.js"]:
+            errors.append("sw.js CORE missing comp_explainers.json")
+        if "Why this comp works" not in served["app.js"]:
+            errors.append("app.js missing 'Why this comp works' explainer panel")
+        if "comp_explainers.json" not in served["app.js"]:
+            errors.append("app.js does not load comp_explainers.json")
+    build_sh_path3 = os.path.join(site, "build.sh")
+    if os.path.isfile(build_sh_path3):
+        with open(build_sh_path3, encoding="utf-8", errors="replace") as fh:
+            if "comp_explainers.json" not in fh.read():
+                errors.append("build.sh does not stage comp_explainers.json")
     build_sh_path = os.path.join(site, "build.sh")
     if os.path.isfile(build_sh_path):
         with open(build_sh_path, encoding="utf-8", errors="replace") as fh:

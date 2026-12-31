@@ -31,6 +31,7 @@ let TRAIT_DETAILS = null;
 let TEAM_CODES = null; /* data/teamplanner_codes.json: { live: {normKey: "3hex"}, pbe: {...} } */
 let AUG_TIERS = null; /* data/augment_tiers.json: Forge editorial tier list (judgement, NOT stats) keyed by augment id */
 let ITEM_USE = null; /* data/item_best_use.json: Forge editorial best-use guide (judgement, NOT stats) keyed by item name — the catalog's item identifier */
+let COMP_EXPLAINERS = null; /* data/comp_explainers.json: Forge editorial "Why this comp works" panels (our read, NOT stats) keyed by comp id; top comps only — no entry means no panel */
 let REFRESH_STATUS = null; /* data/refresh_status.json from build.sh */ /* { set, patch, traits: { catalogName: { description, tiers/groups, note } } } */
 let loaded = false, loadError = null;
 
@@ -393,6 +394,9 @@ async function loadData() {
   try {
     ITEM_USE = await fetch("data/item_best_use.json").then(r => { if (!r.ok) throw new Error("item use " + r.status); return r.json(); });
   } catch (e) { ITEM_USE = null; }
+  try {
+    COMP_EXPLAINERS = await fetch("data/comp_explainers.json").then(r => { if (!r.ok) throw new Error("comp explainers " + r.status); return r.json(); });
+  } catch (e) { COMP_EXPLAINERS = null; }
   try {
     REFRESH_STATUS = await fetch("data/refresh_status.json").then(r => r.ok ? r.json() : null);
   } catch (e) { REFRESH_STATUS = null; }
@@ -1522,6 +1526,26 @@ function itemUseHtml(name) {
   const e = itemUseEntry(name);
   if (!e) return "";
   return `<h2>Best use</h2><p class="kv">${esc(e.bestUse || "")}</p><div class="tag-row">${(e.tags || []).map(t => `<span class="pill aug-tag">${esc(t)}</span>`).join("")}</div><p class="muted small forge-tier-note"><b>${esc(ITEM_USE_LABEL)}.</b></p>`;
+}
+/* ---------- FORGE EDITORIAL COMP EXPLAINERS (data/comp_explainers.json) ----------
+   "Why this comp works": our own editorial read of a comp, written only
+   from that comp's own page data (units/carries/items, traits, level-guide
+   timing, final-board hex positions). NOT stats: no win rates, percentages
+   or matchup claims. Ships for the top comps only — a comp with no entry
+   shows no panel at all, never a placeholder. */
+const COMP_EXPLAINER_LABEL = "Forge editorial — our read of the comp, not stats";
+function compExplainerEntry(c) {
+  if (!c || !COMP_EXPLAINERS || !COMP_EXPLAINERS.comps) return null;
+  return COMP_EXPLAINERS.comps[c.id] || null;
+}
+function compExplainerHtml(c) {
+  const e = compExplainerEntry(c);
+  if (!e) return "";
+  const rows = [["Win condition", e.winCondition], ["Power spikes", e.powerSpikes], ["Weaknesses", e.weaknesses], ["Positioning", e.positioning]]
+    .filter(([, v]) => v).map(([k, v]) => `<p class="kv" style="margin:4px 0"><b>${esc(k)}:</b> ${esc(v)}</p>`).join("");
+  if (!rows) return "";
+  const body = `${rows}<p class="muted small forge-tier-note"><b>${esc(COMP_EXPLAINER_LABEL)}.</b></p>`;
+  return detailSectionHtml("Why this comp works", "win condition, spikes, weaknesses, positioning", body, `<h2>Why this comp works</h2>${body}`);
 }
 /* ---------- ITEM COMBINATION EXPLORER (#/itemexplorer) ----------
    First-class, icon-first explorer with two entry points: tap a component
@@ -3057,6 +3081,7 @@ function renderCompDetail(id) {
         ${(c.augments || []).length ? collapsibleHtml("Augments", c.augments.length + " augments", `<p class="muted small" style="margin-bottom:8px">Listed augments for this comp. No augment win-rates are shown — that data does not exist in the feed.</p><div class="tag-row">${c.augments.map(n => `<button type="button" class="item-chip" data-pop="aug:${esc(n)}">${augThumbHtml(n)}${esc(n)}</button>`).join("")}</div>`) : ""}
         ${(c.carousel || []).length ? collapsibleHtml("Carousel priority", c.carousel.length + " items", `<div class="tag-row">${c.carousel.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>`) : ""}`;
   const planZone = `
+        ${compExplainerHtml(c)}
         ${collapsibleHtml("Game plan", "how this comp plays", gamePlanHtml(c, progression))}
         ${collapsibleHtml("Stage-by-stage boards", progression.length + " stages", `<p class="muted small">The board to aim for at each level — keep, add and remove from the level before. Built from this comp's own opener, final board and level-up units. <span class="pill">Calculated</span></p>${stageHtml || `<p class="muted">No level guide for this comp yet.</p>`}`)}
         ${openerHtml}

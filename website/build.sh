@@ -132,6 +132,12 @@ if [ -s "$SRC_DIR/data/item_best_use.json" ]; then
 else
   fail "no item_best_use.json (Forge editorial item guide needs it)"
 fi
+if [ -s "$SRC_DIR/data/comp_explainers.json" ]; then
+  cp "$SRC_DIR/data/comp_explainers.json" "$STAGE/data/"
+  log "comp explainers staged"
+else
+  fail "no comp_explainers.json (Forge editorial comp explainer panels need it)"
+fi
 if [ -s "$SRC_DIR/data/teamplanner_codes.json" ]; then
   cp "$SRC_DIR/data/teamplanner_codes.json" "$STAGE/data/"
   log "team planner codes staged"

@@ -638,6 +638,25 @@ def main(argv):
         errors.append("app.js missing renderChampCompare (champion comparison)")
     if "#/champcompare" not in served["app.js"]:
         errors.append("app.js does not link the champion comparison from anywhere")
+    # --- Unit ↔ item cross-lookup (#/crosslookup) ---
+    if 'page === "crosslookup"' not in served["app.js"]:
+        errors.append("app.js missing #/crosslookup route (unit/item cross-lookup)")
+    if "renderCrossLookup" not in served["app.js"]:
+        errors.append("app.js missing renderCrossLookup (unit/item cross-lookup)")
+    if "crossUnitCompRows" not in served["app.js"] or "crossItemCompRows" not in served["app.js"]:
+        errors.append("app.js missing cross-lookup comp grouping helpers")
+    if "#/crosslookup/unit/" not in served["app.js"] or "#/crosslookup/item/" not in served["app.js"]:
+        errors.append("app.js does not deep-link the cross-lookup from the detail sheets")
+    if "not a performance stat" not in served["app.js"]:
+        errors.append("app.js missing the cross-lookup board-count honesty label")
+    # The cross-lookup must aggregate the real comp boards, never the
+    # truncated sheet summaries: its render must read playedInComps().
+    _cl = served["app.js"]
+    _cl_body = _cl[_cl.find("function renderCrossLookup"):_cl.find("function openAug19Sheet")]
+    if "playedInComps()" not in _cl_body:
+        errors.append("renderCrossLookup does not aggregate playedInComps() comp-board data")
+    if "topCounts(" in _cl_body:
+        errors.append("renderCrossLookup uses truncated topCounts() — the cross-lookup must show full lists")
     # --- Intent-aware search: original matching unchanged, layer present ---
     for needle in ('const champs = d19Champs().filter(c => hit(c.name, ...(c.traits || []).map(traitDisplayName)))',
                    'const items = (D19.items || []).filter(i => hit(i.name, ...(i.bonus || [])))',

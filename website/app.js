@@ -462,7 +462,7 @@ function goMobileBack() {
 }
 
 /* ---------- router ---------- */
-const NAVPAGE = { home: "tonight", tonight: "tonight", comps: "comps", comp: "comps", champs: "comps", champ: "comps", items: "comps", item: "comps", aug: "comps", trait: "comps", tierlist: "comps", augtierlist: "comps", itemexplorer: "comps", browse: "comps", early: "comps", finder: "solver", solver: "solver", builder: "forge", favs: "forge", forge: "forge", unlocks: "forge", patches: "forge", guides: "forge", tools: "forge", about: "forge", support: "forge", daily: "forge", tierbuilder: "forge", player: "forge", beginner: "forge", positioning: "forge", leveling: "forge", econ: "forge", quests: "forge", collab: "forge", search: "", privacy: "forge", terms: "forge", compare: "comps", champcompare: "comps", review: "forge", wrapped: "forge" };
+const NAVPAGE = { home: "tonight", tonight: "tonight", comps: "comps", comp: "comps", champs: "comps", champ: "comps", items: "comps", item: "comps", aug: "comps", trait: "comps", tierlist: "comps", augtierlist: "comps", itemexplorer: "comps", crosslookup: "comps", browse: "comps", early: "comps", finder: "solver", solver: "solver", builder: "forge", favs: "forge", forge: "forge", unlocks: "forge", patches: "forge", guides: "forge", tools: "forge", about: "forge", support: "forge", daily: "forge", tierbuilder: "forge", player: "forge", beginner: "forge", positioning: "forge", leveling: "forge", econ: "forge", quests: "forge", collab: "forge", search: "", privacy: "forge", terms: "forge", compare: "comps", champcompare: "comps", review: "forge", wrapped: "forge" };
 function route() {
   const h = (location.hash || "#/").replace(/^#/, "");
   const parts = h.split("/").filter(Boolean);
@@ -521,6 +521,7 @@ function route() {
   if (page === "tierlist") return renderTierList();
   if (page === "augtierlist") return renderAugTierList();
   if (page === "itemexplorer") return renderItemExplorer();
+  if (page === "crosslookup") { crossUI.mode = parts[1] === "item" ? "item" : "unit"; crossUI.sel = parts[2] ? decodeURIComponent(parts[2]) : ""; return renderCrossLookup(); }
   if (page === "items") { item19UI.tab = "items"; return renderItems19(); }
   if (page === "comps") return renderComps();
   if (page === "champ" && parts[1]) { renderChamps19(); return openChamp19Sheet(decodeURIComponent(parts[1]), "#/champs"); }
@@ -1293,7 +1294,7 @@ function renderChamps19(root) {
       <select class="dd-select" id="costSel" aria-label="Filter by cost">${costs.map(c => `<option value="${c}"${champ19UI.cost === c ? " selected" : ""}>${c === "all" ? "All costs" : c + "-cost"}</option>`).join("")}</select>
       <select class="dd-select" id="traitSel" aria-label="Filter by trait"><option value="all">All traits</option>${traits.map(t => `<option ${champ19UI.trait === t ? "selected" : ""} value="${esc(t)}">${esc(traitDisplayName(t))}</option>`).join("")}</select>
     </div>
-    <p class="muted small" style="margin:0 0 10px"><a href="#/tierlist">🏆 View as a tier list →</a> · <a href="#/champcompare">⚖️ Compare champions side by side →</a></p>
+    <p class="muted small" style="margin:0 0 10px"><a href="#/tierlist">🏆 View as a tier list →</a> · <a href="#/champcompare">⚖️ Compare champions side by side →</a> · <a href="#/crosslookup">⇄ Unit ↔ item cross-lookup →</a></p>
     <div id="champList"></div>
     <p class="muted small" style="margin-top:10px">A champion's tier is the highest tier of the comps it appears in (core board) on ${esc(envLabel())} — not a separate champion stat.${compsUpdatedLine() ? " " + esc(compsUpdatedLine()) + "." : ""} Sort by cost or name.</p>
   </section>`;
@@ -1611,7 +1612,7 @@ function renderItemExplorer() {
       <p style="margin-top:12px"><button type="button" class="btn teal-o" data-pop="item:${esc(sel.name)}">Full item details</button></p>`;
   }
   view.innerHTML = `<section>
-    <p><a href="#/">← Home</a> · <a href="#/items">Items browser</a></p>
+    <p><a href="#/">← Home</a> · <a href="#/items">Items browser</a> · <a href="#/crosslookup">Unit ↔ item cross-lookup</a></p>
     <h1>Item combination explorer — Set ${LIVE_SET_NUM}</h1>
     <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · tap an icon to explore its recipes</p>
     <div class="chips" role="group" aria-label="Explorer entry point">
@@ -1625,6 +1626,93 @@ function renderItemExplorer() {
   $$("[data-exmode]", view).forEach(b => b.addEventListener("click", () => { explorerUI.mode = b.dataset.exmode; explorerUI.sel = ""; renderItemExplorer(); }));
   $$("[data-explore]", view).forEach(b => b.addEventListener("click", () => { explorerUI.sel = explorerUI.sel === b.dataset.explore ? "" : b.dataset.explore; renderItemExplorer(); }));
   $$("[data-explore-done]", view).forEach(b => b.addEventListener("click", () => { explorerUI.mode = "component"; explorerUI.sel = b.dataset.exploreDone; renderItemExplorer(); }));
+}
+/* ---------- UNIT ↔ ITEM CROSS-LOOKUP (#/crosslookup) ----------
+   The two discovery flows the detail sheets only summarise: the champion
+   sheet caps its played-items list at 6 and the item sheet caps its
+   holders at 8, neither grouped by comp. This page is the full version,
+   aggregated live from the SAME real comp boards (playedInComps over
+   compsForEnv()): pick a unit → every item played on it across the listed
+   comps with board counts, its catalogue suggested items, and the comps
+   it appears in with the items it holds in each; pick an item → every
+   unit holding it, and the comps that play it grouped by comp with their
+   holders. Counts are counts of the site's own listed comp boards — the
+   same labelling as bisChampHtml/bisItemHtml — never performance stats,
+   never win rates. Nothing is keyed by comp id in stored data: comp ids
+   are read from the currently loaded comps at render time, so the 5-min
+   comp refresh can rotate ids freely. No new data file: everything comes
+   from data/set19_comps.json + the catalogue, already loaded. */
+const crossUI = { mode: "unit", sel: "", q: "" };
+function crossCounts(map) {
+  return Object.entries(map || {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+function crossCompSort(a, b) {
+  return (TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier)) || String(a.title || "").localeCompare(String(b.title || ""));
+}
+function crossUnitCompRows(name) {
+  return compsForEnv().filter(c => (c.hex || []).some(h => h.unit === name)).slice().sort(crossCompSort)
+    .map(c => { const h = (c.hex || []).find(x => x.unit === name); return { c, items: knownItems19(h.items || []), carry: !!h.carry }; });
+}
+function crossItemCompRows(name) {
+  return compsForEnv().map(c => {
+    const holders = (c.hex || []).filter(h => knownItems19(h.items || []).includes(name));
+    return holders.length ? { c, holders } : null;
+  }).filter(Boolean).sort((a, b) => crossCompSort(a.c, b.c));
+}
+function renderCrossLookup() {
+  const view = $("#view");
+  const played = playedInComps();
+  const isUnit = crossUI.mode !== "item";
+  const unitPool = d19Champs().slice().sort((a, b) => a.name.localeCompare(b.name));
+  const itemPool = crossCounts(played.itemCompCount).map(([n]) => (D19.items || []).find(i => i.name === n)).filter(Boolean);
+  const pool = isUnit ? unitPool : itemPool;
+  if (crossUI.sel && !pool.some(i => i.name === crossUI.sel)) crossUI.sel = "";
+  const sel = pool.find(i => i.name === crossUI.sel) || null;
+  const q = crossUI.q.trim().toLowerCase();
+  const shownPool = q ? pool.filter(i => i.name.toLowerCase().includes(q)) : pool;
+  const honesty = `Counts below are counts of boards among the ${compsForEnv().length} listed ${esc(envLabel())} comps — a count of boards, not a performance stat.${compsUpdatedLine() ? " " + esc(compsUpdatedLine()) + "." : ""}`;
+  let detail = "";
+  if (sel && isUnit) {
+    const d = champDetails19(sel.name);
+    const suggested = knownItems19((d && d.items) || []);
+    const playedRows = crossCounts(played.champItems[sel.name]);
+    const compRows = crossUnitCompRows(sel.name);
+    detail = `<h2 style="margin-top:16px">${esc(sel.name)} — items</h2>
+      <p class="muted small" style="margin:0 0 6px">Catalogue suggested items:</p>
+      <div class="tag-row">${suggested.length ? suggested.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("") : `<span class="muted">No suggested items in the catalogue.</span>`}</div>
+      <h3 style="margin:14px 0 6px">Played in current comps — all of them</h3>
+      <p class="muted small" style="margin:0 0 6px">${honesty}</p>
+      <div class="tag-row">${playedRows.length ? playedRows.map(([it, n]) => `<button type="button" class="item-chip" data-pop="item:${esc(it)}">${thumbHtml(itemIcon19(it), it)}${esc(it)} · ${n} board${n === 1 ? "" : "s"}</button>`).join("") : `<span class="muted">Not played with items on any listed comp board.</span>`}</div>
+      <h3 style="margin:14px 0 6px">Comps ${esc(sel.name)} appears in (${compRows.length})</h3>
+      ${compRows.length ? `<div class="list-2col">${compRows.map(({ c, items, carry }) => `<div class="row"><span class="body"><b><a href="#/comp/${encodeURIComponent(c.id)}">${esc(c.title)}</a></b><span>${esc(tierText(c.tier))}${carry ? " · Carry" : ""} · ${items.length ? "holds " + esc(items.join(" · ")) : "no items on this board"}</span></span><span class="chev">›</span></div>`).join("")}</div>` : `<p class="muted">Not on any listed comp board on this environment.</p>`}`;
+  } else if (sel) {
+    const holderRows = crossCounts(played.itemHolders[sel.name]);
+    const compRows = crossItemCompRows(sel.name);
+    detail = `<h2 style="margin-top:16px">${esc(sel.name)} — who plays it</h2>
+      ${itemUseHtml(sel.name)}
+      <h3 style="margin:14px 0 6px">Played on — all holders</h3>
+      <p class="muted small" style="margin:0 0 6px">${honesty}</p>
+      <div class="tag-row">${holderRows.length ? holderRows.map(([u, n]) => `<button type="button" class="item-chip" data-pop="champ:${esc(u)}">${thumbHtml(champIcon19(u), u)}${esc(u)} · ${n} board${n === 1 ? "" : "s"}</button>`).join("") : `<span class="muted">Not played on any listed comp board.</span>`}</div>
+      <h3 style="margin:14px 0 6px">Comps that play ${esc(sel.name)} (${compRows.length})</h3>
+      ${compRows.length ? `<div class="list-2col">${compRows.map(({ c, holders }) => `<div class="row"><span class="body"><b><a href="#/comp/${encodeURIComponent(c.id)}">${esc(c.title)}</a></b><span>${esc(tierText(c.tier))} · held by ${holders.map(h => esc(h.unit) + (h.carry ? " (carry)" : "")).join(" · ")}</span></span><span class="chev">›</span></div>`).join("")}</div>` : `<p class="muted">No listed comp plays this item on this environment.</p>`}
+      <p style="margin-top:12px"><button type="button" class="btn teal-o" data-pop="item:${esc(sel.name)}">Full item details</button></p>`;
+  }
+  view.innerHTML = `<section>
+    <p><a href="#/">← Home</a> · <a href="#/itemexplorer">Item combination explorer</a> · <a href="#/champs">Champions</a> · <a href="#/items">Items browser</a></p>
+    <h1>Unit ↔ item cross-lookup — Set ${LIVE_SET_NUM}</h1>
+    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · pick a unit to see its items, or pick an item to see the units that play it — from the site's real listed comp boards only</p>
+    <div class="chips" role="group" aria-label="Cross-lookup direction">
+      <button type="button" class="chip${isUnit ? " on teal-on" : ""}" data-crossmode="unit">Pick a unit → its items</button>
+      <button type="button" class="chip${!isUnit ? " on teal-on" : ""}" data-crossmode="item">Pick an item → its units</button>
+    </div>
+    <input class="search" id="crossQ" type="search" placeholder="Search ${isUnit ? "units" : "items"}…" value="${esc(crossUI.q)}" autocomplete="off" aria-label="Search ${isUnit ? "units" : "items"}">
+    <div class="explorer-grid" role="group" aria-label="${isUnit ? "Units" : "Items played in listed comps"}">${shownPool.map(i => `<button type="button" class="explorer-icon${sel && sel.name === i.name ? " on" : ""}" data-cross="${esc(i.name)}" aria-pressed="${sel && sel.name === i.name ? "true" : "false"}" title="${esc(i.name)}">${thumbHtml(isUnit ? champIcon19(i.name) : itemIcon19(i.name), i.name)}<span>${esc(i.name)}</span></button>`).join("") || `<p class="muted">No ${isUnit ? "units" : "items"} match that search.</p>`}</div>
+    <div id="crossDetail">${detail}</div>
+  </section>`;
+  $$("[data-crossmode]", view).forEach(b => b.addEventListener("click", () => { location.hash = "#/crosslookup/" + b.dataset.crossmode; }));
+  $$("[data-cross]", view).forEach(b => b.addEventListener("click", () => { const target = b.dataset.cross === crossUI.sel ? "" : b.dataset.cross; location.hash = "#/crosslookup/" + (isUnit ? "unit" : "item") + (target ? "/" + encodeURIComponent(target) : ""); if (!target) { crossUI.sel = ""; renderCrossLookup(); } }));
+  const qEl = $("#crossQ", view);
+  if (qEl) qEl.addEventListener("input", e => { crossUI.q = e.target.value; const pos = e.target.selectionStart; renderCrossLookup(); const nq = $("#crossQ"); if (nq) { nq.focus(); try { nq.setSelectionRange(pos, pos); } catch (err) {} } });
 }
 function openAug19Sheet(name, returnTo) {
   const a = (D19.augments || []).find(x => x.name === name);
@@ -1793,7 +1881,7 @@ function renderItems19(root, tab) {
     ${item19UI.tab === "augments" ? `<select class="dd-select" id="augTierSel" aria-label="Filter by tier" style="margin-bottom:10px">${(() => { const counts = { all: (D19.augments || []).length, Silver: 0, Gold: 0, Prismatic: 0 }; (D19.augments || []).forEach(a => { if (counts[a.tier] != null) counts[a.tier]++; }); return [["all", "All"], ["Silver", "Silver"], ["Gold", "Gold"], ["Prismatic", "Prismatic"]].filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, l]) => `<option value="${k}"${item19UI.augTier === k ? " selected" : ""}>${esc(l)} · ${counts[k] || 0}</option>`).join(""); })()}</select>` : ""}
     ${item19UI.tab === "augments" ? `<p style="margin-bottom:10px"><a class="btn teal-o" href="#/augtierlist">✦ Forge augment tier list — our judgement, not win-rate stats</a></p>` : ""}
     ${item19UI.tab === "augments" ? `<select class="dd-select" id="augSortSel" aria-label="Sort augments" style="margin-bottom:10px">${[["tierDesc", "Tier (Prismatic → Silver)"], ["tierAsc", "Tier (Silver → Prismatic)"], ["name", "Name (A–Z)"], ["listed", "Most listed by comps"]].map(([k, l]) => `<option value="${k}"${item19UI.augSort === k ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}
-    ${item19UI.tab === "items" ? `<p style="margin-bottom:10px"><a class="btn teal-o" href="#/itemexplorer">⧉ Item combination explorer — tap an item, see what it builds and what it is for</a></p>` : ""}
+    ${item19UI.tab === "items" ? `<p style="margin-bottom:10px"><a class="btn teal-o" href="#/itemexplorer">⧉ Item combination explorer — tap an item, see what it builds and what it is for</a> <a class="btn teal-o" href="#/crosslookup/item">⇄ Cross-lookup — pick an item, see the units that play it</a></p>` : ""}
     ${item19UI.tab === "items" ? `<div id="recipeQuick">${recipeQuickHtml()}</div>` : ""}
     <input class="search" id="iq" type="search" placeholder="Search…" value="${esc(item19UI.q)}" autocomplete="off">
     <div id="itemList"></div>
@@ -5921,14 +6009,16 @@ function bisChampHtml(name) {
   if (!rows.length) return "";
   return `<h2>Played in current comps</h2>
   <p class="muted small">Items actually played on ${esc(name)} across the ${compsForEnv().length} listed ${esc(envLabel())} comp boards — a count of boards, not a performance stat.${compsUpdatedLine() ? " " + esc(compsUpdatedLine()) + "." : ""}</p>
-  <div class="tag-row">${rows.map(([it, n]) => `<button type="button" class="item-chip" data-pop="item:${esc(it)}">${thumbHtml(itemIcon19(it), it)}${esc(it)} · ${n} board${n === 1 ? "" : "s"}</button>`).join("")}</div>`;
+  <div class="tag-row">${rows.map(([it, n]) => `<button type="button" class="item-chip" data-pop="item:${esc(it)}">${thumbHtml(itemIcon19(it), it)}${esc(it)} · ${n} board${n === 1 ? "" : "s"}</button>`).join("")}</div>
+  <p class="muted small" style="margin-top:6px"><a href="#/crosslookup/unit/${encodeURIComponent(name)}">Full cross-lookup for ${esc(name)} — every item and comp →</a></p>`;
 }
 function bisItemHtml(name) {
   const rows = topCounts(playedInComps().itemHolders[name], 8);
   if (!rows.length) return "";
   return `<h2>Played on, in current comps</h2>
   <p class="muted small">Champions holding ${esc(name)} across the ${compsForEnv().length} listed ${esc(envLabel())} comp boards — a count of boards, not a performance stat.${compsUpdatedLine() ? " " + esc(compsUpdatedLine()) + "." : ""}</p>
-  <div class="tag-row">${rows.map(([u, n]) => `<button type="button" class="item-chip" data-pop="champ:${esc(u)}">${thumbHtml(champIcon19(u), u)}${esc(u)} · ${n} board${n === 1 ? "" : "s"}</button>`).join("")}</div>`;
+  <div class="tag-row">${rows.map(([u, n]) => `<button type="button" class="item-chip" data-pop="champ:${esc(u)}">${thumbHtml(champIcon19(u), u)}${esc(u)} · ${n} board${n === 1 ? "" : "s"}</button>`).join("")}</div>
+  <p class="muted small" style="margin-top:6px"><a href="#/crosslookup/item/${encodeURIComponent(name)}">Full cross-lookup for ${esc(name)} — every holder and comp →</a></p>`;
 }
 /* Playstyle category is read off the comp's own playstyle label only. */
 function playstyleCategory(c) {

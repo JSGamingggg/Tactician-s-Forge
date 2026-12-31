@@ -558,6 +558,26 @@ New pages (all hash routes, all in `app.js`):
   detail sheet. `check_website.py` fails the build if any craftable item
   is missing, a tag is off-vocabulary, or any stat-like field or number
   appears.
+- **Unit ↔ item cross-lookup (31 Dec 2026):** `#/crosslookup` (deep links
+  `#/crosslookup/unit/<name>` and `#/crosslookup/item/<name>`) is the full
+  form of the two summaries the detail sheets truncate (champion sheet:
+  top 6 played items; item sheet: top 8 holders, neither grouped by
+  comp). Pick a unit → its catalogue suggested items, EVERY item played
+  on it across the listed comps with board counts, and the comps it
+  appears in with the items it holds in each. Pick an item → EVERY unit
+  holding it with board counts, its Forge best-use tags, and the comps
+  that play it grouped by comp with their holders. Aggregated live at
+  render time from `playedInComps()` over the currently loaded
+  `data/set19_comps.json` boards — no new data file, nothing keyed by
+  comp id in stored data (ids are read from the loaded comps, so the
+  5-minute comp refresh can rotate them freely). Counts are labelled
+  exactly as the sheets label them: counts of the site's own listed
+  comp boards, not performance stats; NO win rates. Linked from the
+  Champions page, the Items browser, the item combination explorer and
+  both detail-sheet summaries. `check_website.py` fails the build if
+  the route, the comp-grouping helpers, the sheet deep links or the
+  honesty label disappear, or if the render ever switches to the
+  truncated `topCounts()` summaries.
 - **Augment tier list (31 Dec 2026):** `data/augment_tiers.json` is the
   ratings source the catalog never carried — the Forge's own editorial
   judgement (S/A/B/C + playstyle tags + flexible/comp-specific), rated

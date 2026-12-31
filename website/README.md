@@ -528,6 +528,21 @@ New pages (all hash routes, all in `app.js`):
 - **PWA + speed:** `manifest.webmanifest` + `sw.js` cache the current
   patch's shell and data for offline use; "No ads, fast, works offline"
   note on Home/About. No ads, no Overwolf.
+- **Item combination explorer (31 Dec 2026):** `#/itemexplorer` is the
+  first-class, icon-first form of the Items-page recipe quick-view (which
+  still exists, now icon-based, on the Items page and in Browse → Items).
+  Two entry points: tap a component to see everything it builds into with
+  the partner component, or tap a completed item to see its two components
+  plus a short best-use tag. Best-use guidance lives in
+  `data/item_best_use.json` — the Forge's own editorial judgement (which
+  kinds of comps/carries want the item), written from each item's effect
+  text, labelled "Forge editorial item guide — our judgement, not stats";
+  NO win rates, percentages or performance numbers for items. Keyed by
+  item name, the catalog's own item identifier (catalog items carry no
+  numeric id). Shown in the explorer, the quick-view rows and the item
+  detail sheet. `check_website.py` fails the build if any craftable item
+  is missing, a tag is off-vocabulary, or any stat-like field or number
+  appears.
 - **Augment tier list (31 Dec 2026):** `data/augment_tiers.json` is the
   ratings source the catalog never carried — the Forge's own editorial
   judgement (S/A/B/C + playstyle tags + flexible/comp-specific), rated

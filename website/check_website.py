@@ -178,7 +178,7 @@ def main(argv):
             ("set19_comps.json", "set19_guides.json", "patch_notes.json",
              "set19_trait_details.json", "catalog_version.json",
              "set19_pbe_catalog_preload.json", "teamplanner_codes.json",
-             "augment_tiers.json")}
+             "augment_tiers.json", "item_best_use.json")}
 
     # --- forbidden source/feed names + email in served code/data --------
     for rel, txt in served.items():
@@ -437,6 +437,44 @@ def main(argv):
         errors.append("sw.js CORE missing augment_tiers.json")
     if "augtierlist" not in served["app.js"]:
         errors.append("app.js missing augtierlist route (Forge editorial augment tier list)")
+    if "data/item_best_use.json" not in served["sw.js"]:
+        errors.append("sw.js CORE missing item_best_use.json")
+    if "itemexplorer" not in served["app.js"]:
+        errors.append("app.js missing itemexplorer route (item combination explorer)")
+    # --- Forge editorial item best-use: complete, labelled, no stats ---
+    item_use = data.get("item_best_use.json")
+    if item_use is None:
+        errors.append("data/item_best_use.json missing or invalid")
+    else:
+        if "not stats" not in str(item_use.get("label") or ""):
+            errors.append("item_best_use.json label must state it is not stats")
+        entries = item_use.get("items") or {}
+        vocab = set(item_use.get("tagsVocabulary") or [])
+        for it in (data.get("set19_pbe_catalog_preload.json") or {}).get("items") or []:
+            if not (it.get("combine") or []):
+                continue  # best-use tags cover completed (craftable) items only
+            e = entries.get(it.get("name"))
+            if not e:
+                errors.append("item_best_use.json missing craftable item %s" % it.get("name")); continue
+            if not e.get("bestUse") or not isinstance(e.get("bestUse"), str):
+                errors.append("item_best_use.json bad bestUse for %s" % it.get("name"))
+            if not e.get("tags") or not set(e.get("tags") or []).issubset(vocab):
+                errors.append("item_best_use.json bad tags for %s" % it.get("name"))
+            extra = set(e.keys()) - {"tags", "bestUse"}
+            if extra:
+                errors.append("item_best_use.json has non-editorial fields %s for %s (no stats allowed)" % (sorted(extra), it.get("name")))
+            blob = json.dumps(e)
+            if re.search(r"[0-9%]", blob):
+                errors.append("item_best_use.json has a stat-like number/percentage for %s (no stats allowed)" % it.get("name"))
+        for name in entries:
+            known = {i.get("name") for i in (data.get("set19_pbe_catalog_preload.json") or {}).get("items") or []}
+            if name not in known:
+                errors.append("item_best_use.json key %s is not a catalog item" % name)
+    build_sh_path2 = os.path.join(site, "build.sh")
+    if os.path.isfile(build_sh_path2):
+        with open(build_sh_path2, encoding="utf-8", errors="replace") as fh:
+            if "item_best_use.json" not in fh.read():
+                errors.append("build.sh does not stage item_best_use.json")
     # --- Forge editorial augment tiers: complete, labelled, no stats ---
     aug_tiers = data.get("augment_tiers.json")
     if aug_tiers is None:

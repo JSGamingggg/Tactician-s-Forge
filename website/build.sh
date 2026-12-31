@@ -126,6 +126,12 @@ if [ -s "$SRC_DIR/data/augment_tiers.json" ]; then
 else
   fail "no augment_tiers.json (Forge editorial augment tier list needs it)"
 fi
+if [ -s "$SRC_DIR/data/item_best_use.json" ]; then
+  cp "$SRC_DIR/data/item_best_use.json" "$STAGE/data/"
+  log "item best-use guide staged"
+else
+  fail "no item_best_use.json (Forge editorial item guide needs it)"
+fi
 if [ -s "$SRC_DIR/data/teamplanner_codes.json" ]; then
   cp "$SRC_DIR/data/teamplanner_codes.json" "$STAGE/data/"
   log "team planner codes staged"

@@ -30,6 +30,7 @@ let GUIDES = null;
 let TRAIT_DETAILS = null;
 let TEAM_CODES = null; /* data/teamplanner_codes.json: { live: {normKey: "3hex"}, pbe: {...} } */
 let AUG_TIERS = null; /* data/augment_tiers.json: Forge editorial tier list (judgement, NOT stats) keyed by augment id */
+let ITEM_USE = null; /* data/item_best_use.json: Forge editorial best-use guide (judgement, NOT stats) keyed by item name — the catalog's item identifier */
 let REFRESH_STATUS = null; /* data/refresh_status.json from build.sh */ /* { set, patch, traits: { catalogName: { description, tiers/groups, note } } } */
 let loaded = false, loadError = null;
 
@@ -390,6 +391,9 @@ async function loadData() {
     AUG_TIERS = await fetch("data/augment_tiers.json").then(r => { if (!r.ok) throw new Error("aug tiers " + r.status); return r.json(); });
   } catch (e) { AUG_TIERS = null; }
   try {
+    ITEM_USE = await fetch("data/item_best_use.json").then(r => { if (!r.ok) throw new Error("item use " + r.status); return r.json(); });
+  } catch (e) { ITEM_USE = null; }
+  try {
     REFRESH_STATUS = await fetch("data/refresh_status.json").then(r => r.ok ? r.json() : null);
   } catch (e) { REFRESH_STATUS = null; }
   syncActiveSetMeta();
@@ -450,7 +454,7 @@ function goMobileBack() {
 }
 
 /* ---------- router ---------- */
-const NAVPAGE = { home: "tonight", tonight: "tonight", comps: "comps", comp: "comps", champs: "comps", champ: "comps", items: "comps", item: "comps", aug: "comps", trait: "comps", tierlist: "comps", augtierlist: "comps", browse: "comps", early: "comps", finder: "solver", solver: "solver", builder: "forge", favs: "forge", forge: "forge", unlocks: "forge", patches: "forge", guides: "forge", tools: "forge", about: "forge", support: "forge", daily: "forge", tierbuilder: "forge", player: "forge", beginner: "forge", positioning: "forge", leveling: "forge", econ: "forge", quests: "forge", collab: "forge", search: "", privacy: "forge", terms: "forge", compare: "comps", review: "forge", wrapped: "forge" };
+const NAVPAGE = { home: "tonight", tonight: "tonight", comps: "comps", comp: "comps", champs: "comps", champ: "comps", items: "comps", item: "comps", aug: "comps", trait: "comps", tierlist: "comps", augtierlist: "comps", itemexplorer: "comps", browse: "comps", early: "comps", finder: "solver", solver: "solver", builder: "forge", favs: "forge", forge: "forge", unlocks: "forge", patches: "forge", guides: "forge", tools: "forge", about: "forge", support: "forge", daily: "forge", tierbuilder: "forge", player: "forge", beginner: "forge", positioning: "forge", leveling: "forge", econ: "forge", quests: "forge", collab: "forge", search: "", privacy: "forge", terms: "forge", compare: "comps", review: "forge", wrapped: "forge" };
 function route() {
   const h = (location.hash || "#/").replace(/^#/, "");
   const parts = h.split("/").filter(Boolean);
@@ -508,6 +512,7 @@ function route() {
   if (page === "champs") return renderChamps19();
   if (page === "tierlist") return renderTierList();
   if (page === "augtierlist") return renderAugTierList();
+  if (page === "itemexplorer") return renderItemExplorer();
   if (page === "items") { item19UI.tab = "items"; return renderItems19(); }
   if (page === "comps") return renderComps();
   if (page === "champ" && parts[1]) { renderChamps19(); return openChamp19Sheet(decodeURIComponent(parts[1]), "#/champs"); }
@@ -1447,6 +1452,7 @@ function openItem19Sheet(name, returnTo) {
     <div class="tag-row">${combine.length ? combine.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("") : name.endsWith(" Emblem") ? `<span class="muted">Not craftable.</span>` : `<span class="muted">Base component — not crafted.</span>`}</div>
     <h2>Builds into</h2>
     <div class="tag-row">${into.length ? into.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("") : `<span class="muted">—</span>`}</div>
+    ${itemUseHtml(it.name)}
     ${bisItemHtml(it.name)}
     <div style="margin-top:14px">${favStarBtn("items", it.name, "Save item")}</div>`, returnTo);
 }
@@ -1501,6 +1507,72 @@ function renderAugTierList() {
   $$("[data-augtag]", view).forEach(b => b.addEventListener("click", () => { augTierUI.tag = b.dataset.augtag; renderAugTierList(); }));
   const q = view.querySelector("#augTierQ");
   if (q) q.addEventListener("input", e => { augTierUI.q = e.target.value; renderAugTierList(); const nq = view.querySelector("#augTierQ"); if (nq) { nq.focus(); nq.setSelectionRange(nq.value.length, nq.value.length); } });
+}
+/* ---------- FORGE EDITORIAL ITEM BEST-USE (data/item_best_use.json) ----------
+   Our own editorial judgement, written from each completed item's actual
+   effect text: which kinds of comps/carries want it. NOT a statistic: no
+   win rates, pick rates or performance numbers for items, ever. If the
+   data file is missing, nothing renders. */
+const ITEM_USE_LABEL = "Forge editorial item guide — our judgement, not stats";
+function itemUseEntry(name) {
+  if (!name || !ITEM_USE || !ITEM_USE.items) return null;
+  return ITEM_USE.items[name] || null;
+}
+function itemUseHtml(name) {
+  const e = itemUseEntry(name);
+  if (!e) return "";
+  return `<h2>Best use</h2><p class="kv">${esc(e.bestUse || "")}</p><div class="tag-row">${(e.tags || []).map(t => `<span class="pill aug-tag">${esc(t)}</span>`).join("")}</div><p class="muted small forge-tier-note"><b>${esc(ITEM_USE_LABEL)}.</b></p>`;
+}
+/* ---------- ITEM COMBINATION EXPLORER (#/itemexplorer) ----------
+   First-class, icon-first explorer with two entry points: tap a component
+   to see everything it builds into (partner component shown), or tap a
+   completed item to see its two components plus its Forge best-use tag.
+   Recipes come straight from the catalog's into/combine fields. */
+const explorerUI = { mode: "component", sel: "" };
+function explorerCompletedItems() {
+  return (D19.items || []).filter(i => knownItems19(i.combine).length)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+function renderItemExplorer() {
+  const view = $("#view");
+  const comps = recipeComponents19();
+  const completed = explorerCompletedItems();
+  const isComp = explorerUI.mode === "component";
+  const pool = isComp ? comps : completed;
+  if (explorerUI.sel && !pool.some(i => i.name === explorerUI.sel)) explorerUI.sel = "";
+  const sel = pool.find(i => i.name === explorerUI.sel) || null;
+  let detail = "";
+  if (sel && isComp) {
+    const into = knownItems19(sel.into).slice().sort();
+    detail = `<h2 style="margin-top:16px">${esc(sel.name)} builds into</h2><div class="list-2col">${into.map(n => {
+      const it = (D19.items || []).find(x => x.name === n) || {};
+      const partner = knownItems19(it.combine).filter(x => x !== sel.name)[0] || sel.name;
+      const e = itemUseEntry(n);
+      return `<button type="button" class="row" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}<span class="body"><b>${esc(n)}</b><span>${esc(sel.name)} + ${esc(partner)}${e ? " · " + esc((e.tags || []).join(" · ")) : ""}</span></span><span class="chev">›</span></button>`;
+    }).join("")}</div>`;
+  } else if (sel) {
+    const parts = knownItems19(sel.combine);
+    detail = `<h2 style="margin-top:16px">${esc(sel.name)}</h2>
+      <p class="muted small" style="margin:0 0 6px">Built from:</p>
+      <div class="tag-row">${parts.map(n => `<button type="button" class="item-chip" data-explore-done="${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>
+      ${itemUseHtml(sel.name)}
+      <p style="margin-top:12px"><button type="button" class="btn teal-o" data-pop="item:${esc(sel.name)}">Full item details</button></p>`;
+  }
+  view.innerHTML = `<section>
+    <p><a href="#/">← Home</a> · <a href="#/items">Items browser</a></p>
+    <h1>Item combination explorer — Set ${LIVE_SET_NUM}</h1>
+    <p class="sub">${esc(LIVE_SET_LABEL)} · ${envLabel()} · tap an icon to explore its recipes</p>
+    <div class="chips" role="group" aria-label="Explorer entry point">
+      <button type="button" class="chip${isComp ? " on teal-on" : ""}" data-exmode="component">Start from a component</button>
+      <button type="button" class="chip${!isComp ? " on teal-on" : ""}" data-exmode="completed">Start from a completed item</button>
+    </div>
+    <div class="explorer-grid" role="group" aria-label="${isComp ? "Components" : "Completed items"}">${pool.map(i => `<button type="button" class="explorer-icon${sel && sel.name === i.name ? " on" : ""}" data-explore="${esc(i.name)}" aria-pressed="${sel && sel.name === i.name ? "true" : "false"}" title="${esc(i.name)}">${thumbHtml(itemIcon19(i.name), i.name)}<span>${esc(i.name)}</span></button>`).join("")}</div>
+    <div id="explorerDetail">${detail}</div>
+    ${ITEM_USE ? `<p class="muted small forge-tier-note" style="margin-top:14px"><b>${esc(ITEM_USE_LABEL)}.</b> ${esc(ITEM_USE.methodology || "")}</p>` : ""}
+  </section>`;
+  $$("[data-exmode]", view).forEach(b => b.addEventListener("click", () => { explorerUI.mode = b.dataset.exmode; explorerUI.sel = ""; renderItemExplorer(); }));
+  $$("[data-explore]", view).forEach(b => b.addEventListener("click", () => { explorerUI.sel = explorerUI.sel === b.dataset.explore ? "" : b.dataset.explore; renderItemExplorer(); }));
+  $$("[data-explore-done]", view).forEach(b => b.addEventListener("click", () => { explorerUI.mode = "component"; explorerUI.sel = b.dataset.exploreDone; renderItemExplorer(); }));
 }
 function openAug19Sheet(name, returnTo) {
   const a = (D19.augments || []).find(x => x.name === name);
@@ -1638,12 +1710,13 @@ function recipeQuickHtml() {
     results = `<div class="list-2col" style="margin-top:8px">${into.map(n => {
       const it = (D19.items || []).find(x => x.name === n) || {};
       const partner = knownItems19(it.combine).filter(x => x !== sel.name)[0] || sel.name;
-      return `<button type="button" class="row" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}<span class="body"><b>${esc(n)}</b><span>${esc(sel.name)} + ${esc(partner)}</span></span><span class="chev">›</span></button>`;
+      const e = itemUseEntry(n);
+      return `<button type="button" class="row" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}<span class="body"><b>${esc(n)}</b><span>${esc(sel.name)} + ${esc(partner)}${e ? " · " + esc((e.tags || []).join(" · ")) : ""}</span></span><span class="chev">›</span></button>`;
     }).join("")}</div>`;
   }
   return `<div class="recipe-quick">
-    <p class="muted small" style="margin:0 0 6px">Recipe quick-view — tap a component to see what it builds into:</p>
-    <div class="chips" style="margin-bottom:0">${comps.map(c => `<button type="button" class="chip${sel && sel.name === c.name ? " on teal-on" : ""}" data-recipe="${esc(c.name)}" aria-pressed="${sel && sel.name === c.name ? "true" : "false"}">${esc(c.name)}</button>`).join("")}</div>
+    <p class="muted small" style="margin:0 0 6px">Recipe quick-view — tap a component to see what it builds into, or open the <a href="#/itemexplorer">full item combination explorer</a>:</p>
+    <div class="explorer-grid" style="margin-bottom:0">${comps.map(c => `<button type="button" class="explorer-icon${sel && sel.name === c.name ? " on" : ""}" data-recipe="${esc(c.name)}" aria-pressed="${sel && sel.name === c.name ? "true" : "false"}" title="${esc(c.name)}">${thumbHtml(itemIcon19(c.name), c.name)}<span>${esc(c.name)}</span></button>`).join("")}</div>
     ${results}
   </div>`;
 }
@@ -1668,6 +1741,7 @@ function renderItems19(root, tab) {
     ${item19UI.tab === "augments" ? `<select class="dd-select" id="augTierSel" aria-label="Filter by tier" style="margin-bottom:10px">${(() => { const counts = { all: (D19.augments || []).length, Silver: 0, Gold: 0, Prismatic: 0 }; (D19.augments || []).forEach(a => { if (counts[a.tier] != null) counts[a.tier]++; }); return [["all", "All"], ["Silver", "Silver"], ["Gold", "Gold"], ["Prismatic", "Prismatic"]].filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, l]) => `<option value="${k}"${item19UI.augTier === k ? " selected" : ""}>${esc(l)} · ${counts[k] || 0}</option>`).join(""); })()}</select>` : ""}
     ${item19UI.tab === "augments" ? `<p style="margin-bottom:10px"><a class="btn teal-o" href="#/augtierlist">✦ Forge augment tier list — our judgement, not win-rate stats</a></p>` : ""}
     ${item19UI.tab === "augments" ? `<select class="dd-select" id="augSortSel" aria-label="Sort augments" style="margin-bottom:10px">${[["tierDesc", "Tier (Prismatic → Silver)"], ["tierAsc", "Tier (Silver → Prismatic)"], ["name", "Name (A–Z)"], ["listed", "Most listed by comps"]].map(([k, l]) => `<option value="${k}"${item19UI.augSort === k ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}
+    ${item19UI.tab === "items" ? `<p style="margin-bottom:10px"><a class="btn teal-o" href="#/itemexplorer">⧉ Item combination explorer — tap an item, see what it builds and what it is for</a></p>` : ""}
     ${item19UI.tab === "items" ? `<div id="recipeQuick">${recipeQuickHtml()}</div>` : ""}
     <input class="search" id="iq" type="search" placeholder="Search…" value="${esc(item19UI.q)}" autocomplete="off">
     <div id="itemList"></div>

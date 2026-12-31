@@ -1,0 +1,410 @@
+{
+ "set": 19,
+ "version": 1,
+ "updated": "2026-12-31",
+ "label": "Forge editorial item guide — our judgement, not stats",
+ "methodology": "Editorial judgement by the Tactician's Forge team, written from each completed item's actual in-game effect text: which kinds of comps and carries want the item, in plain words. Keyed by item name, the catalog's own item identifier (items carry no numeric id in the catalog). No win rates, pick rates, percentages or any performance numbers are used or shown for items here.",
+ "tagsVocabulary": [
+  "AD carry",
+  "AP carry",
+  "Attack speed",
+  "Caster",
+  "Frontline",
+  "Bruiser",
+  "Sustain",
+  "Crit",
+  "Anti-tank",
+  "Anti-heal",
+  "Shred",
+  "Mana",
+  "Safety",
+  "Trait",
+  "Team size",
+  "Flex"
+ ],
+ "items": {
+  "Adaptive Helm": {
+   "tags": [
+    "Caster",
+    "Frontline",
+    "Mana",
+    "Flex"
+   ],
+   "bestUse": "Flex helm: extra mana plus defences, at home on a frontline caster or a mana-hungry carry."
+  },
+  "Archangel's Staff": {
+   "tags": [
+    "AP carry",
+    "Caster",
+    "Mana"
+   ],
+   "bestUse": "Scaling AP carry item: long fights let a spell caster stack ability power."
+  },
+  "Bloodthirster": {
+   "tags": [
+    "AD carry",
+    "Bruiser",
+    "Sustain"
+   ],
+   "bestUse": "Melee AD carries and fighters who need lifesteal plus a low-health safety shield."
+  },
+  "Blue Buff": {
+   "tags": [
+    "AP carry",
+    "Caster",
+    "Mana"
+   ],
+   "bestUse": "Frequent casters: mana-focused carries who want to cast early and often."
+  },
+  "Bramble Vest": {
+   "tags": [
+    "Frontline",
+    "Anti-tank"
+   ],
+   "bestUse": "Main tanks facing attack-heavy teams: armour, health and damage back at attackers."
+  },
+  "Crownguard": {
+   "tags": [
+    "AP carry",
+    "Frontline",
+    "Caster"
+   ],
+   "bestUse": "AP frontline and tanky casters who open with a shield then gain ability power."
+  },
+  "Deathblade": {
+   "tags": [
+    "AD carry"
+   ],
+   "bestUse": "Pure attack damage for AD carries whose damage scales with raw AD."
+  },
+  "Dragon's Claw": {
+   "tags": [
+    "Frontline",
+    "Sustain"
+   ],
+   "bestUse": "Main tanks facing ability-heavy teams: magic resist with steady health regeneration."
+  },
+  "Edge of Night": {
+   "tags": [
+    "AD carry",
+    "Bruiser",
+    "Safety"
+   ],
+   "bestUse": "Carries and divers who must survive focus: a one-time untargetable save."
+  },
+  "Evenshroud": {
+   "tags": [
+    "Frontline",
+    "Shred"
+   ],
+   "bestUse": "Frontline tanks: an armour-shredding aura that helps the whole team."
+  },
+  "Gargoyle Stoneplate": {
+   "tags": [
+    "Frontline"
+   ],
+   "bestUse": "Solo frontline tanks who soak several attackers at once."
+  },
+  "Giant Slayer": {
+   "tags": [
+    "AD carry",
+    "AP carry",
+    "Anti-tank",
+    "Flex"
+   ],
+   "bestUse": "Carries facing high-health frontlines: damage amp that matters most against tanks."
+  },
+  "Guinsoo's Rageblade": {
+   "tags": [
+    "Attack speed",
+    "AD carry",
+    "AP carry"
+   ],
+   "bestUse": "Attack-speed carries whose damage ramps the longer they keep attacking."
+  },
+  "Hand of Justice": {
+   "tags": [
+    "AD carry",
+    "AP carry",
+    "Sustain",
+    "Flex"
+   ],
+   "bestUse": "Hybrid carries: mixed AD and AP with omnivamp, flexible between carry types."
+  },
+  "Hextech Gunblade": {
+   "tags": [
+    "AP carry",
+    "AD carry",
+    "Sustain"
+   ],
+   "bestUse": "Damage carries who also heal their lowest-health ally while dealing damage."
+  },
+  "Infinity Edge": {
+   "tags": [
+    "AD carry",
+    "Crit"
+   ],
+   "bestUse": "Critical-strike AD carries who want their abilities to crit too."
+  },
+  "Ionic Spark": {
+   "tags": [
+    "Frontline",
+    "AP carry",
+    "Shred"
+   ],
+   "bestUse": "AP frontline: magic-resist shred around the holder plus punishment for enemy casts."
+  },
+  "Jeweled Gauntlet": {
+   "tags": [
+    "AP carry",
+    "Crit",
+    "Caster"
+   ],
+   "bestUse": "AP casters built for critical strikes: spell crit for burst carries."
+  },
+  "Kraken's Fury": {
+   "tags": [
+    "Attack speed",
+    "AD carry"
+   ],
+   "bestUse": "Attack-based carries who stack attack damage then attack speed in long fights."
+  },
+  "Last Whisper": {
+   "tags": [
+    "AD carry",
+    "Shred"
+   ],
+   "bestUse": "Physical carries who need armour sunder to get through the enemy frontline."
+  },
+  "Morellonomicon": {
+   "tags": [
+    "AP carry",
+    "Anti-heal",
+    "Caster"
+   ],
+   "bestUse": "AP casters spreading burn and wound: the anti-healing answer for spell comps."
+  },
+  "Nashor's Tooth": {
+   "tags": [
+    "AP carry",
+    "Attack speed",
+    "Mana"
+   ],
+   "bestUse": "AP carries who weave attacks between casts for attack speed and mana."
+  },
+  "Protector's Vow": {
+   "tags": [
+    "Frontline",
+    "Mana"
+   ],
+   "bestUse": "Frontline tanks who want early mana and a low-health shield for their team."
+  },
+  "Quicksilver": {
+   "tags": [
+    "AD carry",
+    "Attack speed",
+    "Safety"
+   ],
+   "bestUse": "Carries who cannot afford to be crowd-controlled: cleanse-style protection plus attack speed."
+  },
+  "Rabadon's Deathcap": {
+   "tags": [
+    "AP carry"
+   ],
+   "bestUse": "Pure ability power for AP carries whose spells scale with raw AP."
+  },
+  "Red Buff": {
+   "tags": [
+    "Attack speed",
+    "Anti-heal"
+   ],
+   "bestUse": "Attack-speed carries spreading burn and wound: the anti-healing answer for attack comps."
+  },
+  "Spear of Shojin": {
+   "tags": [
+    "Caster",
+    "Mana",
+    "Flex"
+   ],
+   "bestUse": "Attacking casters, AD or AP, who gain mana from attacks to cast more often."
+  },
+  "Spirit Visage": {
+   "tags": [
+    "Frontline",
+    "Sustain"
+   ],
+   "bestUse": "Tanks who stay in the fight: steady healing from missing health."
+  },
+  "Steadfast Heart": {
+   "tags": [
+    "Frontline"
+   ],
+   "bestUse": "Durability tanks who are hardest to kill while their health stays high."
+  },
+  "Sterak's Gage": {
+   "tags": [
+    "Bruiser",
+    "AD carry",
+    "Safety"
+   ],
+   "bestUse": "Bruisers and melee carries: a big decaying shield when their health drops."
+  },
+  "Striker's Flail": {
+   "tags": [
+    "Crit",
+    "AD carry",
+    "AP carry",
+    "Flex"
+   ],
+   "bestUse": "Critical-strike carries stacking damage amp from their crits."
+  },
+  "Sunfire Cape": {
+   "tags": [
+    "Frontline",
+    "Anti-heal"
+   ],
+   "bestUse": "Frontline tanks applying burn and wound to nearby enemies all fight long."
+  },
+  "Tactician's Cape": {
+   "tags": [
+    "Team size"
+   ],
+   "bestUse": "Any comp that wants an extra team slot: pair a Spatula with a Frying Pan."
+  },
+  "Tactician's Crown": {
+   "tags": [
+    "Team size"
+   ],
+   "bestUse": "Any comp that wants an extra team slot: the double-Spatula route."
+  },
+  "Tactician's Shield": {
+   "tags": [
+    "Team size"
+   ],
+   "bestUse": "Any comp that wants an extra team slot: the double-Frying-Pan route."
+  },
+  "Thief's Gloves": {
+   "tags": [
+    "Flex"
+   ],
+   "bestUse": "Spare-slot filler on almost any unit: two random items each round instead of one planned build."
+  },
+  "Titan's Resolve": {
+   "tags": [
+    "Bruiser",
+    "Frontline",
+    "Attack speed"
+   ],
+   "bestUse": "Bruisers and tanks in long fights: stacking damage and defences as they fight."
+  },
+  "Void Staff": {
+   "tags": [
+    "AP carry",
+    "Shred"
+   ],
+   "bestUse": "AP carries who need magic-resist shred on every attack and spell."
+  },
+  "Warmog's Armor": {
+   "tags": [
+    "Frontline"
+   ],
+   "bestUse": "Main tanks: the biggest raw health item, best on holders who scale with health."
+  },
+  "Arcanist Emblem": {
+   "tags": [
+    "Trait"
+   ],
+   "bestUse": "Trait splash: gives the holder the Arcanist trait, for comps one unit short of a Arcanist breakpoint or a carry who uses that trait well."
+  },
+  "Beach Pop Emblem": {
+   "tags": [
+    "Trait"
+   ],
+   "bestUse": "Trait splash: gives the holder the Beach Pop trait, for comps one unit short of a Beach Pop breakpoint or a carry who uses that trait well."
+  },
+  "Bodyguard Emblem": {
+   "tags": [
+    "Trait"
+   ],
+   "bestUse": "Trait splash: gives the holder the Bodyguard trait, for comps one unit short of a Bodyguard breakpoint or a carry who uses that trait well."
+  },
+  "Classical Emblem": {
+   "tags": [
+    "Trait"
+   ],
+   "bestUse": "Trait splash: gives the holder the Classical trait, for comps one unit short of a Classical breakpoint or a carry who uses that trait well."
+  },
+  "Frontman Emblem": {
+   "tags": [
+    "Trait"
+   ],
+   "bestUse": "Trait splash: gives the holder the Frontman trait, for comps one unit short of a Frontman breakpoint or a carry who uses that trait well."
+  },
+  "Heartsteel Emblem": {
+   "tags": [
+    "Trait"
+   ],
+   "bestUse": "Trait splash: gives the holder the Heartsteel trait, for comps one unit short of a Heartsteel breakpoint or a carry who uses that trait well."
+  },
+  "Hitmaker Emblem": {
+   "tags": [
+    "Trait"
+   ],
+   "bestUse": "Trait splash: gives the holder the Hitmaker trait, for comps one unit short of a Hitmaker breakpoint or a carry who uses that trait well."
+  },
+  "IllBeats Emblem": {
+   "tags": [
+    "Trait"
+   ],
+   "bestUse": "Trait splash: gives the holder the IllBeats trait, for comps one unit short of a IllBeats breakpoint or a carry who uses that trait well."
+  },
+  "Ionic Spark Emblem": {
+   "tags": [
+    "Trait"
+   ],
+   "bestUse": "Trait splash: gives the holder the Ionic Spark trait, for comps one unit short of a Ionic Spark breakpoint or a carry who uses that trait well."
+  },
+  "K/DA Emblem": {
+   "tags": [
+    "Trait"
+   ],
+   "bestUse": "Trait splash: gives the holder the K/DA trait, for comps one unit short of a K/DA breakpoint or a carry who uses that trait well."
+  },
+  "Pentakill Emblem": {
+   "tags": [
+    "Trait"
+   ],
+   "bestUse": "Trait splash: gives the holder the Pentakill trait, for comps one unit short of a Pentakill breakpoint or a carry who uses that trait well."
+  },
+  "Prodigy Emblem": {
+   "tags": [
+    "Trait"
+   ],
+   "bestUse": "Trait splash: gives the holder the Prodigy trait, for comps one unit short of a Prodigy breakpoint or a carry who uses that trait well."
+  },
+  "Renegade Emblem": {
+   "tags": [
+    "Trait"
+   ],
+   "bestUse": "Trait splash: gives the holder the Renegade trait, for comps one unit short of a Renegade breakpoint or a carry who uses that trait well."
+  },
+  "Rock Emblem": {
+   "tags": [
+    "Trait"
+   ],
+   "bestUse": "Trait splash: gives the holder the Rock trait, for comps one unit short of a Rock breakpoint or a carry who uses that trait well."
+  },
+  "Slayer Emblem": {
+   "tags": [
+    "Trait"
+   ],
+   "bestUse": "Trait splash: gives the holder the Slayer trait, for comps one unit short of a Slayer breakpoint or a carry who uses that trait well."
+  },
+  "Swiftstriker Emblem": {
+   "tags": [
+    "Trait"
+   ],
+   "bestUse": "Trait splash: gives the holder the Swiftstriker trait, for comps one unit short of a Swiftstriker breakpoint or a carry who uses that trait well."
+  }
+ }
+}

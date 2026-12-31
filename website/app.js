@@ -32,6 +32,7 @@ let TEAM_CODES = null; /* data/teamplanner_codes.json: { live: {normKey: "3hex"}
 let AUG_TIERS = null; /* data/augment_tiers.json: Forge editorial tier list (judgement, NOT stats) keyed by augment id */
 let ITEM_USE = null; /* data/item_best_use.json: Forge editorial best-use guide (judgement, NOT stats) keyed by item name — the catalog's item identifier */
 let COMP_EXPLAINERS = null; /* data/comp_explainers.json: Forge editorial "Why this comp works" panels (our read, NOT stats) keyed by comp id; top comps only — no entry means no panel */
+let COMP_DIFFICULTY = null; /* data/comp_difficulty.json: Forge editorial comp difficulty labels (our judgement, NOT stats) keyed by comp id; a comp with no entry carries no label */
 let REFRESH_STATUS = null; /* data/refresh_status.json from build.sh */ /* { set, patch, traits: { catalogName: { description, tiers/groups, note } } } */
 let loaded = false, loadError = null;
 
@@ -398,6 +399,9 @@ async function loadData() {
     COMP_EXPLAINERS = await fetch("data/comp_explainers.json").then(r => { if (!r.ok) throw new Error("comp explainers " + r.status); return r.json(); });
   } catch (e) { COMP_EXPLAINERS = null; }
   try {
+    COMP_DIFFICULTY = await fetch("data/comp_difficulty.json").then(r => { if (!r.ok) throw new Error("comp difficulty " + r.status); return r.json(); });
+  } catch (e) { COMP_DIFFICULTY = null; }
+  try {
     REFRESH_STATUS = await fetch("data/refresh_status.json").then(r => r.ok ? r.json() : null);
   } catch (e) { REFRESH_STATUS = null; }
   syncActiveSetMeta();
@@ -458,7 +462,7 @@ function goMobileBack() {
 }
 
 /* ---------- router ---------- */
-const NAVPAGE = { home: "tonight", tonight: "tonight", comps: "comps", comp: "comps", champs: "comps", champ: "comps", items: "comps", item: "comps", aug: "comps", trait: "comps", tierlist: "comps", augtierlist: "comps", itemexplorer: "comps", browse: "comps", early: "comps", finder: "solver", solver: "solver", builder: "forge", favs: "forge", forge: "forge", unlocks: "forge", patches: "forge", guides: "forge", tools: "forge", about: "forge", support: "forge", daily: "forge", tierbuilder: "forge", player: "forge", beginner: "forge", positioning: "forge", leveling: "forge", econ: "forge", quests: "forge", collab: "forge", search: "", privacy: "forge", terms: "forge", compare: "comps", review: "forge", wrapped: "forge" };
+const NAVPAGE = { home: "tonight", tonight: "tonight", comps: "comps", comp: "comps", champs: "comps", champ: "comps", items: "comps", item: "comps", aug: "comps", trait: "comps", tierlist: "comps", augtierlist: "comps", itemexplorer: "comps", browse: "comps", early: "comps", finder: "solver", solver: "solver", builder: "forge", favs: "forge", forge: "forge", unlocks: "forge", patches: "forge", guides: "forge", tools: "forge", about: "forge", support: "forge", daily: "forge", tierbuilder: "forge", player: "forge", beginner: "forge", positioning: "forge", leveling: "forge", econ: "forge", quests: "forge", collab: "forge", search: "", privacy: "forge", terms: "forge", compare: "comps", champcompare: "comps", review: "forge", wrapped: "forge" };
 function route() {
   const h = (location.hash || "#/").replace(/^#/, "");
   const parts = h.split("/").filter(Boolean);
@@ -528,6 +532,7 @@ function route() {
   if (page === "favs") return renderFavs();
   if (page === "forge") return renderForge();
   if (page === "compare") return renderCompare();
+  if (page === "champcompare") return renderChampCompare();
   if (page === "review") return renderReview();
   if (page === "wrapped") return renderWrapped();
   if (page === "about") return renderAbout();
@@ -1288,7 +1293,7 @@ function renderChamps19(root) {
       <select class="dd-select" id="costSel" aria-label="Filter by cost">${costs.map(c => `<option value="${c}"${champ19UI.cost === c ? " selected" : ""}>${c === "all" ? "All costs" : c + "-cost"}</option>`).join("")}</select>
       <select class="dd-select" id="traitSel" aria-label="Filter by trait"><option value="all">All traits</option>${traits.map(t => `<option ${champ19UI.trait === t ? "selected" : ""} value="${esc(t)}">${esc(traitDisplayName(t))}</option>`).join("")}</select>
     </div>
-    <p class="muted small" style="margin:0 0 10px"><a href="#/tierlist">🏆 View as a tier list →</a></p>
+    <p class="muted small" style="margin:0 0 10px"><a href="#/tierlist">🏆 View as a tier list →</a> · <a href="#/champcompare">⚖️ Compare champions side by side →</a></p>
     <div id="champList"></div>
     <p class="muted small" style="margin-top:10px">A champion's tier is the highest tier of the comps it appears in (core board) on ${esc(envLabel())} — not a separate champion stat.${compsUpdatedLine() ? " " + esc(compsUpdatedLine()) + "." : ""} Sort by cost or name.</p>
   </section>`;
@@ -1546,6 +1551,29 @@ function compExplainerHtml(c) {
   if (!rows) return "";
   const body = `${rows}<p class="muted small forge-tier-note"><b>${esc(COMP_EXPLAINER_LABEL)}.</b></p>`;
   return detailSectionHtml("Why this comp works", "win condition, spikes, weaknesses, positioning", body, `<h2>Why this comp works</h2>${body}`);
+}
+/* ---------- FORGE EDITORIAL COMP DIFFICULTY LABELS (data/comp_difficulty.json) ----------
+   Editorial labels per comp (beginner-friendly / flexible / item-dependent /
+   augment-dependent), derived only from each comp's own shape — its own
+   difficulty field, trait lines, final-board items and listed augments.
+   NOT stats: no win rates, placements or performance numbers are used or
+   shown. A comp with no entry carries no label, never a guessed one. */
+const COMP_DIFFICULTY_LABEL = "Forge editorial — our judgement, not stats";
+const COMP_DIFFICULTY_DISPLAY = { "beginner-friendly": "Beginner-friendly", "flexible": "Flexible", "item-dependent": "Item-dependent", "augment-dependent": "Augment-dependent" };
+function compDifficultyLabels(c) {
+  if (!c || !COMP_DIFFICULTY || !COMP_DIFFICULTY.comps) return [];
+  const e = COMP_DIFFICULTY.comps[c.id];
+  return (e && e.labels) || [];
+}
+function compDifficultyHtml(c) {
+  const labels = compDifficultyLabels(c);
+  if (!labels.length) return "";
+  return `<div class="comp-meta tag-line" title="${esc(COMP_DIFFICULTY_LABEL)}">${labels.map(l => `<span class="pill diff-label-pill">${esc(COMP_DIFFICULTY_DISPLAY[l] || l)}</span>`).join(" ")} <span class="muted small">${esc(COMP_DIFFICULTY_LABEL)}</span></div>`;
+}
+function compDifficultyDetailHtml(c) {
+  const labels = compDifficultyLabels(c);
+  if (!labels.length) return "";
+  return `<p class="kv" style="margin:4px 0"><b>Difficulty labels:</b> ${labels.map(l => `<span class="pill diff-label-pill">${esc(COMP_DIFFICULTY_DISPLAY[l] || l)}</span>`).join(" ")}<br><span class="muted small"><b>${esc(COMP_DIFFICULTY_LABEL)}.</b> ${esc((COMP_DIFFICULTY && COMP_DIFFICULTY.methodology) || "")}</span></p>`;
 }
 /* ---------- ITEM COMBINATION EXPLORER (#/itemexplorer) ----------
    First-class, icon-first explorer with two entry points: tap a component
@@ -2662,6 +2690,7 @@ function renderCompList(scope) {
         <div class="comp-meta stats-line">${hasRealStats(c) ? `Avg ${esc(String(c.avgPlacement))} · Top 4 ${esc(String(c.top4Rate))}% · Win ${esc(String(c.winRate))}% · ${esc(fmtNum(c.games))} games (${esc(sampleBand(c))})` : "Stats forming — no games yet"}${c.difficulty ? ` <span class="pill diff-pill">${esc(c.difficulty)}</span>` : ""}</div>
         ${compRosterHtml(c, true)}
         ${chips ? `<div class="comp-chips">${chips}</div>` : ""}
+        ${compDifficultyHtml(c)}
         ${lockedNames.length ? `<div class="comp-meta unlock-line">🔓 Unlocks: ${lockedNames.map(n => `<b>${esc(n)}</b>`).join(", ")}</div>` : ""}
       </a>${copyCodeBtnHtml(c, "comp-card-copy")}<button type="button" class="btn ghost comp-card-copy${compareIds.includes(c.id) ? " on" : ""}" data-compare="${esc(c.id)}" aria-pressed="${compareIds.includes(c.id)}" title="Compare this comp side by side">⚖️ ${compareIds.includes(c.id) ? "In compare" : "Compare"}</button></div>`; };
   if (compUI.sort !== "tier") {
@@ -3082,6 +3111,7 @@ function renderCompDetail(id) {
         ${(c.carousel || []).length ? collapsibleHtml("Carousel priority", c.carousel.length + " items", `<div class="tag-row">${c.carousel.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join("")}</div>`) : ""}`;
   const planZone = `
         ${compExplainerHtml(c)}
+        ${compDifficultyDetailHtml(c)}
         ${collapsibleHtml("Game plan", "how this comp plays", gamePlanHtml(c, progression))}
         ${collapsibleHtml("Stage-by-stage boards", progression.length + " stages", `<p class="muted small">The board to aim for at each level — keep, add and remove from the level before. Built from this comp's own opener, final board and level-up units. <span class="pill">Calculated</span></p>${stageHtml || `<p class="muted">No level guide for this comp yet.</p>`}`)}
         ${openerHtml}
@@ -3426,6 +3456,52 @@ function renderCompare() {
     </div>
     <p style="margin-top:12px"><button type="button" class="btn ghost" data-compareclear>Clear comparison</button></p>
   </section>`;
+}
+
+/* ----- Champion comparison (#/champcompare) -----
+   Side-by-side composition of the existing champion detail data only:
+   cost, traits, ability name and text, and the catalogue's suggested
+   items for each champion (de-duplicated, in catalogue order). The
+   comp tier shown is the same derived tier as the Champions page
+   (highest tier of the comps the champion appears in) — no new data,
+   no invented stats. #/compare stays the comp comparison. */
+let champCompareNames = [];
+try { const v = JSON.parse(localStorage.getItem("tfh-champcompare-v1") || "[]"); if (Array.isArray(v)) champCompareNames = v.filter(x => typeof x === "string").slice(0, 3); } catch (e) {}
+function champCompareSave() { try { localStorage.setItem("tfh-champcompare-v1", JSON.stringify(champCompareNames)); } catch (e) {} }
+function renderChampCompare() {
+  const view = $("#view");
+  const all = d19Champs().slice().sort((a, b) => a.name.localeCompare(b.name));
+  const picked = champCompareNames.map(n => champDetails19(n)).filter(Boolean);
+  const tmap = champTierMap19();
+  const slot = i => `<select class="dd-select" data-champcompare="${i}" aria-label="Champion ${i + 1} to compare"><option value="">— pick a champion —</option>${all.map(c => `<option value="${esc(c.name)}"${picked[i] && picked[i].name === c.name ? " selected" : ""}>${esc(c.name)} (${c.cost} cost)</option>`).join("")}</select>`;
+  const row = (label, fn) => `<div class="compare-row"><div class="compare-label">${esc(label)}</div>${picked.map(c => `<div class="compare-cell">${fn(c)}</div>`).join("")}</div>`;
+  view.innerHTML = `<section>
+    <p><a href="#/champs">← Champions</a> · <a href="#/compare">Compare comps instead</a></p>
+    <h1>Compare champions</h1>
+    <p class="sub">Pick 2 or 3 champions and see them side by side — cost, traits, ability and the catalogue's suggested items, from the same detail data as the champion sheets.</p>
+    <div class="comp-controls">${slot(0)}${slot(1)}${slot(2)}</div>
+    ${picked.length < 2 ? `<p class="meta">Pick ${2 - picked.length} more champion${picked.length === 1 ? "" : "s"} above to lay them side by side.</p>` : `
+    <div class="compare-wrap">
+      ${row("Champion", c => `${faceHtml(champIcon19(c.name), c.name, COST[c.cost] || "c1")} <b>${esc(c.name)}</b>`)}
+      ${row("Cost", c => `${c.cost} cost`)}
+      ${row("Traits", c => (c.traits || []).map(t => esc(traitDisplayName(t))).join(" · ") || "—")}
+      ${row("Comp tier", c => { const t = champTier19(c.name, tmap); return t ? tierText(t) + " — highest tier of the listed comps this champion appears in" : "not in a listed comp on this environment"; })}
+      ${row("Ability", c => `<b>${esc(c.abilityName || "")}</b><br><span class="small">${esc(c.abilityDescription || "No ability text in the data.")}</span>`)}
+      ${row("Suggested items", c => { const items = [...new Set(knownItems19(c.items || []))]; return items.length ? items.map(n => `<button type="button" class="item-chip" data-pop="item:${esc(n)}">${thumbHtml(itemIcon19(n), n)}${esc(n)}</button>`).join(" ") : "No suggested items in the catalogue."; })}
+      ${row("Listed comps", c => { const inComps = compsForEnv().filter(x => (x.coreUnits || []).includes(c.name) || (x.hex || []).some(h => h.unit === c.name)); return inComps.length ? inComps.slice(0, 3).map(x => `<a href="#/comp/${encodeURIComponent(x.id)}">${esc(x.title)}</a>`).join(" · ") + (inComps.length > 3 ? ` · +${inComps.length - 3} more` : "") : "no listed comp on this environment"; })}
+    </div>`}
+  </section>`;
+  $$("[data-champcompare]", view).forEach(sel => sel.addEventListener("change", e => {
+    const i = Number(e.target.dataset.champcompare);
+    const name = e.target.value;
+    const next = champCompareNames.slice();
+    while (next.length < 3) next.push("");
+    if (name && next.some((n, j) => j !== i && n === name)) { toast(name + " is already in the comparison."); renderChampCompare(); return; }
+    next[i] = name;
+    champCompareNames = next.filter(Boolean);
+    champCompareSave();
+    renderChampCompare();
+  }));
 }
 
 /* ----- Post-game self-review checklist (#11) -----
@@ -4415,6 +4491,59 @@ function renderTerms() {
    first, then traits (champions), bonus text (items/augments) and
    carry/core units (comps). Results open the same pop-ups and comp
    pages as everywhere else; nothing new is invented. */
+/* Intent-aware search helpers (Lane W5): synonym + pattern layer added
+   ON TOP of the original matching below — the original hit() filters are
+   unchanged, so a plain query returns exactly what it returned before;
+   synonyms and intent patterns only ADD results (appended after the
+   original hits, de-duplicated) or, for an explicit comp pattern, route
+   straight to the comps that match the pattern. */
+const SEARCH_SYNONYMS = { ad: "attack damage", ap: "ability power", mr: "magic resist", as: "attack speed", hp: "health", crit: "critical strike chance" };
+function searchTraitAliasTerms(token) {
+  const out = [];
+  const seen = new Set();
+  d19Champs().forEach(c => (c.traits || []).forEach(t => {
+    const disp = traitDisplayName(t).toLowerCase();
+    const squash = disp.replace(/[^a-z0-9]/g, "");
+    if (!seen.has(squash)) { seen.add(squash); if (token === squash && squash !== disp) out.push(disp); }
+  }));
+  return out;
+}
+function searchExpandedTerms(q) {
+  const terms = [];
+  q.split(/[^a-z0-9]+/).filter(Boolean).forEach(tok => {
+    if (SEARCH_SYNONYMS[tok]) terms.push(SEARCH_SYNONYMS[tok]);
+    searchTraitAliasTerms(tok).forEach(t => terms.push(t));
+  });
+  return [...new Set(terms)];
+}
+function searchResolveChampion(term) {
+  return d19Champs().find(c => c.name.toLowerCase() === term) || null;
+}
+function searchResolveTrait(term) {
+  const names = new Set();
+  d19Champs().forEach(c => (c.traits || []).forEach(t => names.add(traitDisplayName(t))));
+  for (const n of names) if (n.toLowerCase() === term) return n;
+  for (const n of names) if (n.toLowerCase().replace(/[^a-z0-9]/g, "") === term.replace(/[^a-z0-9]/g, "")) return n;
+  return null;
+}
+function searchIntent(q) {
+  let m = q.match(/^(?:comps?|teams?) with (.+)$/);
+  if (m) { const c = searchResolveChampion(m[1].trim()); if (c) return { kind: "champ", name: c.name }; }
+  m = q.match(/^(.+?) comps?$/);
+  if (m) {
+    const term = m[1].trim();
+    const trait = searchResolveTrait(term);
+    if (trait) return { kind: "trait", name: trait };
+    const c = searchResolveChampion(term);
+    if (c) return { kind: "champ", name: c.name };
+  }
+  return null;
+}
+function searchIntentComps(intent) {
+  if (!intent) return [];
+  if (intent.kind === "champ") return compsForEnv().filter(c => (c.coreUnits || []).includes(intent.name) || (c.hex || []).some(h => h.unit === intent.name) || c.carryName === intent.name);
+  return compsForEnv().filter(c => (c.traits || []).some(t => t.replace(/^\d+\s+/, "") === intent.name));
+}
 let globalSearchQ = "";
 let globalSearchType = "all"; /* all | champs | items | augs | comps */
 function globalSearchResultsHtml() {
@@ -4426,12 +4555,33 @@ function globalSearchResultsHtml() {
       <a class="card" href="#/items"><h3>◆ Items &amp; augments</h3><p class="meta">${(D19.items || []).length} items · ${(D19.augments || []).length} augments</p></a>
       <a class="card" href="#/builder"><h3>🧩 Team builder</h3><p class="meta">Build a board and copy a Team Planner code</p></a>
     </div>`;
+  const intent = (globalSearchType === "all" || globalSearchType === "comps") ? searchIntent(q) : null;
+  if (intent) {
+    const icomps = searchIntentComps(intent).slice(0, 12);
+    const what = intent.kind === "champ" ? `comps with ${intent.name}` : `${intent.name} comps`;
+    if (!icomps.length) return `<div class="empty">No ${esc(envLabel())} comps match “${esc(what)}” yet.</div>`;
+    return `<p class="muted small">Showing ${esc(what)} — search understood the pattern; <button type="button" class="linklike" data-clearsearch>clear</button> to search everything.</p><h2>Comps</h2>${icomps.map(c => `<a class="row comp-row" href="#/comp/${encodeURIComponent(c.id)}" aria-label="Open ${esc(c.title)}"><span class="body"><b>${esc(c.title)} <span class="chev">›</span></b><span>${esc(tierText(c.tier))} · ${hasRealStats(c) ? "avg " + esc(String(c.avgPlacement)) + " · top 4 " + esc(String(c.top4Rate)) + "%" : "stats forming"} · ${esc(compTrustText(c))}</span>${compRosterHtml(c)}</span></a>`).join("")}`;
+  }
   const hit = (...fields) => fields.some(f => String(f || "").toLowerCase().includes(q));
   const champs = d19Champs().filter(c => hit(c.name, ...(c.traits || []).map(traitDisplayName)))
     .sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name)).slice(0, 12);
   const items = (D19.items || []).filter(i => hit(i.name, ...(i.bonus || []))).slice(0, 12);
   const augs = (D19.augments || []).filter(a => hit(a.name, a.bonus)).slice(0, 12);
   const comps = compsForEnv().filter(c => hit(c.title, c.carryName, ...(c.coreUnits || []))).slice(0, 12);
+  /* Synonym expansion: extra hits are appended after the original hits
+     above, de-duplicated by name, with the same 12-result cap — plain
+     queries (no synonym token, no trait alias) skip this entirely. */
+  const extraTerms = searchExpandedTerms(q);
+  if (extraTerms.length) {
+    const hitX = (...fields) => fields.some(f => extraTerms.some(t => String(f || "").toLowerCase().includes(t)));
+    const merge = (list, extra, key) => { const seen = new Set(list.map(key)); return list.concat(extra.filter(x => !seen.has(key(x)))).slice(0, 12); };
+    const xChamps = d19Champs().filter(c => hitX(c.name, c.abilityName, c.abilityDescription, ...(c.traits || []).map(traitDisplayName))).sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
+    const xItems = (D19.items || []).filter(i => hitX(i.name, ...(i.bonus || [])));
+    const xAugs = (D19.augments || []).filter(a => hitX(a.name, a.bonus));
+    champs.splice(0, champs.length, ...merge(champs, xChamps, c => c.name));
+    items.splice(0, items.length, ...merge(items, xItems, i => i.name));
+    augs.splice(0, augs.length, ...merge(augs, xAugs, a => a.name));
+  }
   if (!champs.length && !items.length && !augs.length && !comps.length) {
     return `<div class="empty">Nothing matches “${esc(globalSearchQ.trim())}”. Try a champion, item, augment or comp name.<br><button type="button" class="btn gold" data-clearsearch style="width:auto;margin-top:10px">Clear search</button></div>`;
   }
@@ -4446,7 +4596,7 @@ function renderSearch() {
   $("#view").innerHTML = `
   <section>
     <h1>Search</h1>
-    <p class="sub">Champions, items, augments and comps in one box.</p>
+    <p class="sub">Champions, items, augments and comps in one box. It also understands “comps with Draven”, “KDA comps”, and short forms like AD, AP and MR.</p>
     <input class="search" id="globalSearchQ" type="search" placeholder="Search champions, items, augments, comps…" value="${esc(globalSearchQ)}" autocomplete="off" aria-label="Search champions, items, augments and comps">
     <div class="chips" role="group" aria-label="Search type">${[["all", "All"], ["champs", "Champions"], ["items", "Items"], ["augs", "Augments"], ["comps", "Comps"]].map(([t, l]) => `<button type="button" class="chip${globalSearchType === t ? " on" : ""}" data-searchtype="${t}" aria-pressed="${globalSearchType === t}">${l}</button>`).join("")}</div>
     <div id="globalSearchResults">${globalSearchResultsHtml()}</div>

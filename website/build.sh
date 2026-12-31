@@ -138,6 +138,12 @@ if [ -s "$SRC_DIR/data/comp_explainers.json" ]; then
 else
   fail "no comp_explainers.json (Forge editorial comp explainer panels need it)"
 fi
+if [ -s "$SRC_DIR/data/comp_difficulty.json" ]; then
+  cp "$SRC_DIR/data/comp_difficulty.json" "$STAGE/data/"
+  log "comp difficulty labels staged"
+else
+  fail "no comp_difficulty.json (Forge editorial comp difficulty labels need it)"
+fi
 if [ -s "$SRC_DIR/data/teamplanner_codes.json" ]; then
   cp "$SRC_DIR/data/teamplanner_codes.json" "$STAGE/data/"
   log "team planner codes staged"

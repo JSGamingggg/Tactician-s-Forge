@@ -178,7 +178,8 @@ def main(argv):
             ("set19_comps.json", "set19_guides.json", "patch_notes.json",
              "set19_trait_details.json", "catalog_version.json",
              "set19_pbe_catalog_preload.json", "teamplanner_codes.json",
-             "augment_tiers.json", "item_best_use.json", "comp_explainers.json")}
+             "augment_tiers.json", "item_best_use.json", "comp_explainers.json",
+             "comp_difficulty.json")}
 
     # --- forbidden source/feed names + email in served code/data --------
     for rel, txt in served.items():
@@ -591,6 +592,62 @@ def main(argv):
         with open(build_sh_path3, encoding="utf-8", errors="replace") as fh:
             if "comp_explainers.json" not in fh.read():
                 errors.append("build.sh does not stage comp_explainers.json")
+    # --- Forge editorial comp difficulty labels: real ids, fixed vocab, no stats ---
+    difficulty = data.get("comp_difficulty.json")
+    if difficulty is None:
+        errors.append("data/comp_difficulty.json missing or invalid")
+    else:
+        if str(difficulty.get("label") or "") != "Forge editorial \u2014 our judgement, not stats":
+            errors.append("comp_difficulty.json label must be the Forge editorial judgement label")
+        vocab = difficulty.get("labelsVocabulary") or []
+        if set(vocab) != {"beginner-friendly", "flexible", "item-dependent", "augment-dependent"}:
+            errors.append("comp_difficulty.json labelsVocabulary must be exactly the 4 editorial labels")
+        comp_ids = set()
+        for env_list in ((data.get("set19_comps.json") or {}).get("live") or [],
+                         (data.get("set19_comps.json") or {}).get("pbe") or []):
+            for comp in env_list:
+                if comp.get("id"):
+                    comp_ids.add(comp["id"])
+        dentries = difficulty.get("comps") or {}
+        if not dentries:
+            errors.append("comp_difficulty.json has no comp entries")
+        for cid, e in dentries.items():
+            if cid not in comp_ids:
+                errors.append("comp_difficulty.json key %s is not a real comp id" % cid); continue
+            if set(e.keys()) != {"labels"}:
+                errors.append("comp_difficulty.json entry %s must have exactly the labels field (no stats allowed)" % cid); continue
+            if not e.get("labels") or not set(e.get("labels") or []).issubset(set(vocab)):
+                errors.append("comp_difficulty.json entry %s has labels outside the fixed vocabulary" % cid)
+            if re.search(r"[0-9%]", json.dumps(e)):
+                errors.append("comp_difficulty.json entry %s has a stat-like number/percentage (no stats allowed)" % cid)
+        if "data/comp_difficulty.json" not in served["sw.js"]:
+            errors.append("sw.js CORE missing comp_difficulty.json")
+        if "comp_difficulty.json" not in served["app.js"]:
+            errors.append("app.js does not load comp_difficulty.json")
+        if "Forge editorial \u2014 our judgement, not stats" not in served["app.js"]:
+            errors.append("app.js missing the comp difficulty editorial label text")
+    build_sh_path4 = os.path.join(site, "build.sh")
+    if os.path.isfile(build_sh_path4):
+        with open(build_sh_path4, encoding="utf-8", errors="replace") as fh:
+            if "comp_difficulty.json" not in fh.read():
+                errors.append("build.sh does not stage comp_difficulty.json")
+    # --- Champion comparison view (#/champcompare) ---
+    if 'page === "champcompare"' not in served["app.js"]:
+        errors.append("app.js missing #/champcompare route (champion comparison)")
+    if "renderChampCompare" not in served["app.js"]:
+        errors.append("app.js missing renderChampCompare (champion comparison)")
+    if "#/champcompare" not in served["app.js"]:
+        errors.append("app.js does not link the champion comparison from anywhere")
+    # --- Intent-aware search: original matching unchanged, layer present ---
+    for needle in ('const champs = d19Champs().filter(c => hit(c.name, ...(c.traits || []).map(traitDisplayName)))',
+                   'const items = (D19.items || []).filter(i => hit(i.name, ...(i.bonus || [])))',
+                   'const augs = (D19.augments || []).filter(a => hit(a.name, a.bonus))',
+                   'const comps = compsForEnv().filter(c => hit(c.title, c.carryName, ...(c.coreUnits || [])))'):
+        if needle not in served["app.js"]:
+            errors.append("global search original matching changed (regression): missing %r" % needle)
+    for needle in ("SEARCH_SYNONYMS", '"attack damage"', '"ability power"', '"magic resist"', "searchIntent", "comps with"):
+        if needle not in served["app.js"]:
+            errors.append("app.js missing intent-aware search marker %r" % needle)
     build_sh_path = os.path.join(site, "build.sh")
     if os.path.isfile(build_sh_path):
         with open(build_sh_path, encoding="utf-8", errors="replace") as fh:

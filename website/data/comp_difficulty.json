@@ -1,0 +1,481 @@
+{
+ "label": "Forge editorial — our judgement, not stats",
+ "methodology": "Editorial labels derived only from each comp's own shape in the served comps data: beginner-friendly where the comp's own difficulty is EASY; flexible where the final board lists at least five trait lines, the playstyle or title says flex, or the early board is a transition board sharing at most one unit with the final board; item-dependent where the final board holds at least thirteen items or at least six different units hold items; augment-dependent where a listed augment is trait-specific to the comp (its name contains one of the comp's trait names) or the comp lists at least seven augments. A comp where no rule applies carries no label rather than a guessed one. No win rates, placements or other performance statistics are used or shown.",
+ "labelsVocabulary": [
+  "beginner-friendly",
+  "flexible",
+  "item-dependent",
+  "augment-dependent"
+ ],
+ "comps": {
+  "guide_live_set_19_ahri_yuumi": {
+   "labels": [
+    "beginner-friendly",
+    "flexible"
+   ]
+  },
+  "guide_live_set_19_ashe_lulu": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "guide_live_set_19_axe_crescendo_olaf": {
+   "labels": [
+    "beginner-friendly",
+    "item-dependent"
+   ]
+  },
+  "guide_live_set_19_backstage_access": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "guide_live_set_19_beach_rock": {
+   "labels": [
+    "flexible",
+    "item-dependent"
+   ]
+  },
+  "guide_live_set_19_bite_marks_elise": {
+   "labels": [
+    "beginner-friendly",
+    "item-dependent",
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_chordekaiser": {
+   "labels": [
+    "item-dependent",
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_dancin_n_prancin_lillia": {
+   "labels": [
+    "beginner-friendly",
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_dig_on_this_jazz": {
+   "labels": [
+    "flexible",
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_draven_kaisa": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "guide_live_set_19_firestarter": {
+   "labels": [
+    "beginner-friendly",
+    "item-dependent",
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_goth_baddie": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "guide_live_set_19_gu_damage": {
+   "labels": [
+    "item-dependent",
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_gu_feng": {
+   "labels": [
+    "flexible",
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_heartsteel": {
+   "labels": [
+    "beginner-friendly",
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_hes_electric_kennen": {
+   "labels": [
+    "beginner-friendly",
+    "item-dependent"
+   ]
+  },
+  "guide_live_set_19_hyperpop_reroll": {
+   "labels": [
+    "beginner-friendly"
+   ]
+  },
+  "guide_live_set_19_ionic_spark": {
+   "labels": [
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_ionic_spazz": {
+   "labels": [
+    "flexible",
+    "item-dependent"
+   ]
+  },
+  "guide_live_set_19_jaxdd": {
+   "labels": [
+    "beginner-friendly"
+   ]
+  },
+  "guide_live_set_19_jazz_pentakill": {
+   "labels": [
+    "beginner-friendly",
+    "flexible"
+   ]
+  },
+  "guide_live_set_19_jhin_flex": {
+   "labels": [
+    "flexible",
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_jugg_karthus": {
+   "labels": [
+    "beginner-friendly"
+   ]
+  },
+  "guide_live_set_19_kaynarina": {
+   "labels": [
+    "beginner-friendly",
+    "flexible",
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_kda_eve_kaisa": {
+   "labels": [
+    "beginner-friendly",
+    "flexible",
+    "item-dependent"
+   ]
+  },
+  "guide_live_set_19_kda_reroll": {
+   "labels": [
+    "beginner-friendly",
+    "item-dependent",
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_lifeguard_on_duty_renekton": {
+   "labels": [
+    "beginner-friendly",
+    "flexible"
+   ]
+  },
+  "guide_live_set_19_lucian_ez": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "guide_live_set_19_punch_line_sett": {
+   "labels": [
+    "beginner-friendly",
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_rock_idol": {
+   "labels": [
+    "beginner-friendly",
+    "item-dependent",
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_sad_sax": {
+   "labels": [
+    "beginner-friendly",
+    "flexible",
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_sad_senna": {
+   "labels": [
+    "item-dependent",
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_samira_qiyana": {
+   "labels": [
+    "flexible",
+    "item-dependent",
+    "augment-dependent"
+   ]
+  },
+  "guide_live_set_19_slash_bros": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "guide_live_set_19_slayer_viego": {
+   "labels": [
+    "item-dependent"
+   ]
+  },
+  "guide_live_set_19_sona_max_cap": {
+   "labels": [
+    "flexible",
+    "item-dependent"
+   ]
+  },
+  "guide_live_set_19_tibbers_i_cant_see_the_stage_annie": {
+   "labels": [
+    "beginner-friendly"
+   ]
+  },
+  "guide_live_set_19_vayne_graves": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "guide_live_set_19_vlad_romance": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "guide_live_set_19_xayah_flex": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_live_432010": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_live_432017": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_live_432027": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_live_432033": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_live_432034": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_live_432043": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_live_432050": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_live_432053": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_live_432054": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_live_432055": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_live_432059": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_live_432062": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432000": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432001": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432002": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432003": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432004": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432006": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432010": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432011": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432012": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432013": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432014": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432017": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432018": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432021": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432026": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432027": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432029": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432030": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432031": {
+   "labels": [
+    "flexible",
+    "item-dependent"
+   ]
+  },
+  "stats_pbe_432033": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432034": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432035": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432042": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432043": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432046": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432050": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432051": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432053": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432054": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432055": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432056": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432058": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432059": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432061": {
+   "labels": [
+    "flexible"
+   ]
+  },
+  "stats_pbe_432062": {
+   "labels": [
+    "flexible"
+   ]
+  }
+ }
+}

@@ -2046,6 +2046,66 @@ document.addEventListener("click", e => {
   renderCompDetail(id);
   requestAnimationFrame(() => window.scrollTo(0, y));
 });
+/* Stage boards (Lane W3, 31 Dec 2026): Early / Mid / Final switcher on
+   the comp detail Board zone. fetch_comps.py now emits positioned
+   stageBoards (early + mid) for every comp — the comp's own early unit
+   list and its level guide's mid-stage units run through the same
+   place_hexes placement as the final board. Until a refreshed comps
+   file lands (and for any comp missing them), the fallback below
+   derives the stage boards from the final board's own positions: a
+   stage unit that is on the final board shows in its final position,
+   with the early list's items/stars for the Early stage; stage units
+   with no final-board position are NOT placed — they are named under
+   the board instead (partial flag), never given an invented hex. */
+let compStageView = { id: "", stage: "final" }; /* early | mid | final */
+document.addEventListener("click", e => {
+  const b = e.target && e.target.closest ? e.target.closest("[data-stageview]") : null;
+  if (!b) return;
+  const [id, stage] = String(b.dataset.stageview).split("|");
+  compStageView = { id, stage };
+  const y = window.scrollY;
+  renderCompDetail(id);
+  requestAnimationFrame(() => window.scrollTo(0, y));
+});
+function stageBoardsFor(c) {
+  const stages = levelGuideFor(c);
+  const byUnit = {};
+  (c.hex || []).forEach(h => { if (h && h.unit && !byUnit[h.unit]) byUnit[h.unit] = h; });
+  const data = c.stageBoards || {};
+  const earlySrc = {};
+  (c.early || []).forEach(u => { if (u && u.unit && !earlySrc[u.unit]) earlySrc[u.unit] = u; });
+  const earlyNames = [...new Set((c.early || []).map(u => u && u.unit).filter(Boolean))];
+  const early = (data.early && data.early.length) ? data.early
+    : earlyNames.map(n => byUnit[n]).filter(Boolean).map(h => ({
+        unit: h.unit, row: h.row, col: h.col, cost: h.cost,
+        items: (earlySrc[h.unit] && earlySrc[h.unit].items) || h.items || [],
+        stars: (earlySrc[h.unit] && earlySrc[h.unit].stars) || h.stars,
+        carry: h.unit === c.carryName }));
+  const midGuide = stages[1] || null;
+  const midNames = [...new Set((midGuide && midGuide.units) || [])];
+  const mid = (data.mid && data.mid.length) ? data.mid
+    : midNames.map(n => byUnit[n]).filter(Boolean);
+  return {
+    early: { board: early, guide: stages[0] || null, names: earlyNames,
+             partial: early.length < earlyNames.length },
+    mid: { board: mid, guide: midGuide, names: midNames,
+           partial: mid.length < midNames.length },
+    final: { board: c.hex || [], guide: stages[stages.length - 1] || null,
+             names: (c.hex || []).map(h => h.unit), partial: false }
+  };
+}
+function stageGuideHtml(info, stageLabel) {
+  const g = info.guide;
+  if (!g) return "";
+  const missing = info.names.filter(n => !info.board.some(h => h.unit === n));
+  return `<div class="card stage-guide" style="margin-top:10px">
+    <h3 style="margin-bottom:4px">${esc(stageLabel)} stage — ${esc(g.label || "")}</h3>
+    ${g.timing ? `<p class="meta" style="margin-bottom:6px">${esc(g.timing)}</p>` : ""}
+    ${g.tip ? `<p class="kv">${esc(g.tip)}</p>` : ""}
+    ${info.names.length ? `<p class="muted small" style="margin-top:6px">Stage units: ${esc(info.names.join(", "))}</p>` : ""}
+    ${info.partial && missing.length ? `<p class="muted small" style="margin-top:4px">Not placed on the board above: ${esc(missing.join(", "))} — the data carries no final-board position for them at this stage, so no hex is invented for them.</p>` : ""}
+  </div>`;
+}
 
 function trendHtml(c) {
   if (!hasRealStats(c)) return `<span class="muted">trend — stats forming</span>`;
@@ -2673,11 +2733,9 @@ function unitRowHtml(h, comp) {
   </div>`;
 }
 /* Variants & alternatives, only where the data already carries them:
-   the comp's own early board and level-guide stages (shown above), the
+   the comp's own stage boards and level-guide stages (shown above), the
    catalogue's suggested items where they differ from this board's items,
-   and pivot comps derived by shared core units (pivotOptions). The comp
-   data carries one hex board per comp — no alternative positioning is
-   listed, so none is invented here. */
+   and pivot comps derived by shared core units (pivotOptions). */
 function compVariantsHtml(c) {
   const altRows = (c.hex || []).map(h => {
     const d = champDetails19(h.unit);
@@ -2694,7 +2752,7 @@ function compVariantsHtml(c) {
     </div>`;
   }).filter(Boolean).join("");
   const body = `
-    <p class="muted small" style="margin-bottom:8px">The early board and level-guide stages above are this comp's listed transitions. The comp data carries one hex board per comp, so no alternative positioning is shown — open the board in the builder to move units yourself.</p>
+    <p class="muted small" style="margin-bottom:8px">The Early / Mid / Final stage boards above are this comp's listed progression. For your own positioning, open the board in the builder to move units yourself.</p>
     <div class="btn-row" style="margin-top:0">
       <a class="btn teal-o" href="#/builder/comp/${encodeURIComponent(c.id)}">🧩 Open board in builder</a>
       ${(c.early || []).length ? `<a class="btn ghost" href="#/builder/comp/${encodeURIComponent(c.id)}/early">Open early board</a>` : ""}
@@ -2973,13 +3031,23 @@ function renderCompDetail(id) {
           <button class="btn ghost block" data-discordcopy="${esc(c.id)}">💬 Copy for Discord</button>
           <p class="muted small" style="margin-top:8px; overflow-wrap:anywhere">https://js-tft.co.uk/#/comp/${esc(c.id)}</p>`;
   const shareHtml = detailSectionHtml("Share this comp", "code, image & Discord post", `<div class="card share-card">${shareInner}\n        </div>`, `<div class="card share-card">\n          <h3 style="margin-bottom:6px">Share this comp</h3>${shareInner}\n        </div>`);
+  const stageBoards = stageBoardsFor(c);
+  const curStage = compStageView.id === c.id ? compStageView.stage : "final";
+  const stageInfo = stageBoards[curStage] || stageBoards.final;
+  const stageLabel = curStage === "early" ? "Early" : curStage === "mid" ? "Mid" : "Final";
   const boardZone = `
-        <h2>Hex board — frontline top, backline bottom${hexMirroredFor(c) ? " (mirrored)" : ""}</h2>
+        <h2>Hex board — frontline top, backline bottom${curStage === "final" && hexMirroredFor(c) ? " (mirrored)" : ""}</h2>
+        <div class="chips hex-view-chips" role="group" aria-label="Board stage">
+          ${[["early", "Early"], ["mid", "Mid"], ["final", "Final"]].map(([s, l]) => `<button type="button" class="chip${curStage === s ? " on" : ""}" data-stageview="${esc(c.id)}|${s}" aria-pressed="${curStage === s}">${l}</button>`).join("")}
+        </div>
+        ${curStage === "final" ? `
         <div class="chips hex-view-chips" role="group" aria-label="Board side variants">
           ${[["normal", "Standard"], ["mirror", "Mirror board"], ["carry-left", "Carry left"], ["carry-right", "Carry right"]].map(([m, l]) => `<button type="button" class="chip${(compHexView.id === c.id ? compHexView.mode : "normal") === m ? " on" : ""}" data-hexview="${esc(c.id)}|${m}" aria-pressed="${(compHexView.id === c.id ? compHexView.mode : "normal") === m}">${l}</button>`).join("")}
         </div>
-        <p class="muted small">Mirror / carry-side variants swap left and right only — same units, same rows. Use the side that puts your carry away from the enemy carry. <span class="pill">Calculated</span></p>
-        ${hexBoardHtml(c, hexMirroredFor(c))}
+        <p class="muted small">Mirror / carry-side variants swap left and right only — same units, same rows. Use the side that puts your carry away from the enemy carry. <span class="pill">Calculated</span></p>` : `
+        <p class="muted small">${stageLabel} board — this comp's ${stageLabel === "Early" ? "opener" : "mid-game stage"} from its own level guide, positioned by the same smart placement as the final board. Switch to Final for the side variants. <span class="pill">Calculated</span></p>`}
+        ${hexBoardHtml({ hex: stageInfo.board }, curStage === "final" ? hexMirroredFor(c) : false)}
+        ${stageGuideHtml(stageInfo, stageLabel)}
         ${hexWhy ? collapsibleHtml("Why here? — positioning", "plain-English reasons", hexWhy) : ""}
         ${compVariantsHtml(c)}`;
   const itemsZone = `

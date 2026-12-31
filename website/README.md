@@ -86,6 +86,21 @@ mobile-app UI. Phones keep the bottom nav plus a back button (see below).
   Regression checks: `python3 test_smart_hex.py`.
 - **Comps** — full meta comp lists, LIVE and PBE, with tiers, hex boards,
   level guides, early/final boards, augments, carousel and tips (see Comps)
+- **Stage boards on comp pages (Lane W3, 31 Dec 2026)** — the comp detail
+  Board zone leads with an **Early / Mid / Final** switcher (Final by
+  default; the Mirror / Carry-left / Carry-right side variants stay on
+  Final). `fetch_comps.py` emits a positioned `stageBoards` board per
+  comp: the Early board is the comp's own early unit list (items/stars
+  verbatim) and the Mid board is its level guide's second-stage units
+  (items/stars from the final board), both placed by the same
+  `place_hexes` smart placement as the final board and labelled
+  Calculated. Under each stage board sits that stage's own level-guide
+  guidance (label, timing, tip, unit list) — no guidance text is
+  invented. Until a refreshed comps file lands, `app.js` derives the
+  stage boards from the final board's positions and names any stage
+  unit it cannot place rather than inventing a hex for it.
+  `check_website.py` validates stage-board positions, cell clashes and
+  unit sets when the data carries them.
 - **Data-trust layer (16 Dec 2026)** — every comp/tier surface (comp cards
   and detail, champion tier list, Champions, comp finder, early boards,
   favourites, search, movers, PBE-vs-LIVE diff, overlay, SEO comp pages,

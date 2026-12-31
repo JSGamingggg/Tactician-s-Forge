@@ -358,6 +358,52 @@ def main(argv):
                             "level guide unlock too early: %s %s %s (lvl %d)"
                             % (c.get("title"), st.get("label"), u,
                                UNLOCK_EARLIEST[u]))
+            # Stage boards (Lane W3): when fetch_comps.py has emitted
+            # them, each board must be a valid hex placement of exactly
+            # the stage's own units — early = the comp's early list,
+            # mid = a subset of the level guide's second-stage units
+            # (only units with final-board item/star data are placed).
+            sb = c.get("stageBoards") or {}
+            for bname in ("early", "mid"):
+                board = sb.get(bname)
+                if board is None:
+                    continue
+                if not isinstance(board, list):
+                    errors.append("stage board %s not a list: %s"
+                                  % (bname, c.get("title")))
+                    continue
+                cells = set()
+                for h in board:
+                    if not isinstance(h, dict) or not h.get("unit"):
+                        errors.append("stage board %s bad entry: %s"
+                                      % (bname, c.get("title")))
+                        continue
+                    r, col = h.get("row"), h.get("col")
+                    if not (isinstance(r, int) and 0 <= r <= 3
+                            and isinstance(col, int) and 0 <= col <= 6):
+                        errors.append("stage board %s position out of "
+                                      "range: %s %s" % (bname, c.get("title"),
+                                                         h.get("unit")))
+                    if (r, col) in cells:
+                        errors.append("stage board %s cell clash: %s"
+                                      % (bname, c.get("title")))
+                    cells.add((r, col))
+                units = sorted(h.get("unit") for h in board
+                               if isinstance(h, dict))
+                if bname == "early":
+                    want = sorted(u.get("unit") for u in c.get("early") or []
+                                  if isinstance(u, dict) and u.get("unit"))
+                    if units != want:
+                        errors.append("stage board early units differ from "
+                                      "the early list: %s" % c.get("title"))
+                else:
+                    lg = c.get("levelGuide") or []
+                    allowed = set((lg[1].get("units") or [])
+                                  if len(lg) > 1 else [])
+                    if not set(units) <= allowed:
+                        errors.append("stage board mid units outside the "
+                                      "level guide mid stage: %s"
+                                      % c.get("title"))
 
     # --- service worker version: derived, never hand-bumped -------------
     sw = served["sw.js"]

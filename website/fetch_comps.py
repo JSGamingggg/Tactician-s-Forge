@@ -1044,6 +1044,45 @@ def build_level_guide(playstyle, carry_name, hexes, early, traits,
     ]
 
 
+def stage_boards_for(cat, comp):
+    """Positioned Early / Mid boards for the comp detail stage switcher
+    (Lane W3, 31 Dec 2026). The comp data already carries an early unit
+    list (with items/stars) and a four-stage level guide whose second
+    stage names the mid board's units, but neither carries positions —
+    the only positioned board was the final one. These boards run those
+    SAME unit lists through place_hexes, the one smart-placement
+    algorithm every final board on the site already uses, so a stage
+    board is positioned exactly the way the site positions any board
+    (the site labels such derived boards Calculated). No unit, item or
+    star is invented: early entries copy the comp's early list verbatim;
+    mid entries take their items/stars from the unit's final-board
+    entry. Units a stage names that are not on the final board keep
+    their early-list items/stars (early) or are skipped (mid — a mid
+    unit with no final entry has no item/star data to show)."""
+    carry = comp.get("carryName") or ""
+
+    def placed(entries):
+        hexes = [{"unit": e["unit"], "row": 0, "col": 0,
+                  "cost": cat.champ_cost(e["unit"]),
+                  "items": list(e.get("items") or [])[:3],
+                  "stars": e.get("stars") or 2,
+                  "carry": e["unit"] == carry}
+                 for e in entries if e.get("unit")]
+        if hexes:
+            place_hexes(cat, hexes, carry)
+        return hexes
+
+    early = placed(comp.get("early") or [])
+    by_unit = {h["unit"]: h for h in comp.get("hex") or []}
+    stages = comp.get("levelGuide") or []
+    mid_names = stages[1].get("units") if len(stages) > 1 else []
+    mid = placed([{"unit": n,
+                   "items": (by_unit.get(n) or {}).get("items") or [],
+                   "stars": (by_unit.get(n) or {}).get("stars") or 2}
+                  for n in dict.fromkeys(mid_names or []) if n in by_unit])
+    return {"early": early, "mid": mid}
+
+
 # ---------------------------------------------------------------- guides
 
 def guide_units(cat, entries):
@@ -1833,6 +1872,14 @@ def main():
     live = sorted(live, key=_tier_sort)
     pbe = sorted(pbe, key=_tier_sort)
 
+    # ---- stage boards final pass (Lane W3, 31 Dec 2026): every comp,
+    # whatever path built it, gains positioned Early / Mid boards from
+    # its own early list + level-guide mid stage (see stage_boards_for).
+    # Runs after the merge/re-place above so mid items/stars come from
+    # the final board actually shown. ----
+    for _c in live + pbe:
+        _c["stageBoards"] = stage_boards_for(cat, _c)
+
     _prev = {}
     try:
         with open(out_path, encoding="utf-8") as fh:
@@ -1974,6 +2021,20 @@ def main():
             for i in u.get("items", []):
                 if not item_ok(i):
                     bad_icons.append("early item %r in %s" % (i, comp["id"]))
+        for bname, board in (comp.get("stageBoards") or {}).items():
+            cells = set()
+            for h in board:
+                assert 0 <= h["row"] <= 3 and 0 <= h["col"] <= 6, h
+                assert (h["row"], h["col"]) not in cells, \
+                    "stage board %s cell clash in %s" % (bname, comp["id"])
+                cells.add((h["row"], h["col"]))
+                if not champ_ok(h["unit"]):
+                    bad_icons.append("stage-board champion %r in %s"
+                                     % (h["unit"], comp["id"]))
+                for i in h.get("items", []):
+                    if not item_ok(i):
+                        bad_icons.append("stage-board item %r in %s"
+                                         % (i, comp["id"]))
         for s in comp.get("levelGuide", []):
             for u in s.get("units", []):
                 if not champ_ok(u):
